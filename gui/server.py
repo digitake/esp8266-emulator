@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Local GUI for the ESP8266 emulator. Serves http://127.0.0.1:PORT/ on the loopback interface only.
+"""Local GUI for the ESP8266 emulator. Serves http://127.0.0.1:PORT/ on the loopback interface only by default.
+
+--listen ADDR binds another interface (0.0.0.0 in a container); --allow-host adds a host name for the DNS
+rebinding guard when the UI is reached through a reverse proxy.
 
 Drop a firmware .bin (optionally with its .elf, and a .flash saved earlier) on the page and the emulated chip boots
 it immediately.
@@ -273,6 +276,8 @@ class Emulator:
         self.speed = speed
         self.gen = 0
         self.fw = FirmwareState()
+        self.screen_path = os.path.join(workdir, 'screen.ppm')
+        self.screen_vt_us = 0
 
     def network_for(self, image):
         """(args, badge): runner arguments, empty when offline. With --net-profile only for an image the profile
@@ -397,6 +402,7 @@ class Emulator:
                 self.speed, note = 1.0, 'speed set to 1×: ' + NET_SPEED_ERROR
             self.net_live = live
             cmd = [self.net['exe'] if live else self.exe, '--flash', src, '--flash-out', flashp, '--speed', str(self.speed)]
+            cmd += ['--fb', self.screen_path, '--fb-period', '100', '--fb-flip', 'x']
             cmd += net_args
             if image.get('elf'):
                 try:
@@ -511,6 +517,9 @@ class Emulator:
                 self._publish(gen, {'t': 'stages', 'list': stages[-40:]}, key='stages')
             elif t == 'stat':
                 self._publish(gen, e, key='stat')
+            elif t == 'frame':
+                self.screen_vt_us = e.get('vt_us', self.screen_vt_us)
+                self._publish(gen, e, key='frame')
             elif t == 'net':
                 if fw.net_event(e):
                     self._publish(gen, fw.snapshot(), key='fw')
@@ -536,10 +545,67 @@ class BodyError(ValueError):
         self.status = status
 
 
-def make_handler(hub, emu, port, workdir):
+LOOPBACK_HOSTS = {'localhost', '127.0.0.1', '::1'}
+
+
+def split_host(value):
+    """Return (lowercase hostname, port or None) for a Host header value, or None if malformed."""
+    value = value.strip()
+    if not value or any(c in value for c in '/\\@ \t'):
+        return None
+    try:
+        parts = urllib.parse.urlsplit('//' + value)
+        port = parts.port
+    except ValueError:
+        return None
+    if (not parts.hostname or parts.username is not None or parts.password is not None
+            or parts.path or parts.query or parts.fragment):
+        return None
+    if port is not None and not 0 < port < 65536:
+        return None
+    return parts.hostname.lower(), port
+
+
+def host_allowed(value, extra=()):
+    """Whether a Host header names a host this server may answer (DNS rebinding guard).
+
+    Loopback names and IP literals are accepted on any port, so a container can be
+    reached through localhost or a published address. Names from --allow-host are
+    accepted with the port given there, or on any port when it names none.
+    """
+    parsed = split_host(value)
+    if parsed is None:
+        return False
+    name, port = parsed
+    if name in LOOPBACK_HOSTS:
+        return True
+    try:
+        ipaddress.ip_address(name)
+        return True
+    except ValueError:
+        pass
+    for entry in extra:
+        allowed = split_host(entry)
+        if allowed and allowed[0] == name and (allowed[1] is None or allowed[1] == port):
+            return True
+    return False
+
+
+def origin_allowed(value, extra=()):
+    """Whether an Origin header is absent or matches a host the server may answer."""
+    if value is None:
+        return True
+    try:
+        parts = urllib.parse.urlsplit(value)
+    except ValueError:
+        return False
+    return (parts.scheme in ('http', 'https') and not parts.path and not parts.query
+            and not parts.fragment and host_allowed(parts.netloc, extra))
+
+
+def make_handler(hub, emu, port, workdir, allow_hosts=()):
     page = os.path.join(HERE, 'index.html')
-    allowed_hosts = {'127.0.0.1:%d' % port, 'localhost:%d' % port}
-    allowed_origins = {'http://' + h for h in allowed_hosts}
+    extra_hosts = tuple(allow_hosts)
 
     class H(http.server.BaseHTTPRequestHandler):
         protocol_version = 'HTTP/1.1'
@@ -549,11 +615,11 @@ def make_handler(hub, emu, port, workdir):
             pass
 
         def _check(self, post=False):
-            if len(self.headers.get_all('Host', [])) != 1 or self.headers.get('Host', '') not in allowed_hosts:          # DNS rebinding guard
+            if len(self.headers.get_all('Host', [])) != 1 or not host_allowed(self.headers.get('Host', ''), extra_hosts):  # DNS rebinding guard
                 self._send(403, b'forbidden host\n', 'text/plain')
                 return False
             origin = self.headers.get('Origin')
-            if len(self.headers.get_all('Origin', [])) > 1 or origin is not None and origin not in allowed_origins:
+            if len(self.headers.get_all('Origin', [])) > 1 or not origin_allowed(origin, extra_hosts):
                 self._send(403, b'forbidden origin\n', 'text/plain')
                 return False
             return True
@@ -608,6 +674,17 @@ def make_handler(hub, emu, port, workdir):
                 self._json(200, {'image': hub.snap.get('image'), 'profiles': list(PROFILES)})
             elif path == '/api/flash':
                 self._download_flash(urllib.parse.parse_qs(u.query).get('sha', [''])[0])
+            elif path == '/api/frame':
+                try:
+                    with open(emu.screen_path, 'rb') as f:
+                        frame = f.read()
+                    header = b'P6\n240 240\n255\n'
+                    if not frame.startswith(header) or len(frame) != len(header) + 240 * 240 * 3:
+                        raise ValueError('frame is incomplete')
+                    self._send(200, frame, 'image/x-portable-pixmap',
+                               [('X-Frame-VT-Us', str(emu.screen_vt_us))])
+                except (OSError, ValueError):
+                    self._send(204, b'', 'text/plain')
             else:
                 self._send(404, b'not found\n', 'text/plain')
 
@@ -836,12 +913,19 @@ def check_net_options(ap, a):
 
 def build_net_runner(required=True):
     """make build/esp8266emu-net (a no-op when current). Without libslirp: exit with what to install, or None
-    when the network is optional."""
+    when the network is optional.
+
+    A prebuilt distribution (the Docker image) ships the binary without the source tree or make; use it as is.
+    """
     exe = os.path.join(CHIP, 'build', 'esp8266emu-net')
+    if os.path.exists(exe) and not os.path.exists(os.path.join(CHIP, 'Makefile')):
+        return exe
     try:
         code = subprocess.run(['make', '-s', '-C', CHIP, 'network'],
                               stderr=None if required else subprocess.DEVNULL).returncode
     except OSError as error:
+        if os.path.exists(exe):
+            return exe
         if not required:
             return None
         sys.exit('cannot run make to build %s: %s' % (exe, error))
@@ -857,6 +941,10 @@ def main():
     global DEFAULT_PROFILE
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument('--port', type=int, default=8266)
+    ap.add_argument('--listen', default='127.0.0.1', metavar='ADDR',
+                    help='IPv4 address to listen on (default 127.0.0.1; use 0.0.0.0 in a container)')
+    ap.add_argument('--allow-host', action='append', default=[], metavar='HOST[:PORT]',
+                    help='also answer this Host name, e.g. behind a reverse proxy (repeatable)')
     ap.add_argument('--bin', help='boot this image at start')
     ap.add_argument('--elf', help='its ELF (setup()/loop() counting)')
     ap.add_argument('--profile-file', help='optional JSON GPIO labels and display panel')
@@ -875,6 +963,13 @@ def main():
                      help='answer the guest\'s DNS query for NAME with IP, e.g. 10.0.2.2 for this host (repeatable)')
     net.add_argument('--net-capture', metavar='FILE', help='write guest Ethernet frames to a PCAP file')
     a = ap.parse_args()
+    try:
+        ipaddress.IPv4Address(a.listen)
+    except ValueError:
+        ap.error('--listen expects an IPv4 address, e.g. 127.0.0.1 or 0.0.0.0')
+    for host in a.allow_host:
+        if split_host(host) is None:
+            ap.error('--allow-host %s: expected HOST[:PORT]' % host)
     if a.offline:
         if a.net_profile or a.internet or a.net_forward or a.net_host or a.net_capture:
             ap.error('--offline cannot be combined with --internet or the --net- options')
@@ -907,7 +1002,7 @@ def main():
     os.makedirs(a.workdir, exist_ok=True)
     hub = Hub()
     emu = Emulator(hub, a.workdir, exe, a.speed, netcfg, offline)
-    httpd = Server(('127.0.0.1', a.port), make_handler(hub, emu, a.port, a.workdir))
+    httpd = Server((a.listen, a.port), make_handler(hub, emu, a.port, a.workdir, a.allow_host))
 
     def bye(*_):
         emu.stop()
@@ -928,7 +1023,10 @@ def main():
         fsize = flash_size_from_header(body[3])
         emu.start({'sha': sha, 'name': os.path.basename(a.bin), 'size': len(body), 'flash_size': fsize,
                    'profile': DEFAULT_PROFILE, 'elf': elf})
-    print('ESP8266 emulator GUI: http://127.0.0.1:%d/  (loopback only; Ctrl+C to stop)' % a.port, flush=True)
+    if a.listen in LOOPBACK_HOSTS:
+        print('ESP8266 emulator GUI: http://127.0.0.1:%d/  (loopback only; Ctrl+C to stop)' % a.port, flush=True)
+    else:
+        print('ESP8266 emulator GUI: listening on %s:%d (Ctrl+C to stop)' % (a.listen, a.port), flush=True)
     if netcfg and netcfg['profile']:
         print('virtual network: images bound by %s run on %s%s' % (
             netcfg['profile'], netcfg['exe'], ''.join('; http://127.0.0.1:%d/ -> guest port %d' % f for f in netcfg['forwards'])),

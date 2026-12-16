@@ -1,6 +1,7 @@
 // esp8266emu: host side. Loads a flash image, boots it through the open ROM, streams what the chip does as
 // JSON lines on stdout and takes commands on stdin (see README "Event protocol").
 #include "emu.h"
+#include "st7789.h"
 #include "net.h"
 #include "net_profile.h"
 #include "host_net.h"
@@ -28,6 +29,8 @@ int soc_uart_on_pad(int u);
 enum { RJ_POWER = 1, RJ_EXT = 2, RJ_SOFT = 3, RJ_WDT = 4, RJ_HALT = 9, RJ_QUIT = 10 };
 
 static const char *flash_path, *flash_out, *uart_log_path, *report_path, *profile_path;
+static const char *fb_path;
+static uint32_t fb_period_ms = 250;
 #define PROF_N 65536
 static uint32_t prof_pc[PROF_N], prof_cnt[PROF_N];
 
@@ -99,6 +102,12 @@ void ev_printf(const char *fmt, ...)
     char b[2048];
     va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof b, fmt, ap); va_end(ap);
     out_line(b);
+}
+
+static void framebuffer_saved(uint64_t now_us, uint32_t frames)
+{
+    ev_printf("{\"t\":\"frame\",\"vt_us\":%llu,\"frames\":%u}",
+              (unsigned long long)now_us, frames);
 }
 
 static void json_escape(char *dst, size_t cap, const char *src)
@@ -521,6 +530,9 @@ static void usage(void)
         "  --until-loops N        stop once loop() has run N times\n"
         "  --uart-log FILE        raw copy of everything the UARTs sent\n"
         "  --report FILE          JSON summary at exit\n"
+        "  --fb FILE              save the emulated ST7789 screen as PPM (240x240)\n"
+        "  --fb-period MS         minimum time between --fb saves (default 250)\n"
+        "  --fb-flip WHAT         glass orientation: x (default), y, xy or none\n"
         "  --no-stdin             do not read commands\n"
         "  --quiet                no event stream (stderr summary only)\n"
         "  --strict               stop at the first unimplemented ROM entry\n");
@@ -586,6 +598,13 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--until-loops") && v) { until_loops = strtoull(v, NULL, 0); i++; }
         else if (!strcmp(a, "--uart-log") && v) { uart_log_path = v; i++; }
         else if (!strcmp(a, "--report") && v) { report_path = v; i++; }
+        else if (!strcmp(a, "--fb") && v) { fb_path = v; i++; }
+        else if (!strcmp(a, "--fb-period") && v) { fb_period_ms = (uint32_t)strtoul(v, NULL, 0); i++; }
+        else if (!strcmp(a, "--fb-flip") && v) {
+            st7789_set_mirror(strchr(v, 'x') != NULL, strchr(v, 'y') != NULL);
+            if (strcmp(v, "x") && strcmp(v, "y") && strcmp(v, "xy") && strcmp(v, "none")) usage();
+            i++;
+        }
         else if (!strcmp(a, "--profile") && v) { profile_path = v; i++; }
         else if (!strcmp(a, "--script") && v) { load_script(v); i++; }
         else if (!strcmp(a, "--calltrace") && v) { unsigned long long f = 0, t = 0; sscanf(v, "%llu:%llu", &f, &t); E.ctrace_from = f; E.ctrace_to = t; E.ctrace = 1; i++; }
@@ -598,6 +617,10 @@ int main(int argc, char **argv)
         else usage();
     }
     if (!flash_path) usage();
+    if (fb_path) {
+        st7789_set_output(fb_path, fb_period_ms);
+        st7789_set_frame_callback(framebuffer_saved);
+    }
     load_flash(forced_size, forced_id);
     if (!network_profile && (network_capture || forward_count || dns_count || network_local)) {
         fprintf(stderr, "network options require --net-profile\n"); return 2;
@@ -642,6 +665,7 @@ int main(int argc, char **argv)
     case RJ_QUIT:
     default:
         flush_uart();
+        if (fb_path) st7789_save_ppm(fb_path);
         save_flash();
         write_report(halt_msg[0] ? "halt" : "quit");
         prof_dump();

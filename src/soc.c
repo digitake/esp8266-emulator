@@ -1,5 +1,14 @@
 // ESP8266 memory map and peripheral register models.
 #include "emu.h"
+#include "st7789.h"
+
+// GeekMagic wiring: DC on GPIO0, active-low backlight on GPIO5.
+#ifndef ST7789_DC_PIN
+#define ST7789_DC_PIN 0
+#endif
+#ifndef ST7789_BL_PIN
+#define ST7789_BL_PIN 5
+#endif
 #include <string.h>
 #include <stdio.h>
 
@@ -197,6 +206,13 @@ static void gpio_eval(void)
             pin_edge(p, (int)((nl >> p) & 1), m);
             pins_dirty = 1;
         }
+    }
+    {
+        int lv = 0;
+        char m = 'z';
+        soc_pin_state(ST7789_BL_PIN, &lv, &m);
+        // Active-low backlight: driven low = lit. The stock firmwares PWM it.
+        st7789_backlight_pin(m == 'o' && !lv, now_us());
     }
     gpio_irq_line();
 }
@@ -453,6 +469,36 @@ void soc_flash_command(uint32_t cmd)
     peri[SPI0] = 0;
 }
 
+// ---------------------------------------------------------------- HSPI (display)
+// The panel is write-only: CS is tied low, DC is a plain GPIO, and the firmware
+// queues up to 64 bytes in SPI1W0..W15 and sets SPI_USR. Timing is idealized:
+// a transfer completes inside the store that started it, like the flash model.
+
+static void hspi_transfer(void)
+{
+    uint32_t u = peri[0x11C / 4];                   // SPI1U
+    uint32_t u1 = peri[0x120 / 4];                  // SPI1U1
+    int dc = 0;
+    char mode = 'z';
+    soc_pin_state(ST7789_DC_PIN, &dc, &mode);
+    if (u & (1u << 27)) {                           // SPI_USR_MOSI: data phase enabled
+        uint32_t bits = ((u1 >> 17) & 0x1FF) + 1;   // SPILMOSI holds (bits - 1)
+        uint32_t nbytes = (bits + 7) / 8;
+        if (nbytes > 64) nbytes = 64;
+        uint8_t buf[64];
+        for (int i = 0; i < 16; i++) {
+            uint32_t w = peri[(0x140 + 4 * i) / 4];
+            buf[4 * i + 0] = (uint8_t)w;            // the shifter sends the low byte lane first
+            buf[4 * i + 1] = (uint8_t)(w >> 8);
+            buf[4 * i + 2] = (uint8_t)(w >> 16);
+            buf[4 * i + 3] = (uint8_t)(w >> 24);
+        }
+        st7789_spi(buf, nbytes, dc);
+    }
+    peri[0x100 / 4] = 0;                            // SPI_USR self-clears when the transfer ends
+    st7789_tick(now_us());
+}
+
 // ---------------------------------------------------------------- DPORT / eFuse / WDEV
 static uint32_t efuse[4];
 // SDK 2.2.2-dev wDev_EnableTransmit writes these eight queue-control registers.
@@ -571,6 +617,9 @@ static void peri_write(uint32_t off, uint32_t v)
     peri[off / 4] = v;
     switch (off) {
     case 0x200: soc_flash_command(v); break;                  // SPI0 CMD
+    case 0x100:                                               // HSPI user command
+        if (v & (1u << 18)) hspi_transfer();
+        break;
     case 0x768: gp16_out = v; gpio_eval(); break;
     case 0x774: gp16_en = v; pins_dirty = 1; gpio_eval(); break;
     case 0x790: gp16_conf = v; break;
@@ -845,5 +894,6 @@ void soc_reset(bool keep_rtc)
 void soc_power_on(void)
 {
     for (int i = 0; i <= 16; i++) ext_level[i] = -1;
+    st7789_reset();
     soc_reset(false);
 }

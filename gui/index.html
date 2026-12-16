@@ -58,6 +58,10 @@ main { display: grid; grid-template-columns: minmax(360px, 440px) 1fr; gap: 12px
 
 /* board: drop prompt, profile faceplate, module drawing */
 .board { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 10px 12px 10px; }
+.screen-preview { display: flex; align-items: center; gap: 12px; padding: 12px; }
+.screen-preview canvas { width: min(240px, 42vw); height: auto; aspect-ratio: 1; image-rendering: pixelated;
+  background: #000; border: 1px solid var(--line); border-radius: 6px; }
+.screen-meta { color: var(--muted); font: 12px/1.6 var(--mono); }
 .empty { border: 2px dashed var(--blue); border-radius: 14px; padding: 14px 18px; text-align: center; color: var(--muted); width: 100%; }
 .empty b { font-size: 16px; display: block; margin-bottom: 4px; color: var(--text); }
 .empty p { margin: 4px 0; font-size: 12.5px; }
@@ -241,6 +245,13 @@ main { display: grid; grid-template-columns: minmax(360px, 440px) 1fr; gap: 12px
           click a pad: LOW → HIGH → release</div>
       </div>
     </section>
+    <section class="card" id="screencard">
+      <h2>ST7789 screen <span class="right" id="screenmeta" title="Captured display frames per second">FPS —</span></h2>
+      <div class="screen-preview">
+        <canvas id="screen" width="240" height="240" aria-label="Live ST7789 display"></canvas>
+        <div class="screen-meta">240 × 240 RGB565<br><span id="screentime">No frame yet</span></div>
+      </div>
+    </section>
     <section class="card" id="bootcard">
       <h2>Boot <span class="right" id="bootinfo"></span></h2>
       <div class="body">
@@ -313,6 +324,52 @@ async function api(path, body, raw) {
   return j;
 }
 const cmd = c => api('/api/cmd', c).catch(e => toast(e.message));
+
+// The emulator publishes PPM snapshots from the modeled ST7789. Draw their
+// RGB bytes directly into a canvas; poll slowly enough to avoid needless work.
+const screenCanvas = $('screen');
+const screenCtx = screenCanvas.getContext('2d', { alpha: false });
+let lastScreenFrame = '';
+const screenFrameTimes = [];
+let hasScreenFrame = false;
+function updateScreenFps() {
+  const now = performance.now();
+  while (screenFrameTimes.length && now - screenFrameTimes[0] > 1500) screenFrameTimes.shift();
+  let fpsText = 'FPS —';
+  if (hasScreenFrame && !screenFrameTimes.length) {
+    fpsText = 'FPS 0.0';
+  } else if (screenFrameTimes.length > 1) {
+    const spanMs = now - screenFrameTimes[0];
+    if (spanMs > 0) fpsText = `FPS ${((screenFrameTimes.length - 1) * 1000 / spanMs).toFixed(1)}`;
+  }
+  $('screenmeta').textContent = fpsText;
+}
+async function pollScreen() {
+  try {
+    const r = await fetch('/api/frame', { cache: 'no-store' });
+    if (!r.ok) return;
+    const frame = await r.arrayBuffer();
+    const key = String(frame.byteLength) + ':' + r.headers.get('X-Frame-VT-Us');
+    if (key === lastScreenFrame) return;
+    const bytes = new Uint8Array(frame);
+    const header = new TextEncoder().encode('P6\n240 240\n255\n');
+    if (bytes.length !== header.length + 240 * 240 * 3) return;
+    const pixels = new Uint8ClampedArray(240 * 240 * 4);
+    for (let src = header.length, dst = 0; dst < pixels.length; src += 3, dst += 4) {
+      pixels[dst] = bytes[src]; pixels[dst + 1] = bytes[src + 1];
+      pixels[dst + 2] = bytes[src + 2]; pixels[dst + 3] = 255;
+    }
+    screenCtx.putImageData(new ImageData(pixels, 240, 240), 0, 0);
+    lastScreenFrame = key;
+    hasScreenFrame = true;
+    screenFrameTimes.push(performance.now());
+    const us = Number(r.headers.get('X-Frame-VT-Us') || 0);
+    $('screentime').textContent = us ? `Frame at ${ (us / 1000000).toFixed(2) } s emulated time` : 'Frame received';
+  } catch (_) { /* no image loaded yet or emulator stopped */ }
+}
+setInterval(pollScreen, 100);
+setInterval(updateScreenFps, 100);
+pollScreen();
 
 // ---------------------------------------------------------------- upload (drop / pick)
 const SAVED_FLASH = /\.(flash|img|dump)$/i;     // a whole flash saved earlier, never the image itself

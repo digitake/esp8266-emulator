@@ -34,6 +34,26 @@ jobs:
       - name: Build and check the network backend
         run: make -j2 network check-network-backend CC=gcc
 
+  docker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build container image
+        run: docker build -t esp8266-emulator:ci .
+      - name: Smoke-test container GUI
+        run: |
+          docker run -d --name emu -p 127.0.0.1:8266:8266 esp8266-emulator:ci
+          trap 'docker rm -f emu >/dev/null 2>&1 || true' EXIT
+          for _ in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8266/api/state >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8266/api/state >/dev/null
+          curl -fsS http://127.0.0.1:8266/ | grep -q 'ST7789'
+
   macos:
     runs-on: macos-14   # Apple Silicon
     timeout-minutes: 20
