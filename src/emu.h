@@ -112,6 +112,7 @@ typedef struct {
     uint64_t setup_total, loop_total;   // all boots
     bool trace;
     bool strict;            // stop on unimplemented ROM entry instead of returning 0
+    volatile int wasm_yield;
     bool (*entry_hook)(uint32_t pc); // optional, checked before each guest instruction
     bool (*dbg_hook)(uint32_t pc);   // optional debugger breakpoint/step hook (0 overhead when NULL)
     void (*guest_service)(void);    // deferred work at the normal SDK scheduler boundary

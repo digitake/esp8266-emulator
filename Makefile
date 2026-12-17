@@ -16,6 +16,21 @@ SLIRP_CFLAGS ?= $(shell pkg-config --cflags slirp 2>/dev/null)
 SLIRP_LIBS ?= $(shell pkg-config --libs slirp 2>/dev/null)
 SDL2_CFLAGS ?= $(shell pkg-config --cflags sdl2 2>/dev/null)
 SDL2_LIBS ?= $(shell pkg-config --libs sdl2 2>/dev/null)
+EMCC ?= emcc
+WASM_SITE ?= build/site
+WASM_CFLAGS ?= -O3 -flto -DNDEBUG -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare -Dmain=emu_original_main
+WASM_LDFLAGS ?= \
+	-flto \
+	-sMODULARIZE=1 \
+	-sEXPORT_NAME=createEsp8266Emu \
+	-sENVIRONMENT=worker \
+	-sALLOW_MEMORY_GROWTH=1 \
+	-sINITIAL_MEMORY=33556480 \
+	-sWASM_BIGINT=1 \
+	-sSUPPORT_LONGJMP=wasm \
+	-sASSERTIONS=0 \
+	-sEXPORTED_FUNCTIONS='["_wasm_boot_mem","_wasm_step","_wasm_cmd","_wasm_flash_ptr","_wasm_flash_size","_malloc","_free"]' \
+	-sEXPORTED_RUNTIME_METHODS='["ccall","cwrap","HEAPU8","stringToUTF8","lengthBytesUTF8"]'
 
 $(OUT): $(SRC) $(HEADERS)
 	@mkdir -p build
@@ -34,6 +49,19 @@ $(GUI_OUT): $(SRC) src/gui_sdl.c $(HEADERS)
 	$(CC) $(CFLAGS) -DHAVE_SDL2 $(SDL2_CFLAGS) -o $@ $(SRC) src/gui_sdl.c -lm $(SDL2_LIBS) $(WIN_GUI_LDFLAGS)
 
 gui: $(GUI_OUT)
+
+$(WASM_SITE)/esp8266emu.js: $(SRC) $(HEADERS) gui/index.html gui/wasm_worker.js
+	@mkdir -p $(WASM_SITE)
+	$(EMCC) $(WASM_CFLAGS) $(SRC) -lm $(WASM_LDFLAGS) -o $(WASM_SITE)/esp8266emu.js
+	cp gui/index.html $(WASM_SITE)/index.html
+	cp gui/wasm_worker.js $(WASM_SITE)/wasm_worker.js
+	@if [ -f examples/minespclone/minespclone_nonos.bin ]; then \
+		mkdir -p $(WASM_SITE)/examples/minespclone; \
+		cp examples/minespclone/minespclone_nonos.bin $(WASM_SITE)/examples/minespclone/minespclone_nonos.bin; \
+	fi
+	touch $(WASM_SITE)/.nojekyll
+
+wasm: $(WASM_SITE)/esp8266emu.js
 
 build/test-host-net: tests/host_net.c src/host_net.c src/host_dns.c $(HEADERS)
 	@mkdir -p build
@@ -102,4 +130,4 @@ test: $(OUT) build/test-peripherals build/test-core build/test-scheduler build/t
 check: $(OUT) test
 	python3 -I scripts/watchdog_check.py --out build/watchdog-check.json
 
-.PHONY: clean test check network gui check-network-backend
+.PHONY: clean test check network gui wasm check-network-backend

@@ -67,37 +67,53 @@ header { display: flex; align-items: center; gap: 12px; padding: 8px 16px; borde
   border: 1px solid #2a3140; cursor: pointer; }
 .feat-util:hover { color: var(--text); border-color: #46526d; }
 
-/* layout: resizable split between left card column and right console column */
+/* layout: draggable tiling workspace with multi-column resizable splits */
 body { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
-main { display: grid; grid-template-columns: var(--split-left, 460px) 10px 1fr; gap: 0; padding: 12px 16px 16px;
-  flex: 1; min-height: 0; }
-main.only-left { grid-template-columns: 1fr; }
-main.only-right { grid-template-columns: 1fr; }
-main.only-left .split-handle, main.only-left .col-right { display: none; }
-main.only-right .split-handle, main.only-right #leftCol { display: none; }
-.col { display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow: auto; padding-right: 4px; }
-.col-right { display: flex; flex-direction: column; min-height: 0; min-width: 0; padding-left: 4px; }
-.col-right > .console-card { flex: 1; min-height: 0; }
-.split-handle { cursor: col-resize; position: relative; display: flex; align-items: center; justify-content: center;
-  user-select: none; touch-action: none; }
+main { display: flex; flex-direction: row; gap: 0; padding: 10px 14px 14px; flex: 1; min-height: 0;
+  position: relative; overflow: hidden; }
+.tile-col { display: flex; flex-direction: column; gap: 10px; min-height: 0; min-width: 240px;
+  overflow-y: auto; overflow-x: hidden; padding: 2px; flex: 1 1 0; }
+.tile-col > .card.console-card:not(.collapsed) { flex: 1 1 320px; min-height: 260px; }
+.tile-col > .card.solo-grow:not(.collapsed) { flex: 1 1 auto; }
+.split-handle { flex: 0 0 10px; cursor: col-resize; position: relative; display: flex;
+  align-items: center; justify-content: center; user-select: none; touch-action: none; }
 .split-handle::before { content: ''; width: 4px; height: 48px; border-radius: 999px; background: #2c3445;
   transition: background .12s, height .12s; }
-.split-handle:hover::before, .split-handle.dragging::before { background: var(--blue); height: 76px;
+.split-handle:hover::before, .split-handle.dragging::before { background: var(--blue); height: 78px;
   box-shadow: 0 0 8px rgba(90,168,255,.55); }
-.card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; transition: opacity .12s, border-color .12s; }
 .card.sec-hidden { display: none !important; }
-.card h2 { margin: 0; padding: 9px 14px 4px; font-size: 12px; font-weight: 600; letter-spacing: .6px;
-  text-transform: uppercase; color: var(--muted); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.card.collapsed h2 { padding-bottom: 9px; }
+.card.tile-dragging { opacity: .42; border-color: var(--blue); }
+.card h2 { margin: 0; padding: 8px 12px 4px; font-size: 12px; font-weight: 600; letter-spacing: .6px;
+  text-transform: uppercase; color: var(--muted); display: flex; align-items: center; gap: 6px;
+  flex-wrap: wrap; cursor: grab; user-select: none; }
+.card h2:active { cursor: grabbing; }
+.card.collapsed h2 { padding-bottom: 8px; }
 .card.collapsed > :not(h2) { display: none !important; }
-.sec-toggle { display: inline-flex; align-items: center; gap: 6px; padding: 2px 7px 2px 6px; margin: -2px 0 -2px -6px;
+.drag-grip { font-family: var(--mono); font-size: 12px; line-height: 1; color: #55627a;
+  padding: 2px 2px; cursor: grab; user-select: none; letter-spacing: -1px; }
+.card h2:hover .drag-grip { color: var(--blue); }
+.sec-toggle { display: inline-flex; align-items: center; gap: 6px; padding: 2px 7px 2px 6px; margin: -2px 0;
   background: transparent; border: 1px solid transparent; border-radius: 7px; color: inherit; font: inherit;
-  letter-spacing: inherit; text-transform: inherit; cursor: pointer; transition: background .12s, border-color .12s, color .12s; }
+  letter-spacing: inherit; text-transform: inherit; cursor: pointer;
+  transition: background .12s, border-color .12s, color .12s; }
 .sec-toggle:hover { background: #222938; border-color: #364158; color: var(--text); }
-.sec-toggle .chev { font-family: var(--mono); font-size: 11px; color: var(--blue); font-weight: 700; min-width: 10px; text-align: center; }
+.sec-toggle .chev { font-size: 10px; color: var(--blue); line-height: 1; min-width: 10px; text-align: center; }
 .card.collapsed .sec-toggle .chev { color: var(--muted); }
-.card h2 .right { margin-left: auto; text-transform: none; letter-spacing: 0; font-weight: 400; display: flex; gap: 4px; align-items: center; }
+.card h2 .right { margin-left: auto; text-transform: none; letter-spacing: 0; font-weight: 400;
+  display: flex; gap: 4px; align-items: center; cursor: default; }
 .body { padding: 10px 14px 14px; }
+#tileDropPreview { position: fixed; pointer-events: none; z-index: 9998; display: none;
+  background: rgba(90,168,255,.18); border: 2px solid var(--blue); border-radius: 12px;
+  box-shadow: 0 0 16px rgba(90,168,255,.35), inset 0 0 12px rgba(90,168,255,.15);
+  transition: left .06s, top .06s, width .06s, height .06s; }
+#tileGhost { position: fixed; pointer-events: none; z-index: 9999; display: none;
+  padding: 6px 12px; border-radius: 9px; background: #1e2a3f; color: #e2eeff;
+  border: 1px solid var(--blue); box-shadow: 0 10px 26px rgba(0,0,0,.55);
+  font-size: 12px; font-weight: 600; letter-spacing: .5px; text-transform: uppercase;
+  white-space: nowrap; }
+.tile-empty-msg { flex: 1; display: flex; align-items: center; justify-content: center;
+  color: var(--muted); font-size: 13px; border: 2px dashed var(--line); border-radius: 14px; }
 
 /* board: drop prompt, profile faceplate, module drawing */
 .board { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 10px 12px 10px; }
@@ -229,9 +245,9 @@ main.only-right .split-handle, main.only-right #leftCol { display: none; }
 @media (max-width: 900px) {
   body { height: auto; min-height: 100%; }
   body { height: auto; overflow: auto; }
-  main { grid-template-columns: 1fr !important; gap: 12px; }
+  main { flex-direction: column; gap: 12px; overflow: auto; }
+  .tile-col { min-width: 0; flex: 0 0 auto !important; overflow: visible; }
   .split-handle { display: none !important; }
-  .col, .col-right { padding: 0; }
   .col { display: contents; }
   .card { order: 3; }
   #boardcard { order: 1; }
@@ -284,6 +300,17 @@ main.only-right .split-handle, main.only-right #leftCol { display: none; }
 #laCanvas { display: block; width: 100%; cursor: grab; }
 #laCanvas.panning { cursor: grabbing; }
 .la-stat { font: 11px var(--mono); color: var(--muted); margin-top: 4px; display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.disp-wrap { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; margin-top: 8px; overflow-x: auto; padding-bottom: 4px; }
+.disp-wrap canvas { image-rendering: pixelated; image-rendering: crisp-edges; }
+.zoom-grp { display: inline-flex; gap: 2px; margin-left: 4px; }
+.zoom-btn { padding: 1px 6px; font-size: 11px; border-radius: 5px; background: #191e29; color: var(--muted);
+  border: 1px solid #2b3242; cursor: pointer; font-family: var(--mono); }
+.zoom-btn:hover { color: var(--text); border-color: #46526d; }
+.zoom-btn.active { background: #1f3352; color: #dbeafe; border-color: var(--blue); font-weight: 700; }
+.ex-btn { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 8px;
+  font-size: 12px; font-weight: 600; background: linear-gradient(180deg, #1f3528, #16261d);
+  color: #bbf7d0; border: 1px solid #2e6b46; cursor: pointer; }
+.ex-btn:hover { background: linear-gradient(180deg, #274433, #1b3125); border-color: var(--green); color: #fff; }
 </style>
 </head>
 <body>
@@ -291,6 +318,7 @@ main.only-right .split-handle, main.only-right #leftCol { display: none; }
   <div class="brand">ESP8266 emulator<small>unmodified firmware image · open ROM · no radio</small></div>
   <div class="chip" id="imgchip" title="loaded image · click to load another">image <b id="imgname">none</b><span id="imginfo"></span></div>
   <select id="profile" title="GPIO display profile"></select>
+  <button type="button" class="ex-btn" id="btnLoadMinesp" title="Load built-in Minespclone (nonos8266) example with ST7735 + SSD1306 + KB preset" style="display:none">&#9654; Example: Minespclone</button>
   <div class="spacer"></div>
   <div class="readouts">
     <div class="ro" title="emulated time since the last reset"><small>emulated</small><b id="vt">-</b></div>
@@ -304,6 +332,7 @@ main.only-right .split-handle, main.only-right #leftCol { display: none; }
     </div>
     <div class="ro" title="million guest instructions per host second"><small>MIPS</small><b id="mips">-</b><svg class="spark" id="sparkMips" viewBox="0 0 64 14"><polyline points=""/></svg></div>
     <div class="ro" title="boot number since the image was loaded or the flash was erased"><small>boot</small><b id="bootn">-</b></div>
+    <span class="pill" id="modepill" style="display:none;background:#1d4ed8;color:#fff;border-color:#2563eb" title="Running ESP8266 emulator directly in your browser via WebAssembly">WASM</span>
     <span class="pill" id="stagepill">no image</span>
   </div>
 </header>
@@ -315,6 +344,7 @@ main.only-right .split-handle, main.only-right #leftCol { display: none; }
     <button type="button" class="feat-util" id="featAll" title="Show all sections">All</button>
     <button type="button" class="feat-util" id="featExpandAll" title="Expand all visible sections">Expand all</button>
     <button type="button" class="feat-util" id="featCollapseAll" title="Collapse all visible sections">Collapse all</button>
+    <button type="button" class="feat-util" id="featResetLayout" title="Reset tiled workspace layout">Reset layout</button>
   </div>
 </nav>
 
@@ -332,7 +362,7 @@ main.only-right .split-handle, main.only-right #leftCol { display: none; }
           <b>Drop firmware.bin + firmware.elf here</b>
           <p>The .bin for flash address 0x0 boots right away. Its .elf adds setup() / loop() tracking and, for an
             Arduino 3.1.2 image, a local Wi-Fi network. Add a .flash saved earlier to boot with its settings.</p>
-          <p><button id="pick" class="small">Choose files…</button></p>
+          <p style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap"><button id="pick" class="small">Choose files…</button><button type="button" id="pickExampleMinesp" class="ex-btn" style="display:none">&#9654; Load Example: Minespclone</button></p>
         </div>
         <div id="device"></div>
         <div class="chipbox nofw" id="chipbox"><svg id="chip" viewBox="0 0 360 372" role="img" aria-label="ESP-12F module with live pin states"></svg></div>
@@ -353,6 +383,12 @@ main.only-right .split-handle, main.only-right #leftCol { display: none; }
           <select id="stRot" title="Rotation"><option value="0">0°</option><option value="1">90°</option><option value="2">180°</option><option value="3">270°</option></select>
           <label>DC<input id="stDc" type="number" min="0" max="16" value="5" style="width:42px"></label>
           <label>CS<input id="stCs" type="number" min="-1" max="16" value="4" style="width:42px"></label>
+          <span class="zoom-grp" id="stZoomGrp" title="ST7735 display zoom">
+            <button type="button" class="zoom-btn" data-z="1">1×</button>
+            <button type="button" class="zoom-btn active" data-z="2">2×</button>
+            <button type="button" class="zoom-btn" data-z="3">3×</button>
+            <button type="button" class="zoom-btn" data-z="4">4×</button>
+          </span>
         </div>
         <div class="mod-row">
           <label><input type="checkbox" id="ssdEn"> <b>SSD1306 OLED</b></label>
@@ -361,6 +397,12 @@ main.only-right .split-handle, main.only-right #leftCol { display: none; }
           <select id="ssdCol" title="Color"><option value="0">Yel/Blu</option><option value="1">White</option><option value="2">Blue</option><option value="3">Yellow</option></select>
           <label>SDA<input id="ssdSda" type="number" min="0" max="16" value="2" style="width:42px"></label>
           <label>SCL<input id="ssdScl" type="number" min="0" max="16" value="12" style="width:42px"></label>
+          <span class="zoom-grp" id="ssdZoomGrp" title="SSD1306 display zoom">
+            <button type="button" class="zoom-btn" data-z="1">1×</button>
+            <button type="button" class="zoom-btn active" data-z="2">2×</button>
+            <button type="button" class="zoom-btn" data-z="3">3×</button>
+            <button type="button" class="zoom-btn" data-z="4">4×</button>
+          </span>
         </div>
         <div class="disp-wrap" id="dispWrap">
           <div class="disp-box" id="stBox" style="display:none"><canvas id="stCan" width="160" height="128" style="width:240px;height:192px"></canvas><span class="disp-cap" id="stCap">ST7735</span></div>
@@ -497,6 +539,8 @@ main.only-right .split-handle, main.only-right #leftCol { display: none; }
 <input type="file" id="file" multiple accept=".bin,.elf,.flash,.img,.dump" hidden>
 <div class="toast" id="toast"></div>
 <div id="tip"></div>
+<div id="tileDropPreview"></div>
+<div id="tileGhost"></div>
 
 <script>
 'use strict';
@@ -511,7 +555,108 @@ const REASON_SHORT = { 1: 'PWR', 2: 'RST', 3: 'SW', 4: 'WDT' };
 
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = 'none', 6000); }
 function esc(s) { return s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+let WASM_MODE = new URLSearchParams(location.search).get('wasm') === '1';
+let wasmWorker = null;
+let wasmReqSeq = 1;
+const wasmPending = new Map();
+let wasmPendingFlash = null;
+
+const WASM_EXAMPLES = {
+  minespclone: {
+    name: 'Minespclone (NonOS)',
+    url: './examples/minespclone/minespclone_nonos.bin',
+    filename: 'minespclone_nonos.bin',
+    preset: {
+      st: { en: true, bus: 0, res: '128x128', rot: 0, dc: 5, cs: 4 },
+      ssd: { en: true, bus: 0, res: '128x64', col: 0, sda: 2, scl: 12 },
+      kb: 'minespclone'
+    }
+  }
+};
+
+function wasmCall(type, payload, transfer) {
+  if (!wasmWorker) return Promise.reject(new Error('WASM worker not initialized'));
+  const id = wasmReqSeq++;
+  return new Promise((resolve, reject) => {
+    wasmPending.set(id, { resolve, reject });
+    wasmWorker.postMessage({ id, type, ...(payload || {}) }, transfer || []);
+  });
+}
+
+async function startWasmBackend() {
+  WASM_MODE = true;
+  const mp = $('modepill');
+  if (mp) mp.style.display = 'inline-block';
+  $('profile').innerHTML = '<option>generic</option>';
+  $('stagepill').textContent = 'loading wasm…';
+  $('stagepill').className = 'pill';
+  wasmWorker = new Worker('./wasm_worker.js');
+  wasmWorker.onmessage = ev => {
+    const msg = ev.data || {};
+    if (msg.type === 'ev' && msg.ev) {
+      onEvent(msg.ev);
+    } else if (msg.type === 'res' && wasmPending.has(msg.id)) {
+      const p = wasmPending.get(msg.id);
+      wasmPending.delete(msg.id);
+      if (msg.ok) p.resolve(msg.data);
+      else p.reject(new Error(msg.error || 'WASM error'));
+    }
+  };
+  wasmWorker.onerror = err => {
+    toast('WASM worker error: ' + (err.message || err));
+    $('stagepill').textContent = 'wasm error';
+    $('stagepill').className = 'pill halted';
+  };
+  try {
+    await wasmCall('init');
+    $('stagepill').textContent = 'no image';
+  } catch (err) {
+    toast(err.message);
+    $('stagepill').textContent = 'wasm error';
+    $('stagepill').className = 'pill halted';
+    return;
+  }
+  try {
+    const head = await fetch(WASM_EXAMPLES.minespclone.url, { method: 'HEAD' });
+    if (head.ok) {
+      $('btnLoadMinesp').style.display = 'inline-flex';
+      $('pickExampleMinesp').style.display = 'inline-flex';
+      $('btnLoadMinesp').onclick = () => loadExampleFirmware('minespclone');
+      $('pickExampleMinesp').onclick = () => loadExampleFirmware('minespclone');
+    }
+  } catch (_) {}
+}
+
 async function api(path, body, raw) {
+  if (WASM_MODE) {
+    if (path === '/api/cmd') return wasmCall('cmd', { cmd: body });
+    if (path === '/api/elf') {
+      toast('ELF symbol/network hooks need the local server; booting .bin directly in browser WASM.');
+      return { elf: '' };
+    }
+    if (path === '/api/flash') {
+      wasmPendingFlash = new Uint8Array(body);
+      return { flash: 'local' };
+    }
+    if (path.startsWith('/api/image')) {
+      const qs = new URLSearchParams(path.split('?')[1] || '');
+      const name = qs.get('name') || 'firmware.bin';
+      const bytes = new Uint8Array(body);
+      const flashBytes = wasmPendingFlash;
+      wasmPendingFlash = null;
+      return wasmCall('boot', { bytes, name, flashBytes });
+    }
+    if (path === '/api/example') {
+      const ex = WASM_EXAMPLES[body && body.id];
+      if (!ex) throw new Error('Unknown example: ' + (body && body.id));
+      const r = await fetch(ex.url);
+      if (!r.ok) throw new Error('Failed to fetch ' + ex.filename + ' (' + r.status + ')');
+      const bytes = new Uint8Array(await r.arrayBuffer());
+      await wasmCall('boot', { bytes, name: ex.filename, flashBytes: null });
+      return { ok: true, id: body.id, name: ex.name, preset: ex.preset };
+    }
+    throw new Error('Unsupported endpoint in WASM mode: ' + path);
+  }
   const r = await fetch(path, { method: 'POST', body: raw ? body : JSON.stringify(body),
     headers: raw ? { 'Content-Type': 'application/octet-stream' } : { 'Content-Type': 'application/json' } });
   const j = await r.json().catch(() => ({}));
@@ -917,6 +1062,15 @@ $('btnErase').onclick = () => { if (confirm('Rewrite the emulated flash from the
 $('btnSaveFlash').onclick = async () => {    // fetched, not a plain link: an error becomes a toast, not a saved error page
   if (!S.image) return;
   try {
+    if (WASM_MODE) {
+      const res = await wasmCall('get_flash');
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([res.bytes], { type: 'application/octet-stream' }));
+      a.download = res.filename || 'firmware.flash';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+      return;
+    }
     const r = await fetch('/api/flash?sha=' + S.image.sha);
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
     const a = document.createElement('a');
@@ -936,7 +1090,7 @@ $('profile').onchange = () => {
   if (S.press) { cmd({ cmd: 'pin', pin: S.press.pin, level: -1 }); S.press = null; }
   S.profileLocked = true; cmd({ cmd: 'profile', name: $('profile').value });
 };
-fetch('/api/state').then(r => r.json()).then(j => { $('profile').innerHTML = j.profiles.map(p => `<option>${esc(p)}</option>`).join(''); if (S.profile) $('profile').value = S.profile.name; });
+// Backend auto-detection (local Python server vs static GitHub Pages WASM) runs in initBackend().
 
 // ---------------------------------------------------------------- event stream
 function onEvent(e) {
@@ -995,12 +1149,39 @@ function connect() {
   es.onmessage = m => onEvent(JSON.parse(m.data));
   es.onerror = () => { $('stagepill').textContent = 'disconnected'; $('stagepill').className = 'pill halted'; };
 }
+async function initBackend() {
+  if (!WASM_MODE) {
+    try {
+      const r = await fetch('/api/state', { cache: 'no-store' });
+      const ct = r.headers.get('Content-Type') || '';
+      if (r.ok && ct.includes('application/json')) {
+        const j = await r.json();
+        if (j && Array.isArray(j.profiles)) {
+          $('profile').innerHTML = j.profiles.map(p => `<option>${esc(p)}</option>`).join('');
+          if (S.profile) $('profile').value = S.profile.name;
+          connect();
+          fetch('/api/examples').then(er => er.json()).then(d => {
+            const hasMinesp = d && Array.isArray(d.examples) && d.examples.some(x => x.id === 'minespclone');
+            if (hasMinesp) {
+              $('btnLoadMinesp').style.display = 'inline-flex';
+              $('pickExampleMinesp').style.display = 'inline-flex';
+              $('btnLoadMinesp').onclick = () => loadExampleFirmware('minespclone');
+              $('pickExampleMinesp').onclick = () => loadExampleFirmware('minespclone');
+            }
+          }).catch(() => {});
+          return;
+        }
+      }
+    } catch (_) {}
+  }
+  await startWasmBackend();
+}
 buildChip();
 resetWave();
 renderChip();
 renderBoot();
 renderNet();
-connect();
+initBackend();
 // ================================================================ ADDED MODULES: DISPLAYS, BUZZERS, BUTTONS, SERIAL KB/MOUSE, 8-CH LOGIC ANALYZER
 const rgb565ToCanvas = (b64, w, h, canvas) => {
   if (!b64 || !w || !h) return;
@@ -1017,26 +1198,99 @@ const rgb565ToCanvas = (b64, w, h, canvas) => {
   }
   ctx.putImageData(img, 0, 0);
 };
+let stZoom = Math.min(4, Math.max(1, parseInt(localStorage.getItem('esp8266-st-zoom') || '2', 10) || 2));
+let ssdZoom = Math.min(4, Math.max(1, parseInt(localStorage.getItem('esp8266-ssd-zoom') || '2', 10) || 2));
+
+function applyDisplayZoom(kind) {
+  if (kind === 'st') {
+    const can = $('stCan');
+    const [rw, rh] = $('stRes').value.split('x').map(Number);
+    const w = can.width || rw || 160, h = can.height || rh || 128;
+    can.style.width = (w * stZoom) + 'px';
+    can.style.height = (h * stZoom) + 'px';
+    $('stCap').textContent = `ST7735 ${w}×${h} (${stZoom}×)`;
+    document.querySelectorAll('#stZoomGrp .zoom-btn').forEach(b => b.classList.toggle('active', +b.dataset.z === stZoom));
+  } else {
+    const can = $('ssdCan');
+    const [rw, rh] = $('ssdRes').value.split('x').map(Number);
+    const w = can.width || rw || 128, h = can.height || rh || 64;
+    can.style.width = (w * ssdZoom) + 'px';
+    can.style.height = (h * ssdZoom) + 'px';
+    $('ssdCap').textContent = `SSD1306 ${w}×${h} (${ssdZoom}×)`;
+    document.querySelectorAll('#ssdZoomGrp .zoom-btn').forEach(b => b.classList.toggle('active', +b.dataset.z === ssdZoom));
+  }
+}
+
+document.querySelectorAll('#stZoomGrp .zoom-btn').forEach(b => b.onclick = () => {
+  stZoom = +b.dataset.z;
+  try { localStorage.setItem('esp8266-st-zoom', String(stZoom)); } catch (_) {}
+  applyDisplayZoom('st');
+});
+document.querySelectorAll('#ssdZoomGrp .zoom-btn').forEach(b => b.onclick = () => {
+  ssdZoom = +b.dataset.z;
+  try { localStorage.setItem('esp8266-ssd-zoom', String(ssdZoom)); } catch (_) {}
+  applyDisplayZoom('ssd');
+});
+applyDisplayZoom('st');
+applyDisplayZoom('ssd');
+
 function syncSt7735() {
   const [w, h] = $('stRes').value.split('x').map(Number);
   const en = $('stEn').checked;
   $('stBox').style.display = en ? 'flex' : 'none';
-  $('stCap').textContent = `ST7735 ${w}×${h}`;
+  $('stCan').width = w; $('stCan').height = h;
+  applyDisplayZoom('st');
   cmd({ cmd: 'st7735', enabled: en, bus: +$('stBus').value, dc: +$('stDc').value, cs: +$('stCs').value, mosi: 13, sck: 14, w, h, rot: +$('stRot').value });
 }
 function syncSsd1306() {
   const [w, h] = $('ssdRes').value.split('x').map(Number);
   const en = $('ssdEn').checked;
   $('ssdBox').style.display = en ? 'flex' : 'none';
-  $('ssdCap').textContent = `SSD1306 ${w}×${h}`;
+  $('ssdCan').width = w; $('ssdCan').height = h;
+  applyDisplayZoom('ssd');
   cmd({ cmd: 'ssd1306', enabled: en, bus: +$('ssdBus').value, sda: +$('ssdSda').value, scl: +$('ssdScl').value, addr: 0x3c, mosi: 13, sck: 14, dc: 5, cs: 15, w, h, color: +$('ssdCol').value, rot: 0 });
 }
 ['stEn','stBus','stRes','stRot','stDc','stCs'].forEach(id => $(id).onchange = syncSt7735);
 ['ssdEn','ssdBus','ssdRes','ssdCol','ssdSda','ssdScl'].forEach(id => $(id).onchange = syncSsd1306);
 function onDispEvent(e) {
-  if (e.st && e.st.en && e.st.rgb) { $('stBox').style.display = 'flex'; rgb565ToCanvas(e.st.rgb, e.st.w, e.st.h, $('stCan')); }
-  if (e.ssd && e.ssd.en && e.ssd.rgb) { $('ssdBox').style.display = 'flex'; rgb565ToCanvas(e.ssd.rgb, e.ssd.w, e.ssd.h, $('ssdCan')); }
+  if (e.st && e.st.en && e.st.rgb) { $('stBox').style.display = 'flex'; rgb565ToCanvas(e.st.rgb, e.st.w, e.st.h, $('stCan')); applyDisplayZoom('st'); }
+  if (e.ssd && e.ssd.en && e.ssd.rgb) { $('ssdBox').style.display = 'flex'; rgb565ToCanvas(e.ssd.rgb, e.ssd.w, e.ssd.h, $('ssdCan')); applyDisplayZoom('ssd'); }
 }
+
+async function loadExampleFirmware(id) {
+  try {
+    const r = await api('/api/example', { id });
+    if (r && r.preset) {
+      if (r.preset.st) {
+        $('stEn').checked = !!r.preset.st.en;
+        $('stBus').value = String(r.preset.st.bus);
+        $('stRes').value = r.preset.st.res;
+        $('stRot').value = String(r.preset.st.rot);
+        $('stDc').value = String(r.preset.st.dc);
+        $('stCs').value = String(r.preset.st.cs);
+        syncSt7735();
+      }
+      if (r.preset.ssd) {
+        $('ssdEn').checked = !!r.preset.ssd.en;
+        $('ssdBus').value = String(r.preset.ssd.bus);
+        $('ssdRes').value = r.preset.ssd.res;
+        $('ssdCol').value = String(r.preset.ssd.col);
+        $('ssdSda').value = String(r.preset.ssd.sda);
+        $('ssdScl').value = String(r.preset.ssd.scl);
+        syncSsd1306();
+      }
+      if (r.preset.kb && $('serKbMode')) {
+        $('serKbMode').value = r.preset.kb;
+        $('serKbMode').dispatchEvent(new Event('change'));
+      }
+    }
+    toast('Loaded example: ' + (r.name || id));
+  } catch (e) {
+    toast('Example load failed: ' + e.message);
+  }
+}
+
+// Example buttons are wired in initBackend() / startWasmBackend().
 $('btnDispPng').onclick = () => {
   const c = $('stEn').checked ? $('stCan') : $('ssdEn').checked ? $('ssdCan') : null;
   if (!c) { toast('Enable ST7735 or SSD1306 first'); return; }
@@ -1506,43 +1760,72 @@ renderSerKbd();
 renderLaChList();
 drawLa();
 
-/* --- Workspace layout: resizable split, [title v]/[title >] collapse, tactile section bar --- */
-(function initWorkspaceLayout() {
+/* --- Draggable Tiling Workspace: multi-column splits, [▼ Title]/[▶ Title] collapse, tactile section bar --- */
+(function initTilingWorkspace() {
   const SECTIONS = [
-    { id: 'boardcard',   label: 'Board',            side: 'left'  },
-    { id: 'dispcard',    label: 'Displays',         side: 'left'  },
-    { id: 'iocard',      label: 'Buzzers & Btns',   side: 'left'  },
-    { id: 'serinCard',   label: 'Serial Input',     side: 'left'  },
-    { id: 'bootcard',    label: 'Boot',             side: 'left'  },
-    { id: 'sigcard',     label: 'Signals',          side: 'left'  },
-    { id: 'netcard',     label: 'Network',          side: 'left'  },
-    { id: 'lacard',      label: 'Logic Analyzer',   side: 'left'  },
-    { id: 'consolecard', label: 'Serial Console',   side: 'right' },
+    { id: 'boardcard',   label: 'Board'          },
+    { id: 'dispcard',    label: 'Displays'       },
+    { id: 'iocard',      label: 'Buzzers & Btns' },
+    { id: 'serinCard',   label: 'Serial Input'   },
+    { id: 'bootcard',    label: 'Boot'           },
+    { id: 'sigcard',     label: 'Signals'        },
+    { id: 'netcard',     label: 'Network'        },
+    { id: 'lacard',      label: 'Logic Analyzer' },
+    { id: 'consolecard', label: 'Serial Console' },
   ];
+  const SEC_MAP = Object.fromEntries(SECTIONS.map(s => [s.id, s]));
+
+  function defaultLayout() {
+    return {
+      cols: [
+        { weight: 1.0, items: ['boardcard', 'dispcard', 'iocard', 'serinCard', 'bootcard', 'sigcard', 'netcard', 'lacard'] },
+        { weight: 1.45, items: ['consolecard'] }
+      ]
+    };
+  }
 
   let enabledMap = {};
   let collapsedMap = {};
+  let layout = defaultLayout();
+
   try { enabledMap = JSON.parse(localStorage.getItem('esp8266-sec-enabled') || '{}') || {}; } catch (_) {}
   try { collapsedMap = JSON.parse(localStorage.getItem('esp8266-sec-collapsed') || '{}') || {}; } catch (_) {}
+  try {
+    const saved = JSON.parse(localStorage.getItem('esp8266-tile-layout-v2') || 'null');
+    if (saved && Array.isArray(saved.cols) && saved.cols.length) {
+      const seen = new Set();
+      const cols = [];
+      for (const c of saved.cols) {
+        if (!c || !Array.isArray(c.items)) continue;
+        const items = c.items.filter(id => SEC_MAP[id] && !seen.has(id) && (seen.add(id), true));
+        if (items.length) cols.push({ weight: Number(c.weight) > 0.15 ? Number(c.weight) : 1.0, items });
+      }
+      // Append any new/missing sections into the first column
+      const missing = SECTIONS.map(s => s.id).filter(id => !seen.has(id));
+      if (missing.length) {
+        if (!cols.length) cols.push({ weight: 1.0, items: [] });
+        cols[0].items.push(...missing);
+      }
+      if (cols.length) layout = { cols };
+    }
+  } catch (_) {}
 
   function isEnabled(id) { return enabledMap[id] !== false; }
   function isCollapsed(id) { return collapsedMap[id] === true; }
-  function saveState() {
+  function saveAll() {
     try {
       localStorage.setItem('esp8266-sec-enabled', JSON.stringify(enabledMap));
       localStorage.setItem('esp8266-sec-collapsed', JSON.stringify(collapsedMap));
+      localStorage.setItem('esp8266-tile-layout-v2', JSON.stringify(layout));
     } catch (_) {}
   }
 
-  function syncGridVisibility() {
-    const main = $('mainGrid');
-    if (!main) return;
-    const anyLeft = SECTIONS.some(s => s.side === 'left' && isEnabled(s.id));
-    const anyRight = SECTIONS.some(s => s.side === 'right' && isEnabled(s.id));
-    main.classList.toggle('only-left', anyLeft && !anyRight);
-    main.classList.toggle('only-right', !anyLeft && anyRight);
-    requestAnimationFrame(() => { if (typeof drawLa === 'function') drawLa(); });
-  }
+  // Park all live section DOM nodes in a lookup map so re-rendering columns never destroys listeners/canvases
+  const nodeMap = {};
+  SECTIONS.forEach(s => {
+    const el = $(s.id);
+    if (el) nodeMap[s.id] = el;
+  });
 
   function updateSectionCollapseUI(sec, collapsed) {
     sec.classList.toggle('collapsed', collapsed);
@@ -1550,13 +1833,13 @@ drawLa();
     if (btn) {
       btn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
       const chev = btn.querySelector('.chev');
-      if (chev) chev.textContent = collapsed ? '>' : 'v';
+      if (chev) chev.textContent = collapsed ? '\u25B6' : '\u25BC'; // ▶ or ▼
     }
   }
 
-  // Upgrade every section's <h2> title text into a clickable [section title v] / [section title >] toggle
+  // Upgrade every section's <h2> with drag grip + clickable [▼ Title] / [▶ Title] button
   SECTIONS.forEach(s => {
-    const sec = $(s.id);
+    const sec = nodeMap[s.id];
     if (!sec) return;
     const h2 = sec.querySelector(':scope > h2');
     if (!h2) return;
@@ -1569,29 +1852,315 @@ drawLa();
     const titleText = titleNodes.map(n => n.textContent).join('').trim() || s.label;
     titleNodes.forEach(n => n.remove());
 
+    const grip = document.createElement('span');
+    grip.className = 'drag-grip';
+    grip.title = 'Drag header to move or tile into a new split';
+    grip.textContent = '\u22EE\u22EE';
+
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'sec-toggle';
     btn.title = 'Click to collapse or expand section';
-    const lbl = document.createElement('span');
-    lbl.textContent = titleText;
     const chev = document.createElement('span');
     chev.className = 'chev';
-    chev.textContent = 'v';
-    btn.append(lbl, chev);
-    h2.insertBefore(btn, h2.firstChild);
+    chev.textContent = '\u25BC';
+    const lbl = document.createElement('span');
+    lbl.textContent = titleText;
+    btn.append(chev, lbl);
 
-    btn.addEventListener('click', () => {
+    h2.insertBefore(btn, h2.firstChild);
+    h2.insertBefore(grip, h2.firstChild);
+
+    btn.addEventListener('click', e => {
+      e.stopPropagation();
       const next = !isCollapsed(s.id);
       collapsedMap[s.id] = next;
       updateSectionCollapseUI(sec, next);
-      saveState();
+      saveAll();
       if (!next && s.id === 'lacard') requestAnimationFrame(() => drawLa());
     });
 
+    // Pointer-based drag to move/tile from the header bar (excluding interactive controls)
+    h2.addEventListener('pointerdown', e => {
+      if (e.button !== 0) return;
+      if (e.target.closest('button, input, select, a, label')) return;
+      startTileDrag(s.id, titleText, e);
+    });
+
     updateSectionCollapseUI(sec, isCollapsed(s.id));
-    sec.classList.toggle('sec-hidden', !isEnabled(s.id));
   });
+
+  const main = $('mainGrid');
+  const dropPreview = $('tileDropPreview');
+  const ghost = $('tileGhost');
+  const stash = document.createDocumentFragment();
+
+  function renderWorkspace() {
+    // Move all live section nodes safely to fragment before rebuilding column wrappers
+    SECTIONS.forEach(s => {
+      const el = nodeMap[s.id];
+      if (el) {
+        el.classList.toggle('sec-hidden', !isEnabled(s.id));
+        el.classList.remove('solo-grow');
+        stash.appendChild(el);
+      }
+    });
+    main.innerHTML = '';
+
+    // Filter to columns that have at least one enabled tile
+    const activeCols = layout.cols
+      .map((c, idx) => ({ col: c, origIdx: idx, vis: c.items.filter(id => isEnabled(id) && nodeMap[id]) }))
+      .filter(entry => entry.vis.length > 0);
+
+    if (activeCols.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'tile-empty-msg';
+      empty.textContent = 'All sections hidden — click any button in the Sections bar above to add it back.';
+      main.appendChild(empty);
+      return;
+    }
+
+    activeCols.forEach((entry, visIdx) => {
+      const colEl = document.createElement('div');
+      colEl.className = 'tile-col';
+      colEl.dataset.colIdx = String(entry.origIdx);
+      colEl.style.flex = `${entry.col.weight} 1 0`;
+
+      entry.vis.forEach(id => {
+        const sec = nodeMap[id];
+        if (entry.vis.length === 1 && (id === 'consolecard' || id === 'lacard')) {
+          sec.classList.add('solo-grow');
+        }
+        colEl.appendChild(sec);
+      });
+      main.appendChild(colEl);
+
+      // Add draggable vertical splitter between adjacent visible columns
+      if (visIdx < activeCols.length - 1) {
+        const nextEntry = activeCols[visIdx + 1];
+        const handle = document.createElement('div');
+        handle.className = 'split-handle';
+        handle.role = 'separator';
+        handle.title = 'Drag to resize columns · Double-click to equalize';
+        wireSplitHandle(handle, entry.col, nextEntry.col, colEl);
+        main.appendChild(handle);
+      }
+    });
+
+    requestAnimationFrame(() => { if (typeof drawLa === 'function') drawLa(); });
+  }
+
+  function wireSplitHandle(handle, leftColObj, rightColObj, leftEl) {
+    let dragging = false, startX = 0, startLeftW = 0, startRightW = 0, totalWeight = 0, rightEl = null;
+    handle.addEventListener('pointerdown', e => {
+      if (e.button !== 0) return;
+      rightEl = handle.nextElementSibling;
+      if (!rightEl) return;
+      dragging = true;
+      startX = e.clientX;
+      startLeftW = leftEl.getBoundingClientRect().width;
+      startRightW = rightEl.getBoundingClientRect().width;
+      totalWeight = leftColObj.weight + rightColObj.weight;
+      handle.classList.add('dragging');
+      handle.setPointerCapture(e.pointerId);
+      document.body.style.cursor = 'col-resize';
+      e.preventDefault();
+    });
+    handle.addEventListener('pointermove', e => {
+      if (!dragging) return;
+      const dx = e.clientX - startX;
+      const sumW = startLeftW + startRightW;
+      const minW = Math.min(240, sumW * 0.3);
+      const newLeftW = Math.max(minW, Math.min(sumW - minW, startLeftW + dx));
+      const ratio = newLeftW / sumW;
+      leftColObj.weight = +(totalWeight * ratio).toFixed(4);
+      rightColObj.weight = +(totalWeight * (1 - ratio)).toFixed(4);
+      leftEl.style.flex = `${leftColObj.weight} 1 0`;
+      rightEl.style.flex = `${rightColObj.weight} 1 0`;
+      if (typeof drawLa === 'function') drawLa();
+    });
+    function stop(e) {
+      if (!dragging) return;
+      dragging = false;
+      handle.classList.remove('dragging');
+      document.body.style.cursor = '';
+      try { handle.releasePointerCapture(e.pointerId); } catch (_) {}
+      saveAll();
+      requestAnimationFrame(() => { if (typeof drawLa === 'function') drawLa(); });
+    }
+    handle.addEventListener('pointerup', stop);
+    handle.addEventListener('pointercancel', stop);
+    handle.addEventListener('dblclick', () => {
+      const half = +((leftColObj.weight + rightColObj.weight) / 2).toFixed(4);
+      leftColObj.weight = half;
+      rightColObj.weight = half;
+      saveAll();
+      renderWorkspace();
+    });
+  }
+
+  // Pointer drag-and-drop tiling engine
+  let dragState = null;
+
+  function computeDropTarget(cx, cy, draggedId) {
+    const mainRect = main.getBoundingClientRect();
+    if (cx < mainRect.left || cx > mainRect.right || cy < mainRect.top || cy > mainRect.bottom) return null;
+
+    const colEls = Array.from(main.querySelectorAll(':scope > .tile-col'));
+    if (!colEls.length) return null;
+
+    // Far left / far right workspace edge -> split new outer column
+    const edgeZone = 34;
+    if (cx - mainRect.left < edgeZone) {
+      return {
+        kind: 'new-col', colIdx: 0,
+        rect: { left: mainRect.left + 8, top: mainRect.top + 8, width: Math.min(180, mainRect.width * 0.25), height: mainRect.height - 16 }
+      };
+    }
+    if (mainRect.right - cx < edgeZone) {
+      const w = Math.min(180, mainRect.width * 0.25);
+      return {
+        kind: 'new-col', colIdx: layout.cols.length,
+        rect: { left: mainRect.right - w - 8, top: mainRect.top + 8, width: w, height: mainRect.height - 16 }
+      };
+    }
+
+    // Find hovered column
+    let targetColEl = colEls.find(el => {
+      const r = el.getBoundingClientRect();
+      return cx >= r.left - 8 && cx <= r.right + 8;
+    });
+    if (!targetColEl) return null;
+
+    const colIdx = parseInt(targetColEl.dataset.colIdx, 10);
+    const cr = targetColEl.getBoundingClientRect();
+
+    // Left / right 22% of a column -> split horizontally next to that column (up to 5 columns max)
+    const sideFrac = 0.22;
+    if (layout.cols.length < 5 && cx - cr.left < cr.width * sideFrac) {
+      return {
+        kind: 'new-col', colIdx: colIdx,
+        rect: { left: cr.left, top: cr.top, width: Math.max(80, cr.width * 0.38), height: cr.height }
+      };
+    }
+    if (layout.cols.length < 5 && cr.right - cx < cr.width * sideFrac) {
+      const w = Math.max(80, cr.width * 0.38);
+      return {
+        kind: 'new-col', colIdx: colIdx + 1,
+        rect: { left: cr.right - w, top: cr.top, width: w, height: cr.height }
+      };
+    }
+
+    // Otherwise dock above or below a tile inside this column
+    const cards = Array.from(targetColEl.querySelectorAll(':scope > .card:not(.sec-hidden)'));
+    for (const card of cards) {
+      const r = card.getBoundingClientRect();
+      if (cy <= r.bottom + 5) {
+        const before = cy < r.top + r.height / 2;
+        if (card.id === draggedId) return null;
+        return {
+          kind: 'in-col', colIdx, targetId: card.id, before,
+          rect: before
+            ? { left: r.left, top: r.top, width: r.width, height: Math.min(48, Math.max(22, r.height * 0.35)) }
+            : { left: r.left, top: r.bottom - Math.min(48, Math.max(22, r.height * 0.35)), width: r.width, height: Math.min(48, Math.max(22, r.height * 0.35)) }
+        };
+      }
+    }
+    const last = cards[cards.length - 1];
+    if (last && last.id === draggedId) return null;
+    const lr = last ? last.getBoundingClientRect() : cr;
+    return {
+      kind: 'in-col-end', colIdx,
+      rect: { left: cr.left, top: Math.min(cr.bottom - 44, lr.bottom + 4), width: cr.width, height: 40 }
+    };
+  }
+
+  function applyDrop(draggedId, target) {
+    if (!target) return;
+    // Remember source column index before removing
+    let srcColIdx = -1;
+    layout.cols.forEach((c, idx) => {
+      const pos = c.items.indexOf(draggedId);
+      if (pos >= 0) { c.items.splice(pos, 1); srcColIdx = idx; }
+    });
+
+    if (target.kind === 'new-col') {
+      const insertAt = Math.max(0, Math.min(layout.cols.length, target.colIdx));
+      layout.cols.splice(insertAt, 0, { weight: 1.0, items: [draggedId] });
+    } else if (target.kind === 'in-col') {
+      const col = layout.cols[target.colIdx];
+      if (col) {
+        let idx = col.items.indexOf(target.targetId);
+        if (idx < 0) col.items.push(draggedId);
+        else col.items.splice(target.before ? idx : idx + 1, 0, draggedId);
+      }
+    } else if (target.kind === 'in-col-end') {
+      const col = layout.cols[target.colIdx];
+      if (col) col.items.push(draggedId);
+    }
+
+    // Remove any columns that became completely empty (no enabled or disabled items)
+    layout.cols = layout.cols.filter(c => c.items.length > 0);
+    if (!layout.cols.length) layout = defaultLayout();
+
+    saveAll();
+    renderWorkspace();
+  }
+
+  function startTileDrag(id, titleText, downEvent) {
+    dragState = { id, titleText, startX: downEvent.clientX, startY: downEvent.clientY, active: false, target: null };
+
+    function onMove(e) {
+      if (!dragState) return;
+      if (!dragState.active) {
+        if (Math.hypot(e.clientX - dragState.startX, e.clientY - dragState.startY) < 6) return;
+        dragState.active = true;
+        if (nodeMap[id]) nodeMap[id].classList.add('tile-dragging');
+        ghost.textContent = '\u22EE\u22EE ' + dragState.titleText;
+        ghost.style.display = 'block';
+        document.body.style.userSelect = 'none';
+      }
+      ghost.style.left = (e.clientX + 14) + 'px';
+      ghost.style.top = (e.clientY + 14) + 'px';
+
+      const tgt = computeDropTarget(e.clientX, e.clientY, id);
+      dragState.target = tgt;
+      if (tgt && tgt.rect) {
+        dropPreview.style.display = 'block';
+        dropPreview.style.left = tgt.rect.left + 'px';
+        dropPreview.style.top = tgt.rect.top + 'px';
+        dropPreview.style.width = tgt.rect.width + 'px';
+        dropPreview.style.height = tgt.rect.height + 'px';
+      } else {
+        dropPreview.style.display = 'none';
+      }
+    }
+
+    function cleanup() {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+      window.removeEventListener('keydown', onKey);
+      if (nodeMap[id]) nodeMap[id].classList.remove('tile-dragging');
+      ghost.style.display = 'none';
+      dropPreview.style.display = 'none';
+      document.body.style.userSelect = '';
+      dragState = null;
+    }
+
+    function onUp() {
+      const st = dragState;
+      cleanup();
+      if (st && st.active && st.target) applyDrop(st.id, st.target);
+    }
+    function onCancel() { cleanup(); }
+    function onKey(e) { if (e.key === 'Escape') cleanup(); }
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
+    window.addEventListener('keydown', onKey);
+  }
 
   // Build tactile top feature buttons
   const bar = $('featButtons');
@@ -1608,10 +2177,8 @@ drawLa();
       enabledMap[s.id] = next;
       b.classList.toggle('on', next);
       b.setAttribute('aria-pressed', next ? 'true' : 'false');
-      const sec = $(s.id);
-      if (sec) sec.classList.toggle('sec-hidden', !next);
-      saveState();
-      syncGridVisibility();
+      saveAll();
+      renderWorkspace();
     });
     bar.appendChild(b);
     btnMap[s.id] = b;
@@ -1620,78 +2187,45 @@ drawLa();
   $('featAll').addEventListener('click', () => {
     SECTIONS.forEach(s => {
       enabledMap[s.id] = true;
-      const sec = $(s.id);
-      if (sec) sec.classList.remove('sec-hidden');
       if (btnMap[s.id]) { btnMap[s.id].classList.add('on'); btnMap[s.id].setAttribute('aria-pressed', 'true'); }
     });
-    saveState();
-    syncGridVisibility();
+    saveAll();
+    renderWorkspace();
   });
 
   $('featExpandAll').addEventListener('click', () => {
     SECTIONS.forEach(s => {
       collapsedMap[s.id] = false;
-      const sec = $(s.id);
+      const sec = nodeMap[s.id];
       if (sec) updateSectionCollapseUI(sec, false);
     });
-    saveState();
+    saveAll();
     requestAnimationFrame(() => drawLa());
   });
 
   $('featCollapseAll').addEventListener('click', () => {
     SECTIONS.forEach(s => {
       collapsedMap[s.id] = true;
-      const sec = $(s.id);
+      const sec = nodeMap[s.id];
       if (sec) updateSectionCollapseUI(sec, true);
     });
-    saveState();
+    saveAll();
   });
 
-  // Resizable vertical split handle
-  const main = $('mainGrid');
-  const handle = $('splitHandle');
-  function applySplitWidth(px) {
-    const maxW = Math.max(320, window.innerWidth - 280);
-    const clamped = Math.round(Math.min(maxW, Math.max(280, px)));
-    main.style.setProperty('--split-left', clamped + 'px');
-    return clamped;
-  }
-  const savedW = parseFloat(localStorage.getItem('esp8266-split-w') || '');
-  if (Number.isFinite(savedW) && savedW >= 280) applySplitWidth(savedW);
-
-  let dragging = false;
-  handle.addEventListener('pointerdown', e => {
-    dragging = true;
-    handle.classList.add('dragging');
-    handle.setPointerCapture(e.pointerId);
-    document.body.style.cursor = 'col-resize';
-  });
-  handle.addEventListener('pointermove', e => {
-    if (!dragging) return;
-    const rect = main.getBoundingClientRect();
-    const padL = parseFloat(getComputedStyle(main).paddingLeft) || 16;
-    const w = applySplitWidth(e.clientX - rect.left - padL);
-    try { localStorage.setItem('esp8266-split-w', String(w)); } catch (_) {}
-    if (typeof drawLa === 'function') drawLa();
-  });
-  function stopDrag(e) {
-    if (!dragging) return;
-    dragging = false;
-    handle.classList.remove('dragging');
-    document.body.style.cursor = '';
-    try { handle.releasePointerCapture(e.pointerId); } catch (_) {}
-  }
-  handle.addEventListener('pointerup', stopDrag);
-  handle.addEventListener('pointercancel', stopDrag);
-  handle.addEventListener('dblclick', () => {
-    applySplitWidth(460);
-    try { localStorage.removeItem('esp8266-split-w'); } catch (_) {}
-    if (typeof drawLa === 'function') drawLa();
+  $('featResetLayout').addEventListener('click', () => {
+    layout = defaultLayout();
+    SECTIONS.forEach(s => {
+      enabledMap[s.id] = true;
+      collapsedMap[s.id] = false;
+      if (btnMap[s.id]) { btnMap[s.id].classList.add('on'); btnMap[s.id].setAttribute('aria-pressed', 'true'); }
+      if (nodeMap[s.id]) updateSectionCollapseUI(nodeMap[s.id], false);
+    });
+    saveAll();
+    renderWorkspace();
   });
 
-  syncGridVisibility();
+  renderWorkspace();
 })();
-
 </script>
 </body>
 </html>
