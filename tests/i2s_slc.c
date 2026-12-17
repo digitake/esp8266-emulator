@@ -47,7 +47,7 @@ static void cpu_tx(void)
     CHECK(mem_ld32(I2S + 0x08) == CONF_CLK(2, 3, 0));
     for (uint32_t i = 0; i < 3; i++) mem_st32(I2S + 0x00, 0x11110000u + i);
     mem_st32(I2S + 0x14, 1u << 5);                                   // TX_REMPTY enable
-    mem_st32(I2S + 0x08, CONF_CLK(2, 3, 0) | (1u << 4) | 0xF);       // TX_START plus reset pulses on a clean FIFO
+    mem_st32(I2S + 0x08, CONF_CLK(2, 3, 0) | (1u << 8) | 0xF);       // TX_START plus reset pulses on a clean FIFO
     CHECK(!(mem_ld32(I2S + 0x08) & 0xF));                            // reset bits read back clear
     CHECK(i2s_word_ticks() == WORD_TICKS);
     run_words(1);
@@ -73,7 +73,7 @@ static void cpu_tx(void)
 static void cpu_rx(void)
 {
     reset();
-    mem_st32(I2S + 0x08, CONF_CLK(2, 3, 0) | (1u << 5));
+    mem_st32(I2S + 0x08, CONF_CLK(2, 3, 0) | (1u << 9));
     run_words(4);
     CHECK(mem_ld32(I2S + 0x04) == 0xA0000000u);
     CHECK(mem_ld32(I2S + 0x04) == 0xA0000001u);
@@ -92,7 +92,7 @@ static void dma_tx(void)
     mem_st32(SLC + 0x0C, (1u << 17) | (1u << 16));                   // RX_EOF + RX_DONE enable
     mem_st32(SLC + 0x24, (1u << 29) | (DESC & 0xFFFFF));             // RX link start
     CHECK(mem_ld32(SLC + 0x04) & (1u << 8));                         // RX_START
-    mem_st32(I2S + 0x08, CONF_CLK(2, 3, 0) | (1u << 4));
+    mem_st32(I2S + 0x08, CONF_CLK(2, 3, 0) | (1u << 8));
     run_words(17);
     CHECK(nsunk >= 16);
     for (unsigned i = 0; i < 16 && i < nsunk; i++) CHECK(sunk[i] == 0xC0DE0000u + i);
@@ -113,7 +113,7 @@ static void dma_tx_owner_error(void)
     desc(DESC + 16, 16, 16, 1, 0, BUF, 0);                           // CPU-owned: DMA must stop with an error
     mem_st32(I2S + 0x20, 1u << 12);
     mem_st32(SLC + 0x24, (1u << 29) | (DESC & 0xFFFFF));
-    mem_st32(I2S + 0x08, CONF_CLK(2, 3, 0) | (1u << 4));
+    mem_st32(I2S + 0x08, CONF_CLK(2, 3, 0) | (1u << 8));
     run_words(10);
     CHECK(mem_ld32(SLC + 0x04) & (1u << 20));                        // RX_DSCR_ERR
     CHECK(I2S_STATS.rxlink_desc == 1);
@@ -127,7 +127,7 @@ static void dma_rx(void)
     mem_st32(I2S + 0x20, 1u << 12);
     mem_st32(SLC + 0x0C, 1u << 15);
     mem_st32(SLC + 0x28, (1u << 29) | (DESC & 0xFFFFF));             // TX link start
-    mem_st32(I2S + 0x08, CONF_CLK(2, 3, 0) | (1u << 5));
+    mem_st32(I2S + 0x08, CONF_CLK(2, 3, 0) | (1u << 9));
     run_words(8);
     for (unsigned i = 0; i < 4; i++) CHECK(mem_ld32(BUF + i * 4) == 0xA0000000u + i);
     CHECK(mem_ld32(BUF + 16) == 0xA0000004u && mem_ld32(BUF + 20) == 0xA0000005u);
@@ -149,7 +149,7 @@ static void clock_dividers(void)
     mem_st32(I2S + 0x08, CONF_CLK(5, 4, 8));
     CHECK(i2s_word_ticks() == 5u * 4 * 8 * 2);
     reset();
-    mem_st32(I2S + 0x08, CONF_CLK(1, 1, 0) | (1u << 4));
+    mem_st32(I2S + 0x08, CONF_CLK(1, 1, 0) | (1u << 8));
     CHECK(i2s_slc_due() != UINT64_MAX);
     mem_st32(I2S + 0x08, CONF_CLK(1, 1, 0));
     CHECK(i2s_slc_due() == UINT64_MAX);

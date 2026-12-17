@@ -1,4 +1,4 @@
-// I2S + SLC DMA model, after the ESP8266 SDK headers (i2s_reg.h, slc_register.h) and the Arduino core's i2s.cpp usage.
+// I2S + SLC DMA model. Register layout follows pvvx/esp8266web include/hw/i2s_reg.h and slc_register.h.
 //  - I2S transmit/receive clock: 160 MHz / (CLKM_DIV_NUM * BCK_DIV_NUM) = BCK; one 32-bit FIFO word every 32 BCK for
 //    16-bit samples (both channels in one word) and BITS_MOD BCK for wider ones. E.tick runs at 160 MHz, so one word
 //    lasts CLKM_DIV * BCK_DIV * bits * (2 if bits <= 16) ticks. Slave mode is clocked like master (no external clock).
@@ -22,8 +22,8 @@ enum { I2S_TXFIFO = 0x00, I2S_RXFIFO = 0x04, I2S_CONF = 0x08, I2S_INT_RAW = 0x0C
 #define CONF_RX_RESET (1u << 1)
 #define CONF_TXF_RESET (1u << 2)
 #define CONF_RXF_RESET (1u << 3)
-#define CONF_TX_START (1u << 4)
-#define CONF_RX_START (1u << 5)
+#define CONF_TX_START (1u << 8)
+#define CONF_RX_START (1u << 9)
 #define CONF_RESETS 0xFu
 #define FC_DSCR_EN (1u << 12)
 // I2S interrupt bits
@@ -74,6 +74,7 @@ static struct {
 
 static struct {
     uint32_t conf0, raw, ena, intvec, rx_eof_des, tx_eof_des;
+    uint32_t misc[32];          // TOKEN0/1, CONF1, BRIDGE_CONF, RX_DSCR_CONF ... (stored, no behaviour)
     link_t rxl, txl;            // rx link feeds the I2S transmitter, tx link takes from the I2S receiver
 } SLC;
 
@@ -337,8 +338,10 @@ static uint32_t slc_rd(uint32_t off)
     case SLC_TX_EOF_DES: return SLC.tx_eof_des;
     case SLC_RXLINK_DSCR: return SLC.rxl.desc;
     case SLC_TXLINK_DSCR: return SLC.txl.desc;
+    case 0x78: return 0x091700;                 // SLC_DATE
+    case 0x7C: return 0;                        // SLC_ID
     }
-    return 0;
+    return off < 0x80 ? SLC.misc[off / 4] : 0;
 }
 
 static void slc_wr(uint32_t off, uint32_t v)
@@ -352,6 +355,7 @@ static void slc_wr(uint32_t off, uint32_t v)
     case SLC_INT_ENA: SLC.ena = v; break;
     case SLC_INT_CLR: SLC.raw &= ~v; break;
     case SLC_INTVEC_TOHOST: SLC.intvec = v; break;
+    case SLC_RX_STATUS: case SLC_TX_STATUS: case 0x78: case 0x7C: break;
     case SLC_RX_LINK:
     case SLC_TX_LINK: {
         link_t *l = off == SLC_RX_LINK ? &SLC.rxl : &SLC.txl;
@@ -364,6 +368,9 @@ static void slc_wr(uint32_t off, uint32_t v)
         rx_drain();
         break;
     }
+    default:
+        if (off < 0x80) SLC.misc[off / 4] = v;
+        break;
     }
     irq_sync();
 }
