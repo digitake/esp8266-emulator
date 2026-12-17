@@ -1747,6 +1747,7 @@ static void usage(void)
         "  --st7735-dc PIN        ST7735 D/C GPIO pin (default 5)\n"
         "  --st7735-cs PIN        ST7735 CS GPIO pin (default 4, -1 = always active)\n"
         "  --st7735-size WxH      ST7735 resolution (default 128x128)\n"
+        "  --tft-controller NAME  TFT controller: st7735 (default), st7789, ili9341\n"
         "  --ssd1306-out FILE     enable virtual I2C SSD1306 and save framebuffer as PPM\n"
         "  --ssd1306-sda PIN      SSD1306 I2C SDA GPIO pin (default 2)\n"
         "  --ssd1306-scl PIN      SSD1306 I2C SCL GPIO pin (default 12)\n"
@@ -1762,6 +1763,7 @@ static void usage(void)
     exit(2);
 }
 
+static int st7735_ctrl = TFT_CTRL_ST7735;
 int main(int argc, char **argv)
 {
     uint32_t forced_size = 0, forced_id = 0;
@@ -1833,6 +1835,7 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--i2s-in") && v) { if (!i2s_open_in_file(v)) { fprintf(stderr, "cannot open %s\n", v); return 2; } i++; }
         else if (!strcmp(a, "--gpio16-rst") && v) { E.rtc_unwired = !strcmp(v, "off"); i++; }
         else if (!strcmp(a, "--icache") && v) { IC.model = strcmp(v, "off") != 0; i++; }
+        else if (!strcmp(a, "--tft-controller") && v) { st7735_ctrl = !strcmp(v,"ili9341") ? TFT_CTRL_ILI9341 : !strcmp(v,"st7789") ? TFT_CTRL_ST7789 : TFT_CTRL_ST7735; i++; }
         else if (!strcmp(a, "--st7735-out") && v) { st7735_out_path = v; i++; }
         else if (!strcmp(a, "--st7735-dc") && v) { st7735_dc = atoi(v); i++; }
         else if (!strcmp(a, "--st7735-cs") && v) { st7735_cs = atoi(v); i++; }
@@ -1940,7 +1943,7 @@ int main(int argc, char **argv)
             .dc_pin = st7735_dc, .cs_pin = st7735_cs,
             .mosi_pin = st7735_mosi, .sck_pin = st7735_sck,
             .w = st7735_w, .h = st7735_h, .rotation = st7735_rot,
-            .controller = TFT_CTRL_ST7735, .panel_bgr = true   // ST7735 modules are usually BGR panels
+            .controller = st7735_ctrl, .panel_bgr = true   // ST7735 modules are usually BGR panels
         };
         soc_st7735_config_ex(&stc);
         ssd1306_cfg_t ssd = {
