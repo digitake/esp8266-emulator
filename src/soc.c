@@ -1231,6 +1231,10 @@ static void dport_write(uint32_t off, uint32_t v)
     }
     dport[off / 4] = v;
     if (off == MAC_INT_ENA) mac_irq();
+    if (off == 0x0C || off == 0x24) {               // flash cache control / IRAM blocks handed to the cache
+        if (off == 0x0C && (v & 1)) icache_flush();
+        icache_sync();
+    }
     if (off == 0x210c8 || off == 0x210cc || off == 0x210d0) {
         mac_timer1_schedule();
         soc_schedule();
@@ -1293,6 +1297,116 @@ static void peri_write(uint32_t off, uint32_t v)
     }
 }
 
+// ---------------------------------------------------------------- flash instruction cache
+icache_t IC = { .model = 1, .ways = 1, .last_line = ~0u };
+
+static uint8_t *icache_way(unsigned w) { return mem_iram + (w ? ICACHE_WAY1_OFF : ICACHE_WAY0_OFF); }
+
+void icache_flush(void)
+{
+    memset(IC.tag, 0, sizeof IC.tag);
+    memset(IC.victim, 0, sizeof IC.victim);
+    IC.last_line = ~0u;
+}
+
+// One 32-byte line read over SPI: command, address (+ mode/dummy) and 256 data bits, by the image header's flash mode
+// (byte 2: QIO 0xEB, QOUT 0x6B, DIO 0xBB, DOUT 0x3B) and SPI clock (byte 3 low nibble: 40, 26.7, 20, 80 MHz).
+static uint32_t icache_miss_ticks(void)
+{
+    static const uint32_t clocks[4] = { 8 + 6 + 2 + 4 + 64, 8 + 24 + 8 + 64, 8 + 12 + 4 + 128, 8 + 24 + 8 + 128 };
+    uint32_t mode = E.flash && E.flash_size > 3 ? E.flash[2] : 2, freq = E.flash && E.flash_size > 3 ? E.flash[3] & 15u : 0;
+    uint32_t ticks_per_clk = freq == 0xF ? 2 : freq == 1 ? 6 : freq == 2 ? 8 : 4;
+    return clocks[mode < 4 ? mode : 2] * ticks_per_clk;
+}
+
+void icache_sync(void)
+{
+    uint8_t ways = (dport[0x24 / 4] & 0x10) ? 2 : 1;
+    if (ways != IC.ways) icache_flush();
+    IC.ways = ways;
+    IC.enabled = (dport[0x0C / 4] >> 8) & 1;
+    IC.last_line = ~0u;
+    IC.miss_ticks = icache_miss_ticks();
+}
+
+static void icache_refused(uint32_t a)
+{
+    IC.fault = 1;
+    if (IC.refused++ < 16)
+        ev_log("flash read at %08x (pc %08x) while the flash cache is disabled: on hardware this crashes; "
+               "code and data used around Cache_Read_Disable (flash writes, ISRs) must be in IRAM/DRAM", a, C.pc);
+}
+
+// The cached copy of the line holding flash address a (refilled on a miss, which stalls the CPU).
+// NULL when the cache is off (IC.fault set) or the line lies past the end of flash.
+static const uint8_t *icache_line(uint32_t a, int data)
+{
+    if (!IC.enabled) { icache_refused(a); return NULL; }
+    uint32_t off = a - FLASHMAP_BASE, line = off >> 5, set = line & (ICACHE_SETS - 1), tag = line | 0x80000000u;
+    for (unsigned w = 0; w < IC.ways; w++)
+        if (IC.tag[w][set] == tag) { IC.victim[set] = (uint8_t)(w ^ 1); return icache_way(w) + set * ICACHE_LINE; }
+    uint32_t fo = E.flash_map_off + (off & ~(ICACHE_LINE - 1));
+    if (!E.flash || fo >= E.flash_size) return NULL;
+    unsigned w = IC.ways > 1 ? IC.victim[set] : 0;
+    uint8_t *dst = icache_way(w) + set * ICACHE_LINE;
+    uint32_t n = E.flash_size - fo < ICACHE_LINE ? E.flash_size - fo : ICACHE_LINE;
+    memcpy(dst, E.flash + fo, n);
+    memset(dst + n, 0xFF, ICACHE_LINE - n);
+    IC.tag[w][set] = tag;
+    IC.victim[set] = (uint8_t)(w ^ 1);
+    IC.last_line = ~0u;                 // the refill may have evicted the CPU's fast-path line
+    IC.misses++;
+    if (data) IC.data_misses++;
+    IC.stall_ticks += IC.miss_ticks;
+    E.tick += IC.miss_ticks;
+    E.cycles += IC.miss_ticks / E.tpc;  // CCOUNT keeps counting while the core waits
+    return dst;
+}
+
+const uint8_t *icache_fetch(uint32_t pc)
+{
+    static uint8_t span[4];
+    IC.fault = 0;
+    const uint8_t *p = icache_line(pc, 0);
+    if (!p) return NULL;
+    uint32_t o = pc & (ICACHE_LINE - 1);
+    // Instructions are 2 or 3 bytes (narrow when op0 has bit 3 set); only one that spills over needs the next line.
+    if (o <= ICACHE_LINE - 3 || (o == ICACHE_LINE - 2 && (p[o] & 8))) {
+        IC.last_line = (pc - FLASHMAP_BASE) >> 5;
+        IC.last_ptr = p;
+        return p + o;
+    }
+    memcpy(span, p + o, ICACHE_LINE - o);
+    const uint8_t *q = icache_line(pc + ICACHE_LINE - o, 0);
+    if (!q) return NULL;
+    memcpy(span + ICACHE_LINE - o, q, 4 - (ICACHE_LINE - o));
+    return span;
+}
+
+static uint32_t icache_ld32(uint32_t a, int *ok)
+{
+    IC.fault = 0;
+    const uint8_t *p = icache_line(a, 1);
+    if (!p) { if (IC.fault) *ok = 0; return 0xFFFFFFFFu; }
+    uint32_t o = a & (ICACHE_LINE - 1);
+    if (o <= ICACHE_LINE - 4) return rd32le(p + o);
+    // Unaligned word across lines (byte/halfword loads go through here too): the tail comes from the next line if it
+    // is cached, without refilling it for bytes the caller will drop.
+    uint8_t b[4];
+    memcpy(b, p + o, ICACHE_LINE - o);
+    uint32_t next = ((a - FLASHMAP_BASE) >> 5) + 1, set = next & (ICACHE_SETS - 1);
+    const uint8_t *q = NULL;
+    for (unsigned w = 0; w < IC.ways; w++) if (IC.tag[w][set] == (next | 0x80000000u)) q = icache_way(w) + set * ICACHE_LINE;
+    if (q) memcpy(b + ICACHE_LINE - o, q, o - (ICACHE_LINE - 4));
+    else memset(b + ICACHE_LINE - o, 0xFF, o - (ICACHE_LINE - 4));
+    return rd32le(b);
+}
+
+static uint32_t load_fault_cause(uint32_t a)
+{
+    return IC.model && IC.fault && a - FLASHMAP_BASE < FLASHMAP_SIZE ? EXC_LOADSTORE_ERR : EXC_LOAD_PROHIB;
+}
+
 // ---------------------------------------------------------------- memory map
 const uint8_t *fetch_ptr(uint32_t pc)
 {
@@ -1310,6 +1424,7 @@ static uint32_t mmio_ld32(uint32_t a, int *ok)
     if (a - DRAM_BASE < DRAM_SIZE) return rd32le(mem_dram + (a - DRAM_BASE));
     if (a - IRAM_BASE < IRAM_SIZE) return rd32le(mem_iram + (a - IRAM_BASE));
     if (a - FLASHMAP_BASE < FLASHMAP_SIZE) {
+        if (IC.model) return icache_ld32(a, ok);
         uint32_t fo = E.flash_map_off + (a - FLASHMAP_BASE);
         return fo + 4 <= E.flash_size ? rd32le(E.flash + fo) : 0xFFFFFFFFu;
     }
@@ -1337,7 +1452,7 @@ uint32_t mem_ld32(uint32_t a)
 {
     int ok; uint32_t v = mmio_ld32(a, &ok);
     if (E.mtrace_hi && a >= E.mtrace_lo && a <= E.mtrace_hi) mtrace_log(0, a, v);
-    if (!ok) fault(EXC_LOAD_PROHIB, a);
+    if (!ok) fault(load_fault_cause(a), a);
     return v;
 }
 
@@ -1345,8 +1460,8 @@ uint32_t mem_ld16(uint32_t a)
 {
     int ok; uint32_t v;
     if (is_mmio(a)) { v = mmio_ld32(a & ~3u, &ok); v >>= (a & 2) * 8; }
-    else { uint8_t lo = (uint8_t)mmio_ld32(a, &ok); if (!ok) fault(EXC_LOAD_PROHIB, a); uint8_t hi = (uint8_t)mmio_ld32(a + 1, &ok); v = lo | (hi << 8); }
-    if (!ok) fault(EXC_LOAD_PROHIB, a);
+    else { uint8_t lo = (uint8_t)mmio_ld32(a, &ok); if (!ok) fault(load_fault_cause(a), a); uint8_t hi = (uint8_t)mmio_ld32(a + 1, &ok); v = lo | (hi << 8); }
+    if (!ok) fault(load_fault_cause(a), a);
     return v & 0xFFFF;
 }
 
@@ -1355,7 +1470,7 @@ uint32_t mem_ld8(uint32_t a)
     int ok; uint32_t v;
     if (is_mmio(a)) { v = mmio_ld32(a & ~3u, &ok) >> ((a & 3) * 8); }
     else v = mmio_ld32(a, &ok);
-    if (!ok) fault(EXC_LOAD_PROHIB, a);
+    if (!ok) fault(load_fault_cause(a), a);
     return v & 0xFF;
 }
 
@@ -1517,6 +1632,8 @@ void soc_reset(bool keep_rtc)
 {
     memset(peri, 0, sizeof peri);
     memset(dport, 0, sizeof dport);
+    icache_flush();
+    icache_sync();                         // cache off: the boot ROM loads images with SPIRead
     memset(&wdt, 0, sizeof wdt);
     wdt.due = mac_timer1_due = UINT64_MAX;
     for (unsigned q = 0; q < MAC_TX_QUEUES; q++) mac_tx_due[q] = UINT64_MAX;

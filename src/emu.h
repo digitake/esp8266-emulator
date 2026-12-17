@@ -124,6 +124,33 @@ extern cpu_t C;
 extern uint8_t mem_dram[DRAM_SIZE + 8], mem_iram[IRAM_SIZE + 8], mem_rom[ROM_SIZE + 8], mem_rtc[RTCMEM_SIZE + 8];
 void cpu_fetch_invalidate(void);
 
+// Flash instruction cache (soc.c). Hardware reference: pvvx/esp8266web info/libs/bios/SpiFlash.c (ROM Cache_Read_Enable
+// at 0x40004678). DPORT 0x3FF0000C bit 8 = cache read enable (bit 0 = flush); DPORT 0x3FF00024 bit 3 hands the IRAM
+// block 0x4010C000..0x4010FFFF to the cache, bit 4 also 0x40108000..0x4010BFFF (Cache_Read_Enable third arg: 0 = 16 KiB,
+// 1 = 32 KiB). The cache keeps its lines in those IRAM blocks, so this model does too: a 16 KiB block is one way of
+// 512 lines x 32 bytes (line size and associativity are not documented; these are the model's assumptions), a hit
+// costs nothing, and a miss stalls the CPU for one SPI line read at the flash mode/speed from the image header.
+#define ICACHE_LINE      32u
+#define ICACHE_SETS      512u
+#define ICACHE_WAY0_OFF  0xC000u   // mem_iram offset of way 0 (0x4010C000)
+#define ICACHE_WAY1_OFF  0x8000u   // mem_iram offset of way 1 (0x40108000), 32 KiB mode only
+typedef struct {
+    uint8_t model;            // 1 = emulate the cache (default); 0 = --icache off: flash always mapped, no stalls
+    uint8_t enabled;          // READ_EN: flash at 0x40200000 is readable
+    uint8_t ways;             // 1 (16 KiB) or 2 (32 KiB)
+    uint8_t fault;            // set by a refused access (cache disabled), for the caller's exception cause
+    uint32_t last_line;       // fast path: flash line (vaddr >> 5) of the last fetch, ~0 = none
+    const uint8_t *last_ptr;  // its data in mem_iram
+    uint32_t tag[2][ICACHE_SETS];   // (vaddr >> 5) | 0x80000000 when valid
+    uint8_t victim[ICACHE_SETS];    // way to refill next (LRU of two)
+    uint32_t miss_ticks;      // stall per miss, 160 MHz ticks
+    uint64_t hits, misses, data_misses, stall_ticks, refused;
+} icache_t;
+extern icache_t IC;
+const uint8_t *icache_fetch(uint32_t pc);   // NULL: not readable (IC.fault says whether the cache was off)
+void icache_flush(void);
+void icache_sync(void);                     // re-read DPORT cache registers
+
 // cpu.c
 void cpu_reset(void);
 int  cpu_run(uint32_t stop_pc);

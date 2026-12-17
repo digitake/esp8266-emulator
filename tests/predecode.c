@@ -84,6 +84,8 @@ int main(void) {
     C.litbase=0; C.pc=IRAM_BASE;
     mem_iram[0]=0x0c; mem_iram[1]=0x52; step(); assert(C.a[2]==5);
     C.pc=IRAM_BASE; mem_iram[1]=0x62; step(); assert(C.a[2]==6);
+    // Ideal flash model (--icache off): flash writes show up at once, remaps take effect on invalidate.
+    IC.model=0;
     E.flash=calloc(1,0x100040); E.flash_size=0x100040; E.flash_map_off=0;
     assert(E.flash);
     E.flash[0]=0x0c; E.flash[1]=0x72;
@@ -91,6 +93,14 @@ int main(void) {
     cpu_fetch_invalidate(); C.pc=FLASHMAP_BASE; step(); assert(C.a[2]==7);
     E.flash[1]=0x92; C.pc=FLASHMAP_BASE; step(); assert(C.a[2]==9);
     E.flash_map_off=0x100000; cpu_fetch_invalidate(); C.pc=FLASHMAP_BASE; step(); assert(C.a[2]==8);
+    // Cache model: the line is read once, so a later flash write is not seen until the cache is flushed.
+    IC.model=1; E.flash_map_off=0;
+    hle_wr32(0x3FF00024,0x18); hle_wr32(0x3FF0000C,0x101);   // 32 KiB, flush + read enable
+    C.pc=FLASHMAP_BASE; step(); assert(C.a[2]==9);
+    E.flash[1]=0x72; C.pc=FLASHMAP_BASE; step(); assert(C.a[2]==9);
+    hle_wr32(0x3FF0000C,0x101); C.pc=FLASHMAP_BASE; step(); assert(C.a[2]==7);
+    hle_wr32(0x3FF0000C,0);                                    // Cache_Read_Disable: fetching flash now faults
+    C.ps=PS_UM; C.exccause=0; C.pc=FLASHMAP_BASE; step(); assert(C.exccause==EXC_IFETCH_ERR && C.epc[1]==FLASHMAP_BASE);
     free(E.flash); E.flash=NULL;
     overdue_event(100); overdue_event(4); test_block_effects();
     printf("Predecode: %u differential instructions, IRAM/flash writes, cache remap overdue/equal-time events, observer and fault timing PASS\n",tested);
