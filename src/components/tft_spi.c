@@ -21,7 +21,7 @@ static int      tft_h         = 128;
 static int      tft_rot       = 0;
 static int      tft_x_off     = 0;
 static int      tft_y_off     = 0;
-static bool     tft_panel_bgr = false;
+static bool     tft_panel_bgr = true;   // most ST7735 modules are BGR panels
 static bool     tft_panel_inv = false;
 
 static int      tft_bb_prev_sck = 0;

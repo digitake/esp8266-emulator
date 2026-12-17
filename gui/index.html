@@ -411,6 +411,7 @@ main { display: flex; flex-direction: row; gap: 0; padding: 10px 14px 14px; flex
           </select>
           <select id="stVariant" title="TFT panel variant (RAM col/row offsets, BGR &amp; IPS inversion)">
             <optgroup label="ST7735">
+              <option value="st7735_generic">ST7735 Generic (0,0 BGR)</option>
               <option value="st7735_black">ST7735 Black/Red Tab (0,0)</option>
               <option value="st7735_green160">ST7735 Green 128×160 (2,1 BGR)</option>
               <option value="st7735_green128">ST7735 1.44″ 128×128 (2,3 BGR)</option>
@@ -1315,6 +1316,7 @@ applyDisplayZoom('st');
 applyDisplayZoom('ssd');
 
 const TFT_VARIANTS = {
+  st7735_generic:  { ctrl: 'st7735',  res: '128x160', xOff: 0,  yOff: 0,  bgr: true,  inv: false },
   st7735_black:    { ctrl: 'st7735',  res: '128x160', xOff: 0,  yOff: 0,  bgr: false, inv: false },
   st7735_green160: { ctrl: 'st7735',  res: '128x160', xOff: 2,  yOff: 1,  bgr: true,  inv: false },
   st7735_green128: { ctrl: 'st7735',  res: '128x128', xOff: 2,  yOff: 3,  bgr: true,  inv: false },
@@ -1329,7 +1331,7 @@ const TFT_VARIANTS = {
   ili9341_320x240: { ctrl: 'ili9341', res: '320x240', xOff: 0,  yOff: 0,  bgr: true,  inv: false },
 };
 const TFT_CTRL_DEFAULT = {
-  st7735: 'st7735_black',
+  st7735: 'st7735_generic',
   st7789: 'st7789_240x320',
   ili9341: 'ili9341_240x320',
 };
@@ -1342,7 +1344,7 @@ function syncSt7735() {
   const ctrl = $('stCtrl') ? $('stCtrl').value : 'st7735';
   const vPreset = $('stVariant') ? TFT_VARIANTS[$('stVariant').value] : null;
   const xOff = $('stXOff') ? +$('stXOff').value : 0, yOff = $('stYOff') ? +$('stYOff').value : 0;
-  const bgr = vPreset ? !!vPreset.bgr : (ctrl === 'ili9341');
+  const bgr = vPreset ? !!vPreset.bgr : (ctrl !== 'st7789');
   const inv = vPreset ? !!vPreset.inv : (ctrl === 'st7789');
   cmd({ cmd: 'st7735', controller: ctrl, enabled: en, bus: +$('stBus').value, dc: +$('stDc').value, cs: +$('stCs').value, mosi: ACTIVE_CHIP === 'esp8266' ? 13 : 23, sck: ACTIVE_CHIP === 'esp8266' ? 14 : 18, w, h, rot: +$('stRot').value, xOff, yOff, bgr, inv });
 }

@@ -1854,7 +1854,8 @@ int main(int argc, char **argv)
             .enabled = true, .bus_mode = st7735_bus,
             .dc_pin = st7735_dc, .cs_pin = st7735_cs,
             .mosi_pin = st7735_mosi, .sck_pin = st7735_sck,
-            .w = st7735_w, .h = st7735_h, .rotation = st7735_rot
+            .w = st7735_w, .h = st7735_h, .rotation = st7735_rot,
+            .controller = TFT_CTRL_ST7735, .panel_bgr = true   // ST7735 modules are usually BGR panels
         };
         soc_st7735_config_ex(&stc);
         ssd1306_cfg_t ssd = {
