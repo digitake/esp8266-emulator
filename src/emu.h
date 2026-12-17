@@ -193,6 +193,16 @@ void soc_pin_state(int pin, int *level, char *mode);   // mode: o out, p/z in, u
 int  soc_sd_duty(int pin);                  // sigma-delta duty % on a GPIO0-15 pin, -1 if not sigma-delta driven
 int  soc_sd_bit_at(uint64_t tick);          // exact modulator output bit at an emulated tick
 void soc_uart_rx(int u, const uint8_t *d, int n);
+#define UART_F_PARITY 1   // sender's parity bit is wrong
+#define UART_F_FRAME  2   // stop bit low
+#define UART_F_BREAK  4   // line held low for longer than a frame (data 0, frame error)
+void soc_uart_rx_flags(int u, const uint8_t *d, int n, int flags);
+void soc_uart_break(int u);
+void soc_uart_host_line(int u, uint32_t baud, int inverted);   // external sender: baud 0 = same as the UART
+void soc_uart_set_cts(int u, int level);   // external CTS/DSR pin level, 1 = deasserted
+void soc_uart_set_dsr(int u, int level);
+int  soc_uart_rts(int u);                  // RTS/DTR pin level, 0 = asserted
+int  soc_uart_dtr(int u);
 void soc_flash_command(uint32_t cmd);
 void soc_hspi_command(uint32_t cmd);
 // Optional device on the HSPI bus (MISO side). Called once per SPI clock beat: `out` holds the `width` (1, 2 or 4)
