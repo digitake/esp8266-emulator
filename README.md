@@ -247,6 +247,7 @@ A heartfelt thank you to **[digitake](https://github.com/digitake)** for creatin
   - Full browser-based access to live ST7735 & SSD1306 canvases (hash-deduplicated RGB565 frames over SSE + Save PNG), Web Audio buzzers, pushbuttons, Serial KB & Pointer-Lock Mouse capture, and the Signals view (Live edges or 80 MHz Record mode) with direct file downloads.
 - **Flash Instruction Cache**
   - Cache misses stall the CPU for one SPI line read at the image's flash mode and speed, `Cache_Read_Disable` really unmaps flash (code that should be `IRAM_ATTR` crashes like on the chip), and the IRAM blocks given to the cache hold its lines. Details in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md#peripherals-and-time); `--icache off` restores ideal flash timing.
+  - RTC block: a real ~150 kHz RTC counter with `SLP_VAL` match interrupt, and deep sleep that survives only RTC memory/registers and wakes on the RTC timer (`--gpio16-rst off` for boards without the GPIO16-RST wire). `make test` covers it in `tests/rtc.c`.
 - **Contributor & Agent Guide (`AGENTS.md`)**
   - Added [`AGENTS.md`](AGENTS.md) documenting architecture, build/test commands, threading/synchronization invariants, and coding conventions for future contributors and AI coding agents.
 

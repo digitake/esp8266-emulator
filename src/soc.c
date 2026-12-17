@@ -1,5 +1,6 @@
 // ESP8266 memory map and peripheral register models.
 #include "emu.h"
+#include "components/spi_flash_chip.h"
 #include <string.h>
 #include <stdio.h>
 #include <math.h>
@@ -346,11 +347,37 @@ static int gpio_func_of(int pin) { return (pin == 0 || pin == 2 || pin == 4 || p
 // floating (no pull-up: what the board's own resistors make of it is hardware-dependent), 'u' UART/other function.
 static char mode_now[17];
 
+// Sigma-delta modulator (GPIO_SIGMA_DELTA 0x60000368: bit 16 enable, 15:8 prescaler, 7:0 signed target). It clocks at
+// 80 MHz / (prescaler + 1) and feeds every pin whose GPIO_PINx bit 0 (SOURCE) is set. Density is (target + 128) / 256,
+// produced by an 8-bit accumulator whose carry is the output bit (info/ in pvvx/esp8266web, TRM GPIO chapter).
+#define SD_REG (peri[(0x300 + 0x68) / 4])
+static uint64_t sd_ref;            // tick the accumulator was last cleared at
+
+static int sd_enabled(void) { return (SD_REG >> 16) & 1; }
+static int sd_density(void) { return (int)(int8_t)(SD_REG & 0xFF) + 128; }          // 0..255 of 256
+static int pin_on_sd(int pin) { return pin < 16 && sd_enabled() && (gpio_pin[pin] & 1); }
+
+// Exact output bit at an emulated tick: one modulator clock = 2 * (prescaler + 1) ticks of the 160 MHz timebase.
+int soc_sd_bit_at(uint64_t tick)
+{
+    uint64_t period = 2ull * (((SD_REG >> 8) & 0xFF) + 1);
+    uint64_t n = tick > sd_ref ? (tick - sd_ref) / period : 0;
+    uint64_t d = (uint64_t)sd_density();
+    return (int)(((n * d) >> 8) - (n ? (((n - 1) * d) >> 8) : 0));
+}
+
+// Duty in percent when the pin is driven by the modulator, else -1.
+int soc_sd_duty(int pin)
+{
+    if (pin < 0 || pin > 15 || !pin_on_sd(pin)) return -1;
+    return (sd_density() * 100 + 128) / 256;
+}
+
 static char pin_mode(int pin)
 {
     if (pin == 16) return (gp16_en & 1) ? 'o' : 'z';
     if (pin_func(pin) != gpio_func_of(pin)) return 'u';
-    if (gpio_en >> pin & 1) return 'o';
+    if (gpio_en >> pin & 1) return pin_on_sd(pin) ? 's' : 'o';
     return (peri[(0x800 + iomux_off[pin]) / 4] & 0x80) ? 'p' : 'z';
 }
 
@@ -368,7 +395,7 @@ static int pin_level(int pin)
     }
     int is_gpio = pin_func(pin) == gpio_func_of(pin);
     if (is_gpio && (gpio_en >> pin & 1)) {
-        int out = (gpio_out >> pin) & 1;
+        int out = pin_on_sd(pin) ? sd_density() >= 128 : (gpio_out >> pin) & 1;   // averaged level; exact bits: soc_sd_bit_at
         if (out && (gpio_pin[pin] & (1u << 2))) return ext_level[pin] >= 0 ? ext_level[pin] : 1;
         return out;
     }
@@ -433,6 +460,49 @@ void soc_set_input(int pin, int level)
     if (pin == 13 && pin_func(13) == 4) soc_uart_set_cts(0, level < 0 ? 1 : level);   // U0CTS on MTCK
 }
 
+// ---------------------------------------------------------------- RTC block (0x60000700)
+// The RTC timer runs from the chip's internal ~150 kHz RC oscillator and keeps counting through deep sleep (it is
+// the only thing that does, besides RTC memory and the scratch registers). RTC_CALIB_VALUE reports its period as
+// microseconds * 4096, which is what the SDK/Arduino core use to turn deepSleep(us) into RTC ticks.
+// Register map (pvvx/esp8266web info/libs/bios/rtc_dtm.c, include/hw/esp8266.h):
+//   0x704 SLP_VAL  wake/match value for RTC_COUNTER     0x708 bit 20: enter sleep (rtc_enter_sleep, deep sleep)
+//   0x71C COUNTER  free running                         0x720 INT_ENA  0x724 INT_CLR (write 1)  0x728 INT_ST
+#define RTC_CAL_Q12  27307u                      // 6.667 us per RTC tick = 150.0 kHz
+#define RTC_INT_MATCH 1u                         // INT_ST bit 0: RTC_COUNTER reached SLP_VAL
+#define RTC_INT_ENA_OFF 0x720u
+static uint32_t rtc_off;                         // RTC_COUNTER = rtc_off + E.tick / ticks-per-RTC-tick
+static uint64_t rtc_due = UINT64_MAX;            // E.tick at which RTC_COUNTER reaches SLP_VAL
+static uint32_t rtc_st;                          // latched INT_ST bits
+
+static uint64_t rtc_count64(void) { return E.tick * 128ull / (5ull * RTC_CAL_Q12); }
+uint32_t soc_rtc_count(void) { return rtc_off + (uint32_t)rtc_count64(); }
+uint64_t soc_rtc_ticks(uint32_t n) { return ((uint64_t)n * 5ull * RTC_CAL_Q12 + 127) / 128; }
+
+static void rtc_irq(void)
+{
+    if (rtc_st & peri[RTC_INT_ENA_OFF / 4] & 7) E.irq_lines |= 1u << INUM_RTC; else E.irq_lines &= ~(1u << INUM_RTC);
+    irq_update();
+}
+
+// Arm the SLP_VAL match. A value that is not ahead of the counter never matches (the counter would have to wrap).
+static void rtc_arm(void)
+{
+    int32_t delta = (int32_t)(peri[0x704 / 4] - soc_rtc_count());
+    rtc_due = delta > 0 ? ((rtc_count64() + (uint64_t)delta) * 5ull * RTC_CAL_Q12 + 127) / 128 : UINT64_MAX;
+    soc_schedule();
+}
+
+// RTC_CNTL bit 20 after system_deep_sleep_instant() (system_deep_sleep_local_2 -> IO_RTC_2 = 1 << 20): the chip powers down. Everything but the RTC
+// domain is lost; the RTC timer wakes it at SLP_VAL by pulsing GPIO16, which only resets the chip if the board wires
+// GPIO16 to RST (--gpio16-rst). The main loop owns the sleeping.
+static void rtc_enter_sleep(void)
+{
+    rtc_arm();
+    E.sleep_wake_tick = (rtc_due != UINT64_MAX && !E.rtc_unwired) ? rtc_due : UINT64_MAX;
+    rtc_due = UINT64_MAX;
+    longjmp(E.reset_jmp, RJ_DEEPSLEEP);
+}
+
 static uint32_t gpio_read(uint32_t off)
 {
     switch (off) {
@@ -440,7 +510,7 @@ static uint32_t gpio_read(uint32_t off)
     case 0x0C: return gpio_en;
     case 0x18: return (level_now & 0xFFFF) | (3u << 16);       // strapping: boot from flash
     case 0x1C: return gpio_status;
-    case 0x70: return (1u << 31) | 0x4E20;                      // RTC_CALIB_VALUE: ready
+    case 0x70: return (1u << 31) | RTC_CAL_Q12;                 // RTC_CALIB_VALUE: ready, RTC clock period in us * 4096
     default:
         if (off >= 0x28 && off < 0x68) return gpio_pin[(off - 0x28) / 4];
         return peri[(0x300 + off) / 4];
@@ -462,6 +532,7 @@ static void gpio_write(uint32_t off, uint32_t v)
     default:
         if (off >= 0x28 && off < 0x68) { gpio_pin[(off - 0x28) / 4] = v; break; }
         peri[(0x300 + off) / 4] = v;
+        if (off == 0x68) { sd_ref = E.tick; pins_dirty = 1; break; }
         return;
     }
     gpio_eval();
@@ -646,35 +717,121 @@ uint32_t spi_flash_erase(uint32_t addr, uint32_t n)
 }
 
 #define SPI0 (0x200 / 4)
+#define SPI0_CTRL_REG  (SPI0 + 2)
+#define SPI0_USER_REG  (SPI0 + 7)
+static flash_chip_t flash_chip;
+
+// SPI_CTRL read-mode bits -> opcode and lane counts the ESP8266 SPI0 uses for the READ command and the AHB cache.
+static void spi0_read_mode(uint32_t ctrl, uint8_t *op, int *al, int *dl, int *addr_bits, int *dummy)
+{
+    if (ctrl & (1u << 24))      { *op = 0xEB; *al = 4; *dl = 4; *addr_bits = 32; *dummy = 4; }   // QIO: 24 + 8 mode bits
+    else if (ctrl & (1u << 20)) { *op = 0x6B; *al = 1; *dl = 4; *addr_bits = 24; *dummy = 8; }   // QOUT
+    else if (ctrl & (1u << 23)) { *op = 0xBB; *al = 2; *dl = 2; *addr_bits = 32; *dummy = 0; }   // DIO: 24 + 8 mode bits
+    else if (ctrl & (1u << 14)) { *op = 0x3B; *al = 1; *dl = 2; *addr_bits = 24; *dummy = 8; }   // DOUT
+    else if (ctrl & (1u << 13)) { *op = 0x0B; *al = 1; *dl = 1; *addr_bits = 24; *dummy = 8; }   // FASTRD
+    else                        { *op = 0x03; *al = 1; *dl = 1; *addr_bits = 24; *dummy = 0; }
+}
+
+bool soc_flash_qe(void) { return (flash_chip.sr2 & FLASH_SR2_QE) != 0; }
+void soc_flash_set_qe(bool on) { if (on) flash_chip.sr2 |= FLASH_SR2_QE; else flash_chip.sr2 &= (uint8_t)~FLASH_SR2_QE; }
+uint32_t soc_flash_status(void) { return flash_chip.sr1 | (flash_chip.wel ? 2u : 0) | ((uint32_t)flash_chip.sr2 << 8); }
+
+// ROM SPIFlashCnfig(): SPI_CTRL gets RESANDRES|SHARE_BUS|WP_REG, the mode bit for the image header's flash mode, and
+// the clock divider (0x1000 = 80 MHz, else 0x0101/0x0202/0x0313 for 40/26.7/20 MHz).
+static void spi0_init_from_header(void)
+{
+    uint32_t mode = E.flash && E.flash_size > 3 ? E.flash[2] : 2, freq = E.flash && E.flash_size > 3 ? E.flash[3] & 15u : 0;
+    static const uint32_t mode_bit[4] = { 1u << 24, 1u << 20, 1u << 23, 1u << 14 };
+    uint32_t f = freq == 0xF ? 1 : freq == 1 ? 3 : freq == 2 ? 4 : 2;
+    uint32_t ctrl = 0x288000u | mode_bit[mode < 4 ? mode : 2];
+    ctrl |= f == 1 ? 0x1000u : (((f - 1) << 8) + f + (((f >> 1) - 1) << 4) - 1);
+    peri[SPI0_CTRL_REG] = ctrl;
+    peri[SPI0_USER_REG] = 4;                                 // SPI_CS_SETUP
+    flash_chip_reset(&flash_chip, mode < 2);                 // the boot ROM enables QE for QIO/QOUT images
+}
+
+static void spi0_w_put(const uint8_t *b, uint32_t n, bool high)
+{
+    uint32_t base = SPI0 + 16 + (high ? 8 : 0);
+    for (uint32_t i = 0; i < n && i < 64; i++) {
+        uint32_t sh = (i & 3) * 8;
+        peri[base + i / 4] = (peri[base + i / 4] & ~(0xFFu << sh)) | ((uint32_t)b[i] << sh);
+    }
+}
+static void spi0_w_get(uint8_t *b, uint32_t n, bool high)
+{
+    uint32_t base = SPI0 + 16 + (high ? 8 : 0);
+    for (uint32_t i = 0; i < n && i < 64; i++) b[i] = (uint8_t)(peri[base + i / 4] >> ((i & 3) * 8));
+}
+
+// SPI_USR: command / address / dummy / MOSI / MISO phases per SPI_USER and SPI_USER1/2, lanes per SPI_CTRL and SPI_USER.
+static void spi0_user(void)
+{
+    uint32_t user = peri[SPI0 + 7], user1 = peri[SPI0 + 8], user2 = peri[SPI0 + 9], ctrl = peri[SPI0 + 2];
+    uint8_t op = 0xFF, mosi[64], miso[64];
+    bool have_cmd = (user >> 31) & 1;
+    if (have_cmd) op = (uint8_t)(user2 & 0xFF);
+    int abits = (user & (1u << 30)) ? (int)(user1 >> 26) + 1 : 0;
+    uint32_t addr = abits ? (peri[SPI0 + 1] >> (32 - abits)) : 0;
+    int dummy = (user & (1u << 29)) ? (int)(user1 & 0xFF) + 1 : 0;
+    uint32_t nmosi = (user & (1u << 27)) ? (((user1 >> 17) & 0x1FF) + 8) / 8 : 0;
+    uint32_t nmiso = (user & (1u << 28)) ? (((user1 >> 8) & 0x1FF) + 8) / 8 : 0;
+    if (nmosi > 64) nmosi = 64;
+    if (nmiso > 64) nmiso = 64;
+    spi0_w_get(mosi, nmosi, (user >> 25) & 1);
+    // Master lanes: FWRITE_* in SPI_USER shape what the master drives, the read-mode bits in SPI_CTRL what it samples.
+    int al = (user & (1u << 15)) ? 4 : (user & (1u << 14)) ? 2 : 1;
+    int dl = (ctrl & ((1u << 24) | (1u << 20))) ? 4 : (ctrl & ((1u << 23) | (1u << 14))) ? 2 : 1;
+    if (nmosi && !nmiso) dl = (user & ((1u << 15) | (1u << 13))) ? 4 : (user & ((1u << 14) | (1u << 12))) ? 2 : 1;
+    if (ctrl & (1u << 24)) al = 4; else if (ctrl & (1u << 23)) al = 2;
+    memset(miso, 0xFF, sizeof miso);
+    if (have_cmd) flash_chip_xfer(&flash_chip, op, addr, abits, al, dummy, dl, mosi, nmosi, miso, nmiso);
+    if (nmiso) spi0_w_put(miso, nmiso, (user >> 24) & 1);
+}
+
 void soc_flash_command(uint32_t cmd)
 {
     uint32_t addr = peri[SPI0 + 1] & 0xFFFFFF, len = peri[SPI0 + 1] >> 24;
-    uint8_t buf[64];
+    uint32_t ctrl = peri[SPI0 + 2];
+    uint8_t buf[64], out[64];
     if (len > 64) len = 64;
-    if (cmd & (1u << 31)) {                                 // READ
-        memset(buf, 0, sizeof buf);
-        spi_flash_read(addr, buf, len);
-        memcpy(&peri[SPI0 + 16], buf, 64);
-    } else if (cmd & (1u << 28)) {                          // RDID
-        peri[SPI0 + 16] = E.flash_id;
-    } else if (cmd & (1u << 27)) {                          // RDSR
-        peri[SPI0 + 4] = 0;
-        peri[SPI0 + 16] = 0;
-    } else if (cmd & (1u << 25)) {                          // PP
-        memcpy(buf, &peri[SPI0 + 16], 64);
-        spi_flash_write(addr, buf, len);
-    } else if (cmd & (1u << 24)) {                          // SE
-        spi_flash_erase(addr & ~0xFFFu, 0x1000);
-    } else if (cmd & (1u << 23)) {                          // BE
-        spi_flash_erase(addr & ~0xFFFFu, 0x10000);
-    } else if (cmd & (1u << 22)) {                          // CE
-        spi_flash_erase(0, E.flash_size);
-    } else if (cmd & (1u << 18)) {                          // USR: user-defined command
-        uint32_t op = peri[SPI0 + 9] & 0xFFFF;              // SPI_USER2 command value
-        if (op == 0x9F) peri[SPI0 + 16] = E.flash_id;
-        else if (op == 0x05 || op == 0x35 || op == 0x15) peri[SPI0 + 16] = 0;
-        else if (op == 0x03 || op == 0x0B) { memset(buf, 0, sizeof buf); spi_flash_read(addr, buf, 64); memcpy(&peri[SPI0 + 16], buf, 64); }
+    if (cmd & (1u << 31)) {                                 // READ: opcode and lanes from SPI_CTRL
+        uint8_t op; int al, dl, ab, dm;
+        spi0_read_mode(ctrl, &op, &al, &dl, &ab, &dm);
+        memset(out, 0, sizeof out);
+        flash_chip_xfer(&flash_chip, op, addr, ab, al, dm, dl, NULL, 0, out, len);
+        spi0_w_put(out, 64, false);
     }
+    if (cmd & (1u << 30)) flash_chip_xfer(&flash_chip, 0x06, 0, 0, 1, 0, 1, NULL, 0, out, 0);   // WREN
+    if (cmd & (1u << 29)) flash_chip_xfer(&flash_chip, 0x04, 0, 0, 1, 0, 1, NULL, 0, out, 0);   // WRDI
+    if (cmd & (1u << 28)) {                                 // RDID: manufacturer in the low byte of W0
+        flash_chip_xfer(&flash_chip, 0x9F, 0, 0, 1, 0, 1, NULL, 0, out, 3);
+        peri[SPI0 + 16] = out[0] | (out[1] << 8) | ((uint32_t)out[2] << 16);
+    }
+    if (cmd & (1u << 27)) {                                 // RDSR: SPI_RD_STATUS; with TWO_BYTE_STATUS_EN also SR2
+        uint8_t s1, s2;
+        flash_chip_xfer(&flash_chip, 0x05, 0, 0, 1, 0, 1, NULL, 0, &s1, 1);
+        flash_chip_xfer(&flash_chip, 0x35, 0, 0, 1, 0, 1, NULL, 0, &s2, 1);
+        peri[SPI0 + 4] = s1 | ((ctrl & (1u << 22)) ? (uint32_t)s2 << 8 : 0);
+    }
+    if (cmd & (1u << 26)) {                                 // WRSR: SPI_WR_STATUS
+        uint32_t st = peri[SPI0 + 10];
+        buf[0] = (uint8_t)st; buf[1] = (uint8_t)(st >> 8);
+        flash_chip_xfer(&flash_chip, 0x01, 0, 0, 1, 0, 1, buf, (ctrl & (1u << 22)) ? 2 : 1, out, 0);
+    }
+    if (cmd & (1u << 25)) {                                 // PP: up to 64 bytes from W0
+        spi0_w_get(buf, len, false);
+        flash_chip_xfer(&flash_chip, 0x02, addr, 24, 1, 0, 1, buf, len, out, 0);
+    }
+    if (cmd & (1u << 24)) flash_chip_xfer(&flash_chip, 0x20, addr, 24, 1, 0, 1, NULL, 0, out, 0);   // SE
+    if (cmd & (1u << 23)) flash_chip_xfer(&flash_chip, 0xD8, addr, 24, 1, 0, 1, NULL, 0, out, 0);   // BE
+    if (cmd & (1u << 22)) flash_chip_xfer(&flash_chip, 0xC7, 0, 0, 1, 0, 1, NULL, 0, out, 0);       // CE
+    if (cmd & (1u << 21)) flash_chip_xfer(&flash_chip, 0xB9, 0, 0, 1, 0, 1, NULL, 0, out, 0);       // DP
+    if (cmd & (1u << 20)) {                                 // RES: electronic signature in W0
+        flash_chip_xfer(&flash_chip, 0xAB, 0, 0, 1, 0, 1, NULL, 0, out, 1);
+        peri[SPI0 + 16] = out[0];
+    }
+    if (cmd & (1u << 18)) spi0_user();
     peri[SPI0] = 0;
 }
 
@@ -1590,8 +1747,8 @@ static uint32_t peri_read(uint32_t off)
     case 0x78C: return (level_now >> 16) & 1;
     case 0x790: return gp16_conf;
     case 0x7A0: return gp16_func;
-    case 0x71C: return (uint32_t)(now_us() * 150 / 1000);     // RTC slow counter (~150 kHz)
-    case 0x728: return peri[0x728 / 4] | 1;                   // RTC wake status: pm_wait4wakeup() polls bits 1:0
+    case 0x71C: return soc_rtc_count();                       // RTC_COUNTER
+    case 0x728: return rtc_st | 1;                            // RTC_INT_ST (bit 0 reads set for pm_wait4wakeup(), which polls bits 1:0)
     }
     return peri[off / 4];
 }
@@ -1609,6 +1766,17 @@ static void peri_write(uint32_t off, uint32_t v)
     case 0x200: soc_flash_command(v); break;                  // SPI0 CMD
     case 0x768: gp16_out = v; gpio_eval(); break;
     case 0x774: gp16_en = v; pins_dirty = 1; gpio_eval(); break;
+    case 0x704: rtc_arm(); break;                              // RTC_SLP_VAL
+    case 0x708:                                                // RTC_CNTL: bit 20 = sleep now
+        if (v & (1u << 20)) {
+            peri[0x708 / 4] = v & ~(1u << 20);
+            // system_deep_sleep_instant() sets 0x744 = 0x20 first; the SDK's modem/light sleep leaves it 0. Light sleep
+            // keeps CPU and RAM and only gates the radio, so without a radio it is a no-op here.
+            if (peri[0x744 / 4] & 0x20) rtc_enter_sleep();
+        }
+        break;
+    case 0x720: rtc_irq(); break;                              // RTC_INT_ENA
+    case 0x724: rtc_st &= ~v; peri[0x724 / 4] = 0; rtc_irq(); break;   // RTC_INT_CLR
     case 0x790: gp16_conf = v; break;
     case 0x7A0: gp16_func = v; gpio_eval(); break;
     default:
@@ -1634,9 +1802,12 @@ void icache_flush(void)
 static uint32_t icache_miss_ticks(void)
 {
     static const uint32_t clocks[4] = { 8 + 6 + 2 + 4 + 64, 8 + 24 + 8 + 64, 8 + 12 + 4 + 128, 8 + 24 + 8 + 128 };
-    uint32_t mode = E.flash && E.flash_size > 3 ? E.flash[2] : 2, freq = E.flash && E.flash_size > 3 ? E.flash[3] & 15u : 0;
-    uint32_t ticks_per_clk = freq == 0xF ? 2 : freq == 1 ? 6 : freq == 2 ? 8 : 4;
-    return clocks[mode < 4 ? mode : 2] * ticks_per_clk;
+    // Mode and clock come from SPI0_CTRL, which the boot ROM set from the header and the guest may have changed.
+    uint32_t ctrl = peri[SPI0_CTRL_REG];
+    uint32_t mode = (ctrl & (1u << 24)) ? 0 : (ctrl & (1u << 20)) ? 1 : (ctrl & (1u << 23)) ? 2 : 3;
+    if (!(ctrl & ((1u << 24) | (1u << 20) | (1u << 23) | (1u << 14)))) return ((ctrl & (1u << 13)) ? 8 + 24 + 8 + 256 : 8 + 24 + 256) * (((ctrl & 0x1000) ? 1u : (((ctrl >> 8) & 0xF) + 1)) * 2);
+    uint32_t ticks_per_clk = ((ctrl & 0x1000) ? 1u : (((ctrl >> 8) & 0xF) + 1)) * 2;   // 160 MHz ticks per SPI clock
+    return clocks[mode] * ticks_per_clk;
 }
 
 void icache_sync(void)
@@ -1882,6 +2053,7 @@ void soc_schedule(void)
     uint64_t n = E.slice_end;
     if (wdt.due < n) n = wdt.due;
     if (mac_timer1_due < n) n = mac_timer1_due;
+    if (rtc_due < n) n = rtc_due;
     for (int u = 0; u < 2; u++) if (uart[u].next < n) n = uart[u].next;
     if (E.ccomp_tick < n) n = E.ccomp_tick;
     if (hspi_busy_until && hspi_busy_until < n) n = hspi_busy_until;
@@ -1919,6 +2091,11 @@ void soc_events(void)
         }
     }
     for (int u = 0; u < 2; u++) if (now >= uart[u].next) uart_update(u);
+    if (now >= rtc_due) {
+        rtc_due = UINT64_MAX;
+        rtc_st |= RTC_INT_MATCH;
+        rtc_irq();
+    }
     if (hspi_busy_until && now >= hspi_busy_until) hspi_done();
     if (now >= E.ccomp_tick) {
         C.intpend |= 1u << INUM_CCOMP;
@@ -1952,8 +2129,14 @@ void soc_events(void)
 // ---------------------------------------------------------------- reset
 void soc_reset(bool keep_rtc)
 {
+    // The RTC domain (0x60000700..0x600007FF: counter, SLP_VAL, scratch, wake status) survives every reset but a power cycle.
+    uint32_t rtc_regs[64];
+    memcpy(rtc_regs, &peri[0x700 / 4], sizeof rtc_regs);
     memset(peri, 0, sizeof peri);
+    if (keep_rtc) memcpy(&peri[0x700 / 4], rtc_regs, sizeof rtc_regs);
     memset(dport, 0, sizeof dport);
+    flash_chip.strict_qe = E.flash_qe_strict;
+    spi0_init_from_header();
     icache_flush();
     icache_sync();                         // cache off: the boot ROM loads images with SPIRead
     memset(&wdt, 0, sizeof wdt);
@@ -1966,6 +2149,7 @@ void soc_reset(bool keep_rtc)
     uart[0].cts_last = uart[0].dsr_last = uart[1].cts_last = uart[1].dsr_last = 1;
     gpio_out = gpio_en = gpio_status = 0;
     memset(gpio_pin, 0, sizeof gpio_pin);
+    sd_ref = 0;
     gp16_out = gp16_en = gp16_conf = gp16_func = 0;
     memset(&frc1, 0, sizeof frc1);
     memset(&frc2, 0, sizeof frc2);
@@ -1978,6 +2162,9 @@ void soc_reset(bool keep_rtc)
     memset(mem_dram, 0, sizeof mem_dram);
     memset(mem_iram, 0, sizeof mem_iram);
     E.irq_lines = 0;
+    if (!keep_rtc) { rtc_off = (uint32_t)-(int32_t)rtc_count64(); rtc_st = 0; rtc_due = UINT64_MAX; }
+    else rtc_arm();
+    rtc_irq();
     E.flash_map_off = 0;
     cpu_fetch_invalidate();
     // eFuse as the SDK's call_user_start_local reads it (base 0x3FEFFE00 + 0x250..0x25C): word 2 bit 15 = ESP8266

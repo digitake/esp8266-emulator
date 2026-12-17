@@ -42,6 +42,7 @@
 #define INUM_WDEV    0
 #define INUM_SLC     1
 #define INUM_SPI     2
+#define INUM_RTC     3
 #define INUM_GPIO    4
 #define INUM_UART    5
 #define INUM_CCOMP   6
@@ -94,11 +95,14 @@ typedef struct {
     const struct chip_profile *chip_profile;
     uint32_t flash_map_off;          // flash offset mapped at 0x40200000
     uint32_t flash_id;
+    bool flash_qe_strict;            // --flash-qe strict: quad reads/programs fail unless the flash QE bit is set
     bool flash_dirty;
 
     int stage;
     int reset_reason;       // ROM rtc_get_reset_reason(): 1 power-on, 2 external, 4 watchdog, ... (see rom.c)
     uint64_t boot_count;
+    uint64_t sleep_wake_tick; // deep sleep request (RTC 0x60000708 bit 20): E.tick of the RTC timer wake, UINT64_MAX = until reset
+    int rtc_unwired;        // 1: GPIO16 is not wired to RST, so the RTC timer cannot wake the chip from deep sleep
     uint64_t boot_cycles;   // E.cycles when the current boot started
     uint64_t tick_epoch;    // E.tick at the last hardware reset (guest-visible time origin)
     uint64_t tick_first;    // E.tick at process start (always 0)
@@ -185,7 +189,9 @@ void soc_schedule(void);
 uint64_t now_us(void);
 void soc_set_input(int pin, int level);   // external drive: 0/1, -1 = released (pull-up)
 int  soc_get_input(int pin);
-void soc_pin_state(int pin, int *level, char *mode);
+void soc_pin_state(int pin, int *level, char *mode);   // mode: o out, p/z in, u other function, s sigma-delta out
+int  soc_sd_duty(int pin);                  // sigma-delta duty % on a GPIO0-15 pin, -1 if not sigma-delta driven
+int  soc_sd_bit_at(uint64_t tick);          // exact modulator output bit at an emulated tick
 void soc_uart_rx(int u, const uint8_t *d, int n);
 #define UART_F_PARITY 1   // sender's parity bit is wrong
 #define UART_F_FRAME  2   // stop bit low
@@ -299,6 +305,9 @@ void        emu_console_clear(void);
 uint32_t spi_flash_read(uint32_t addr, void *dst, uint32_t n);
 uint32_t spi_flash_write(uint32_t addr, const void *src, uint32_t n);
 uint32_t spi_flash_erase(uint32_t addr, uint32_t n);
+bool soc_flash_qe(void);                    // flash status register 2 QE bit
+void soc_flash_set_qe(bool on);
+uint32_t soc_flash_status(void);            // SR1 | WEL<<1 | SR2<<8
 void uart_tx_byte(int u, uint8_t b);
 
 // rom.c
@@ -322,6 +331,13 @@ void ev_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 void emu_halt(const char *fmt, ...) __attribute__((format(printf, 1, 2), noreturn));
 
 void emu_watchdog_reset(void) __attribute__((noreturn));
+
+// setjmp codes on E.reset_jmp (main.c's reset/boot dispatcher)
+enum { RJ_POWER = 1, RJ_EXT = 2, RJ_SOFT = 3, RJ_WDT = 4, RJ_DEEPSLEEP = 5, RJ_HALT = 9, RJ_QUIT = 10, RJ_IDLE = 11 };
+
+// RTC block (soc.c)
+uint32_t soc_rtc_count(void);                 // RTC_COUNTER at 0x6000071C
+uint64_t soc_rtc_ticks(uint32_t rtc_ticks);   // E.tick span of that many RTC clock ticks
 
 // Debugger & Xtensa LX106 disassembler API
 #define EMU_MAX_BPS 16
