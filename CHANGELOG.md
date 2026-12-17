@@ -25,6 +25,9 @@ original project, [`digitake/esp8266-emulator`](https://github.com/digitake/esp8
 | 8 | I2S and SLC DMA | 2026-12-17 23:07 |
 | 10 | UART timing, FIFOs, errors, flow control, autobaud | 2026-12-17 23:11 |
 | 11 | RTC block, deep sleep and timer wake | 2026-12-17 23:03 |
+| 13 | Example firmware updated to Minespclone V64p | 2026-12-17 23:17 |
+| 14 | AGENTS.md toolchain section, web flasher | 2026-12-17 23:18 |
+| 12 | CHANGELOG.md and README screenshot showcase | 2026-12-17 23:18 |
 
 ## Peripheral and emulator-core changes
 
@@ -77,6 +80,21 @@ Commit 8ce0b02 (2026-12-17T22:25:37Z).
 Commit 6444c36 (2026-12-17T15:53:24Z).
 - `src/rom.c`: implements `_UserExceptionVector` (`0x40000050`) so bare-metal interrupt
   handlers work.
+
+## Examples and tooling
+
+### PR #14: AGENTS.md toolchain section and web flasher (merged 2026-12-17T23:18:15Z)
+Commit f506c5b (2026-12-17T23:17:52Z).
+- `AGENTS.md`: toolchain hints section.
+- New `gui/flasher.html` web flasher with "Load ROM from emulator"; linked from `gui/index.html`,
+  served by `gui/server.py`; Makefile adjusted.
+
+### PR #13: Example firmware updated to Minespclone V64p (merged 2026-12-17T23:17:45Z)
+Commit 91fe59d (2026-12-17T23:12:10Z).
+- `examples/minespclone/minespclone_nonos.bin` replaced (Minespclone build 799902e, 678,432 to 444,708 bytes).
+
+### PR #12: Documentation (merged 2026-12-17T23:18:33Z)
+- This `CHANGELOG.md`, and a README Screenshot Showcase plus peripheral summary with images in `docs/images/showcase/`.
 
 ## Web UI and platform changes
 
