@@ -170,9 +170,81 @@ static void chip_identity(void)
     CHECK(mem_ld32(DPORT_BASE + 0x50) & 0x10);
 }
 
+
+// ---- HSPI master ----
+static uint8_t slave_log[64]; static int slave_n; static int slave_widths[64];
+// Flash-like slave: records command/address/dummy beats, answers data beats from a counter (0x10, 0x11, ...)
+static uint32_t hspi_slave(void *ctx, int phase, uint32_t out, int width)
+{
+    (void)ctx;
+    if (phase == HSPI_PH_DATA && width == 1 && slave_n < 64) { slave_log[slave_n] = (uint8_t)out; slave_widths[slave_n++] = width; }
+    static uint32_t cnt;
+    if (phase == HSPI_PH_READ || (phase == HSPI_PH_DATA && ctx)) { cnt++; return (cnt & 1) ? ((1u << width) - 1) : 0; }
+    return (phase == HSPI_PH_CMD || phase == HSPI_PH_ADDR) ? out : 0;
+}
+
+#define H(o) (0x60000100u + (o))
+static void hspi_read_and_timing(void)
+{
+    reset();
+    soc_hspi_set_slave(hspi_slave, NULL);
+    // 8-bit command + 24-bit address + 8 dummy + 32-bit MISO read, 20 MHz (pre=1,N=1 -> div 4)
+    mem_st32(H(0x18), (1u << 18) | (1u << 12) | (0u << 6) | 0u);          // CLKDIV_PRE=1, N=1(cnt 2): div (1+1)*(1+1)=4
+    mem_st32(H(0x24), (7u << 28) | 0x9F);
+    mem_st32(H(0x04), 0x123456u << 8);
+    mem_st32(H(0x1C), (1u << 31) | (1u << 30) | (1u << 29) | (1u << 28));
+    mem_st32(H(0x20), (23u << 26) | (31u << 8) | 7u);                      // addr 24 bits, miso 32 bits, dummy 8 cycles
+    uint64_t t0 = E.tick;
+    mem_st32(H(0x00), 1u << 18);
+    CHECK(mem_ld32(H(0x00)) & (1u << 18));                                  // still clocking
+    // beats: 8 + 24 + 8 + 32 = 72, 8 ticks each (div 4)
+    E.tick = t0 + 72 * 8 - 1; CHECK(mem_ld32(H(0x00)) & (1u << 18));
+    E.tick = t0 + 72 * 8;     CHECK(!(mem_ld32(H(0x00)) & (1u << 18)));
+    soc_events();
+    CHECK(mem_ld32(H(0x30)) & (1u << 4));                                   // SPI_TRANS_DONE
+    // Slave answers 1,0,1,0,... on MISO, MSB first -> 0xAAAAAAAA
+    CHECK(mem_ld32(H(0x40)) == 0xAAAAAAAAu);
+    // byte order + bit order on read: RD_BYTE_ORDER big endian within word, RD_BIT_ORDER LSB first
+    mem_st32(H(0x1C), (1u << 28) | (1u << 10));
+    mem_st32(H(0x20), (7u << 8));
+    mem_st32(H(0x08), 1u << 25);
+    mem_st32(H(0x00), 1u << 18);
+    E.tick += 1000; soc_events();
+    CHECK((mem_ld32(H(0x40)) >> 24) == 0x55u);                               // 0xAA bit-reversed, byte 0 in the top byte
+}
+
+static void hspi_duplex_quad(void)
+{
+    reset();
+    soc_hspi_set_slave(hspi_slave, (void *)1);                              // ctx != NULL: answer data beats too
+    // full duplex 16 bits, sent buffer is overwritten by what was received (hspi_cmd_write semantics)
+    mem_st32(H(0x1C), (1u << 27) | 1u);
+    mem_st32(H(0x20), 15u << 17);
+    mem_st32(H(0x40), 0xFFFFu);
+    mem_st32(H(0x18), 1u << 31);                                            // CLK_EQU_SYSCLK: 2 ticks/beat
+    uint64_t t0 = E.tick;
+    mem_st32(H(0x00), 1u << 18);
+    E.tick = t0 + 32; soc_events();
+    CHECK(!(mem_ld32(H(0x00)) & (1u << 18)));
+    CHECK((mem_ld32(H(0x40)) & 0xFFFFu) == 0xAAAAu);
+    // QUAD write: 32 bits = 8 beats of 4 bits; DIO/QIO flags widen the address too. Timing only, data goes to slave.
+    reset();
+    soc_hspi_set_slave(hspi_slave, NULL);
+    mem_st32(H(0x18), 1u << 31);
+    mem_st32(H(0x1C), (1u << 27) | (1u << 13));                             // MOSI + FWRITE_QUAD
+    mem_st32(H(0x20), 31u << 17);
+    mem_st32(H(0x40), 0xDEADBEEFu);
+    t0 = E.tick;
+    mem_st32(H(0x00), 1u << 18);
+    E.tick = t0 + 8 * 2 - 1; CHECK(mem_ld32(H(0x00)) & (1u << 18));
+    E.tick = t0 + 8 * 2;     CHECK(!(mem_ld32(H(0x00)) & (1u << 18)));
+    soc_hspi_set_slave(NULL, NULL);
+}
+
 int main(void)
 {
     uart_rx(); timers(); gpio(); sigma_delta(); flash_bounds(); chip_identity();
+    hspi_read_and_timing(); hspi_duplex_quad();
     printf("peripherals: %s (%d failures)\n", failures ? "FAIL" : "PASS", failures);
     return failures != 0;
 }
