@@ -1718,6 +1718,8 @@ static void usage(void)
         "  --until-loops N        stop once loop() has run N times\n"
         "  --uart-log FILE        raw copy of everything the UARTs sent\n"
         "  --report FILE          JSON summary at exit\n"
+        "  --i2s-out FILE         write every I2S-transmitted 32-bit word (raw little-endian) to FILE\n"
+        "  --i2s-in FILE          feed FILE's 32-bit words to the I2S receiver (zeros after the end)\n"
         "  --gpio16-rst on|off    GPIO16 wired to RST (default on): the RTC timer wakes the chip from deep sleep;\n"
         "                         off: deep sleep lasts until a reset command\n"
         "  --icache on|off        flash cache model: miss stalls, Cache_Read_Disable unmaps flash (default on);\n"
@@ -1808,6 +1810,8 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--until-loops") && v) { until_loops = strtoull(v, NULL, 0); i++; }
         else if (!strcmp(a, "--uart-log") && v) { uart_log_path = v; i++; }
         else if (!strcmp(a, "--report") && v) { report_path = v; i++; }
+        else if (!strcmp(a, "--i2s-out") && v) { if (!i2s_open_out_file(v)) { fprintf(stderr, "cannot open %s\n", v); return 2; } i++; }
+        else if (!strcmp(a, "--i2s-in") && v) { if (!i2s_open_in_file(v)) { fprintf(stderr, "cannot open %s\n", v); return 2; } i++; }
         else if (!strcmp(a, "--gpio16-rst") && v) { E.rtc_unwired = !strcmp(v, "off"); i++; }
         else if (!strcmp(a, "--icache") && v) { IC.model = strcmp(v, "off") != 0; i++; }
         else if (!strcmp(a, "--st7735-out") && v) { st7735_out_path = v; i++; }

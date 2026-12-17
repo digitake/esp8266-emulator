@@ -202,6 +202,7 @@ enum { HSPI_PH_CMD = 0, HSPI_PH_ADDR = 1, HSPI_PH_DATA = 2, HSPI_PH_READ = 3 };
 typedef uint32_t (*soc_hspi_slave_fn)(void *ctx, int phase, uint32_t out, int width);
 void soc_hspi_set_slave(soc_hspi_slave_fn fn, void *ctx);
 #include "components/tft_spi.h"
+#include "components/i2s_slc.h"
 
 enum { ST_BUS_HSPI = 0, ST_BUS_BITBANG = 1 };
 enum { SSD_BUS_I2C = 0, SSD_BUS_HSPI = 1, SSD_BUS_BITBANG_SPI = 2 };
