@@ -22,6 +22,7 @@ This guide helps future coding agents work safely and productively on this fork 
    - Logic Analyzer divider (`soc_la_set_div(div)`, `div ∈ {1, 2, 4, ..., 8192}`) quantizes ticks to `step = 2 * div` ticks → `80 MHz / div` (`80 MHz` down to `9.77 kHz`).
    - Rolling duration eviction (`soc_la_set_cap(max_edges, max_dur_us)`) keeps at least one anchor sample at/before the cutoff so the left edge of the waveform window never drops to an undefined level.
 2. **HSPI Dual-Mode (`SPI_FWRITE_DUAL`)**: `src/soc.c` supports 2-bit-per-clock HSPI dual-write (`SPI_FWRITE_DUAL` bit in `SPI_CTRL`) so dual-SPI TFT probes and fast ST7735 writes work identically to hardware.
+   - HSPI is a full master (`soc_hspi_command`): command/addr/dummy phases, MOSI/MISO, `DOUTDIN` duplex (received bits overwrite W0, like real hardware), DUAL/DIO/QUAD/QIO widths, bit/byte order bits, `*_HIGHPART`, `SPI_TRANS_DONE`, and clock-divider timing (`SPI_USR` stays set for `beats*2*div` ticks). Attach a MISO device with `soc_hspi_set_slave()`; without one MISO reads GPIO12. Register reference: pvvx/esp8266web `include/hw/spi_register.h`.
 3. **SDL2 GUI Array Limits (`src/gui_sdl.c`)**:
    - `g_dbg_sub_btns[16]` / `g_dbg_sub_ids[16]` — keep `ADD_SUB_BTN` count `<= 16` per tab.
    - `g_dbg_tab_rects[9]` — 9 tabs (`0..8`: Dis, Stk, Mem, Reg, Map, Prf, LA, Board, Ser).

@@ -199,6 +199,12 @@ int  soc_uart_rts(int u);                  // RTS/DTR pin level, 0 = asserted
 int  soc_uart_dtr(int u);
 void soc_flash_command(uint32_t cmd);
 void soc_hspi_command(uint32_t cmd);
+// Optional device on the HSPI bus (MISO side). Called once per SPI clock beat: `out` holds the `width` (1, 2 or 4)
+// bits the master drives (MSB = first/GPIO12 side), the return value the `width` bits it reads back. phase is one of
+// HSPI_PH_*. With no slave registered MISO reads as GPIO12 (high unless driven with soc_set_input).
+enum { HSPI_PH_CMD = 0, HSPI_PH_ADDR = 1, HSPI_PH_DATA = 2, HSPI_PH_READ = 3 };
+typedef uint32_t (*soc_hspi_slave_fn)(void *ctx, int phase, uint32_t out, int width);
+void soc_hspi_set_slave(soc_hspi_slave_fn fn, void *ctx);
 #include "components/tft_spi.h"
 
 enum { ST_BUS_HSPI = 0, ST_BUS_BITBANG = 1 };
