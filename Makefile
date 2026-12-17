@@ -106,6 +106,8 @@ build/test-watchdog: tests/watchdog.c $(SRC) src/emu.h build/test-host.o
 
 build/test-i2s-slc: tests/i2s_slc.c $(SRC) src/emu.h build/test-host.o
 	$(CC) $(TEST_CFLAGS) -Isrc -o $@ tests/i2s_slc.c src/cpu.c src/soc.c src/rom.c src/crypto.c src/chip_profile.c $(COMPONENTS_SRC) $(NET_SRC) build/test-host.o -lm
+build/test-rtc: tests/rtc.c $(SRC) src/emu.h build/test-host.o
+	$(CC) $(TEST_CFLAGS) -Isrc -o $@ tests/rtc.c src/cpu.c src/soc.c src/rom.c src/crypto.c src/chip_profile.c $(COMPONENTS_SRC) $(NET_SRC) build/test-host.o -lm
 
 build/test-chip-profile: tests/chip_profile.c src/chip_profile.c src/chip_profile.h
 	@mkdir -p build
@@ -119,7 +121,7 @@ build/test-host-dns: tests/host_dns.c src/host_dns.c src/host_dns.h
 	@mkdir -p build
 	$(CC) $(TEST_CFLAGS) -Isrc -o $@ tests/host_dns.c src/host_dns.c
 
-test: $(OUT) build/test-peripherals build/test-core build/test-scheduler build/test-mac build/test-predecode build/test-watchdog build/test-i2s-slc build/test-icache build/test-spiflash build/test-chip-profile build/test-net build/test-host-dns
+test: $(OUT) build/test-peripherals build/test-core build/test-scheduler build/test-mac build/test-predecode build/test-watchdog build/test-i2s-slc build/test-icache build/test-rtc build/test-spiflash build/test-chip-profile build/test-net build/test-host-dns
 	ASAN_OPTIONS=detect_leaks=0 build/test-peripherals
 	ASAN_OPTIONS=detect_leaks=0 build/test-core
 	ASAN_OPTIONS=detect_leaks=0 build/test-scheduler
@@ -129,6 +131,7 @@ test: $(OUT) build/test-peripherals build/test-core build/test-scheduler build/t
 	ASAN_OPTIONS=detect_leaks=0 build/test-i2s-slc
 	ASAN_OPTIONS=detect_leaks=0 build/test-icache
 	ASAN_OPTIONS=detect_leaks=0 build/test-spiflash
+	ASAN_OPTIONS=detect_leaks=0 build/test-rtc
 	ASAN_OPTIONS=detect_leaks=0 build/test-chip-profile
 	ASAN_OPTIONS=detect_leaks=0 build/test-net
 	ASAN_OPTIONS=detect_leaks=0 build/test-host-dns
