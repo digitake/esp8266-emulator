@@ -89,6 +89,7 @@ static uint8_t ubuf[2][8192];
 static int ulen[2], uwire[2];
 static uint64_t uart_total[2], uart_wire[2];
 static char lastpins[2][18];
+static char lastpins_sd[96];
 static char edges[256 * 40];
 static int edges_len, edges_n, edges_dropped;
 
@@ -268,12 +269,15 @@ static void flush_uart(void)
 
 static void emit_pins(int force)
 {
-    char lv[18], md[18];
+    char lv[18], md[18], sd[96];
+    int sn = 0;
     for (int p = 0; p <= 16; p++) { int l; char m; soc_pin_state(p, &l, &m); lv[p] = (char)('0' + l); md[p] = m; }
     lv[17] = md[17] = 0;
-    if (!force && !strcmp(lv, lastpins[0]) && !strcmp(md, lastpins[1])) return;
-    memcpy(lastpins[0], lv, 18); memcpy(lastpins[1], md, 18);
-    ev_printf("{\"t\":\"pins\",\"lv\":\"%s\",\"md\":\"%s\",\"vt_us\":%llu,\"t_us\":%llu}", lv, md,
+    sd[0] = 0;
+    for (int p = 0; p < 16; p++) { int d = soc_sd_duty(p); if (d >= 0) sn += snprintf(sd + sn, sizeof sd - (size_t)sn, "%s\"%d\":%d", sn ? "," : "", p, d); }
+    if (!force && !strcmp(lv, lastpins[0]) && !strcmp(md, lastpins[1]) && !strcmp(sd, lastpins_sd)) return;
+    memcpy(lastpins[0], lv, 18); memcpy(lastpins[1], md, 18); memcpy(lastpins_sd, sd, sizeof sd);
+    ev_printf("{\"t\":\"pins\",\"lv\":\"%s\",\"md\":\"%s\",\"sd\":{%s},\"vt_us\":%llu,\"t_us\":%llu}", lv, md, sd,
               (unsigned long long)now_us(), (unsigned long long)total_us());
 }
 

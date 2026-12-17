@@ -186,7 +186,9 @@ void soc_schedule(void);
 uint64_t now_us(void);
 void soc_set_input(int pin, int level);   // external drive: 0/1, -1 = released (pull-up)
 int  soc_get_input(int pin);
-void soc_pin_state(int pin, int *level, char *mode);
+void soc_pin_state(int pin, int *level, char *mode);   // mode: o out, p/z in, u other function, s sigma-delta out
+int  soc_sd_duty(int pin);                  // sigma-delta duty % on a GPIO0-15 pin, -1 if not sigma-delta driven
+int  soc_sd_bit_at(uint64_t tick);          // exact modulator output bit at an emulated tick
 void soc_uart_rx(int u, const uint8_t *d, int n);
 void soc_flash_command(uint32_t cmd);
 void soc_hspi_command(uint32_t cmd);

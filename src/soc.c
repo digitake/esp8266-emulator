@@ -144,11 +144,37 @@ static int gpio_func_of(int pin) { return (pin == 0 || pin == 2 || pin == 4 || p
 // floating (no pull-up: what the board's own resistors make of it is hardware-dependent), 'u' UART/other function.
 static char mode_now[17];
 
+// Sigma-delta modulator (GPIO_SIGMA_DELTA 0x60000368: bit 16 enable, 15:8 prescaler, 7:0 signed target). It clocks at
+// 80 MHz / (prescaler + 1) and feeds every pin whose GPIO_PINx bit 0 (SOURCE) is set. Density is (target + 128) / 256,
+// produced by an 8-bit accumulator whose carry is the output bit (info/ in pvvx/esp8266web, TRM GPIO chapter).
+#define SD_REG (peri[(0x300 + 0x68) / 4])
+static uint64_t sd_ref;            // tick the accumulator was last cleared at
+
+static int sd_enabled(void) { return (SD_REG >> 16) & 1; }
+static int sd_density(void) { return (int)(int8_t)(SD_REG & 0xFF) + 128; }          // 0..255 of 256
+static int pin_on_sd(int pin) { return pin < 16 && sd_enabled() && (gpio_pin[pin] & 1); }
+
+// Exact output bit at an emulated tick: one modulator clock = 2 * (prescaler + 1) ticks of the 160 MHz timebase.
+int soc_sd_bit_at(uint64_t tick)
+{
+    uint64_t period = 2ull * (((SD_REG >> 8) & 0xFF) + 1);
+    uint64_t n = tick > sd_ref ? (tick - sd_ref) / period : 0;
+    uint64_t d = (uint64_t)sd_density();
+    return (int)(((n * d) >> 8) - (n ? (((n - 1) * d) >> 8) : 0));
+}
+
+// Duty in percent when the pin is driven by the modulator, else -1.
+int soc_sd_duty(int pin)
+{
+    if (pin < 0 || pin > 15 || !pin_on_sd(pin)) return -1;
+    return (sd_density() * 100 + 128) / 256;
+}
+
 static char pin_mode(int pin)
 {
     if (pin == 16) return (gp16_en & 1) ? 'o' : 'z';
     if (pin_func(pin) != gpio_func_of(pin)) return 'u';
-    if (gpio_en >> pin & 1) return 'o';
+    if (gpio_en >> pin & 1) return pin_on_sd(pin) ? 's' : 'o';
     return (peri[(0x800 + iomux_off[pin]) / 4] & 0x80) ? 'p' : 'z';
 }
 
@@ -166,7 +192,7 @@ static int pin_level(int pin)
     }
     int is_gpio = pin_func(pin) == gpio_func_of(pin);
     if (is_gpio && (gpio_en >> pin & 1)) {
-        int out = (gpio_out >> pin) & 1;
+        int out = pin_on_sd(pin) ? sd_density() >= 128 : (gpio_out >> pin) & 1;   // averaged level; exact bits: soc_sd_bit_at
         if (out && (gpio_pin[pin] & (1u << 2))) return ext_level[pin] >= 0 ? ext_level[pin] : 1;
         return out;
     }
@@ -259,6 +285,7 @@ static void gpio_write(uint32_t off, uint32_t v)
     default:
         if (off >= 0x28 && off < 0x68) { gpio_pin[(off - 0x28) / 4] = v; break; }
         peri[(0x300 + off) / 4] = v;
+        if (off == 0x68) { sd_ref = E.tick; pins_dirty = 1; break; }
         return;
     }
     gpio_eval();
@@ -1852,6 +1879,7 @@ void soc_reset(bool keep_rtc)
     uart[0].timeout_tick = uart[1].timeout_tick = UINT64_MAX;
     gpio_out = gpio_en = gpio_status = 0;
     memset(gpio_pin, 0, sizeof gpio_pin);
+    sd_ref = 0;
     gp16_out = gp16_en = gp16_conf = gp16_func = 0;
     memset(&frc1, 0, sizeof frc1);
     memset(&frc2, 0, sizeof frc2);
