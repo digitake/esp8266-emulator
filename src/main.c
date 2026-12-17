@@ -87,7 +87,8 @@ static uint64_t wall_ref_ns, tick_ref;
 static uint64_t last_out_ns, last_stat_ns, stat_insn_ref, stat_ns_ref;
 static uint8_t ubuf[2][8192];
 static int ulen[2], uwire[2];
-static uint64_t uart_total[2], uart_wire[2];
+uint64_t uart_total[2];
+static uint64_t uart_wire[2];
 static char lastpins[2][18];
 static char edges[256 * 40];
 static int edges_len, edges_n, edges_dropped;
@@ -468,6 +469,24 @@ static void handle_command(char *line)
             for (char *p = hex; p[0] && p[1] && n < 1024; p += 2) { unsigned v; sscanf(p, "%2x", &v); d[n++] = (uint8_t)v; }
             soc_uart_rx(u, d, n);
         }
+    } else if (!strcmp(cmd, "rxe")) {
+        // rxe <uart> <flags: p=parity f=frame b=break, or -> <hex bytes>: frames with line errors
+        int u; char fl[16], hex[2048];
+        if (sscanf(line, "%*s %d %15s %2047s", &u, fl, hex) == 3) {
+            int f = 0; for (char *c = fl; *c; c++) f |= *c == 'p' ? UART_F_PARITY : *c == 'f' ? UART_F_FRAME : *c == 'b' ? UART_F_BREAK : 0;
+            uint8_t d[1024]; int n = 0;
+            for (char *p = hex; p[0] && p[1] && n < 1024; p += 2) { unsigned v; sscanf(p, "%2x", &v); d[n++] = (uint8_t)v; }
+            soc_uart_rx_flags(u, d, n, f);
+        }
+    } else if (!strcmp(cmd, "uartbrk")) {
+        int u; if (sscanf(line, "%*s %d", &u) == 1) soc_uart_break(u);
+    } else if (!strcmp(cmd, "uartline")) {
+        // uartline <uart> <baud|0> <inverted 0/1>: how the external sender drives RX
+        int u, inv = 0; unsigned baud;
+        if (sscanf(line, "%*s %d %u %d", &u, &baud, &inv) >= 2) soc_uart_host_line(u, baud, inv);
+    } else if (!strcmp(cmd, "uartcts") || !strcmp(cmd, "uartdsr")) {
+        int u, lv;
+        if (sscanf(line, "%*s %d %d", &u, &lv) == 2) { if (cmd[4] == 'c') soc_uart_set_cts(u, lv); else soc_uart_set_dsr(u, lv); }
     } else if (!strcmp(cmd, "speed")) {
         double s; if (sscanf(line, "%*s %lf", &s) == 1) { speed = s; wall_ref_ns = wall_ns(); tick_ref = E.tick; }
     } else if (!strcmp(cmd, "pins")) {

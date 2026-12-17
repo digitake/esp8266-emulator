@@ -43,6 +43,8 @@ This guide helps future coding agents work safely and productively on this fork 
    - `spi_flash_*` are defined in `src/soc.c` — do not duplicate them in standalone test harnesses.
    - `mem_dram`, `mem_iram`, `mem_rom`, `mem_rtc` have `+ 8` guard padding in `src/emu.h`.
 
+7. **UART (`uart_t` in `src/soc.c`)**: timing is in ticks (one bit = `2*CLKDIV`). TX has a 128-byte FIFO + shifter (`uart_tx_byte()` in `main.c` fires when a frame *completes*; `TXFIFO_CNT` excludes the byte being shifted). Host bytes (`soc_uart_rx*`) arrive one frame apart; flags `UART_F_PARITY/FRAME/BREAK`, `soc_uart_host_line(baud, inverted)`, `soc_uart_set_cts/dsr`. Loopback (CONF0 bit 14) joins TXD-RXD, RTS-CTS, DTR-DSR; unequal TXD_INV/RXD_INV reads as a break. Autobaud reports pulse widths 12 clocks short so the ROM formula (`avg+12`) recovers CLKDIV (assumption, not verified on silicon). SW_RTS=1 is taken to pull RTS low. Stdin commands: `rxe`, `uartbrk`, `uartline`, `uartcts`, `uartdsr`. Tests that expect RX/TX effects must advance `E.tick` and call `soc_events()`.
+
 ## 3. Build & Verification Checklist
 
 Run these before shipping any change:

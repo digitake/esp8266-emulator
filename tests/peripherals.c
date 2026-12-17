@@ -19,39 +19,195 @@ static void reset(void)
     soc_schedule();
 }
 
+#define U0 0x60000000u
+static void uart_adv(uint64_t us) { E.tick += us * 160; soc_events(); }
+
 static void uart_rx(void)
 {
     reset();
     uint8_t data[] = {0x41, 0x42, 0x43};
-    mem_st32(0x60000014, 80); // 1 Mbaud; timeout threshold 2 -> 16 us
-    mem_st32(0x60000024, 0x82000002); // FULL when count > 2
-    mem_st32(0x6000000c, 0x101);
+    mem_st32(U0 + 0x14, 80); // 1 Mbaud: 10 us per 8N1 frame; timeout threshold 2 -> 16 us
+    mem_st32(U0 + 0x24, 0x82000002); // FULL when count > 2
+    mem_st32(U0 + 0x0c, 0x101);
     soc_uart_rx(0, data, 2);
-    CHECK(!(mem_ld32(0x60000004) & 0x101));
+    CHECK((mem_ld32(U0 + 0x1c) & 0xFF) == 0);            // nothing has arrived yet: frames take time
+    uart_adv(10);
+    CHECK((mem_ld32(U0 + 0x1c) & 0xFF) == 1);
+    uart_adv(10);
+    CHECK((mem_ld32(U0 + 0x1c) & 0xFF) == 2);
+    CHECK(!(mem_ld32(U0 + 0x04) & 0x101));
     CHECK(!(E.irq_lines & (1u << INUM_UART)));
-    E.tick = 16 * 160 - 1; soc_events();
-    CHECK(!(mem_ld32(0x60000004) & 0x100));
+    E.tick += 16 * 160 - 1; soc_events();
+    CHECK(!(mem_ld32(U0 + 0x04) & 0x100));
     E.tick++; soc_events();
-    CHECK(mem_ld32(0x60000008) & 0x100);
+    CHECK(mem_ld32(U0 + 0x08) & 0x100);
     CHECK(E.irq_lines & (1u << INUM_UART));
-    CHECK(mem_ld32(0x60000000) == 0x41);
-    CHECK(mem_ld32(0x60000000) == 0x42);
-    CHECK(mem_ld32(0x60000004) & 0x100); // latched until W1C
-    mem_st32(0x60000010, 0x101);
+    CHECK(mem_ld32(U0) == 0x41);
+    CHECK(mem_ld32(U0) == 0x42);
+    CHECK(mem_ld32(U0 + 0x04) & 0x100); // latched until W1C
+    mem_st32(U0 + 0x10, 0x101);
     CHECK(!(E.irq_lines & (1u << INUM_UART)));
     soc_uart_rx(0, data, 3);
-    CHECK(mem_ld32(0x60000008) & 1);
-    mem_ld32(0x60000000); // 2 left; clear now succeeds
-    mem_st32(0x60000010, 1);
-    CHECK(!(mem_ld32(0x60000004) & 1));
-    mem_st32(0x60000020, 1u << 17); // FIFO reset cancels timeout
-    E.tick += 100 * 160; soc_events();
-    CHECK(!(mem_ld32(0x60000004) & 0x101));
+    uart_adv(30);
+    CHECK(mem_ld32(U0 + 0x08) & 1);
+    mem_ld32(U0); // 2 left; clear now succeeds
+    mem_st32(U0 + 0x10, 1);
+    CHECK(!(mem_ld32(U0 + 0x04) & 1));
+    mem_st32(U0 + 0x20, 1u << 17); // FIFO reset cancels timeout
+    uart_adv(100);
+    CHECK(!(mem_ld32(U0 + 0x04) & 0x101));
 
     reset();
-    mem_st32(0x60000024, 0); // FULL threshold zero
+    mem_st32(U0 + 0x24, 0); // FULL threshold zero
+    mem_st32(U0 + 0x14, 80);
     soc_uart_rx(0, data, 1);
-    CHECK(mem_ld32(0x60000004) & 1);
+    uart_adv(10);
+    CHECK(mem_ld32(U0 + 0x04) & 1);
+}
+
+extern uint64_t uart_total[2];   // bytes the guest has sent (main.c)
+static uint64_t tx_base;
+#define tx_n ((int)(uart_total[0] - tx_base))
+#define TXRESET() (tx_base = uart_total[0])
+
+static void uart_tx(void)
+{
+    reset(); TXRESET();
+    mem_st32(U0 + 0x14, 80);                       // 10 us per frame
+    mem_st32(U0 + 0x24, 0);                        // TX empty threshold 0
+    for (int i = 0; i < 5; i++) mem_st32(U0, 0x30 + i);
+    CHECK(((mem_ld32(U0 + 0x1c) >> 16) & 0xFF) == 4);   // first byte moved to the shifter
+    CHECK(tx_n == 0);
+    mem_st32(U0 + 0x0c, 2);
+    mem_st32(U0 + 0x10, 2);                             // the idle FIFO had latched EMPTY
+    CHECK(!(mem_ld32(U0 + 0x04) & 2));                  // not empty yet
+    uart_adv(10);
+    CHECK(tx_n == 1);
+    CHECK(((mem_ld32(U0 + 0x1c) >> 16) & 0xFF) == 3);
+    uart_adv(39);
+    CHECK(tx_n == 4);
+    uart_adv(1);
+    CHECK(tx_n == 5 && !((mem_ld32(U0 + 0x1c) >> 16) & 0xFF));
+    CHECK(mem_ld32(U0 + 0x08) & 2); CHECK(E.irq_lines & (1u << INUM_UART));
+    // FIFO holds 128 bytes; one more is lost
+    reset(); TXRESET(); mem_st32(U0 + 0x14, 80);
+    for (int i = 0; i < 140; i++) mem_st32(U0, i);
+    CHECK(((mem_ld32(U0 + 0x1c) >> 16) & 0xFF) == 128);
+    uart_adv(2000);
+    CHECK(tx_n == 129);
+    // 8E2: 1+8+1+2 = 12 bits
+    reset(); TXRESET(); mem_st32(U0 + 0x14, 80); mem_st32(U0 + 0x20, 0x1C | 2 | (3 << 4));
+    mem_st32(U0, 0x55);
+    uart_adv(11); CHECK(tx_n == 0);
+    uart_adv(1); CHECK(tx_n == 1);
+    // TX flow control waits for CTS (low = clear to send)
+    reset(); TXRESET(); mem_st32(U0 + 0x14, 80);
+    mem_st32(U0 + 0x20, 0x1C | (1u << 15));
+    mem_st32(U0, 0x11);
+    uart_adv(100); CHECK(tx_n == 0);
+    soc_uart_set_cts(0, 0);
+    uart_adv(10); CHECK(tx_n == 1);
+}
+
+static void uart_loopback(void)
+{
+    reset(); TXRESET();
+    mem_st32(U0 + 0x14, 80);
+    mem_st32(U0 + 0x20, 0x1C | (1u << 14) | 2 | 1);     // loopback, odd parity: 11-bit frames
+    mem_st32(U0, 0xA5); mem_st32(U0, 0x5A);
+    uart_adv(10); CHECK((mem_ld32(U0 + 0x1c) & 0xFF) == 0);
+    uart_adv(1);  CHECK((mem_ld32(U0 + 0x1c) & 0xFF) == 1);
+    uart_adv(11); CHECK((mem_ld32(U0 + 0x1c) & 0xFF) == 2);
+    CHECK(mem_ld32(U0) == 0xA5); CHECK(mem_ld32(U0) == 0x5A);
+    CHECK(!(mem_ld32(U0 + 0x04) & 0x1C));
+    // RTS->CTS and DTR->DSR loop internally
+    mem_st32(U0 + 0x20, 0x1C | (1u << 14) | (1u << 6) | (1u << 7));
+    CHECK(!((mem_ld32(U0 + 0x1c) >> 14) & 1) && !((mem_ld32(U0 + 0x1c) >> 13) & 1));
+    CHECK(mem_ld32(U0 + 0x04) & 0x60);                  // CTS_CHG and DSR_CHG
+    // unequal inversion: the receiver sees a low line
+    mem_st32(U0 + 0x10, 0x1FF);
+    mem_st32(U0 + 0x20, 0x1C | (1u << 14) | (1u << 22));
+    mem_st32(U0, 0x41); uart_adv(12);
+    CHECK(mem_ld32(U0 + 0x04) & 0x88);                  // BRK_DET + FRM_ERR
+    // equal inversion cancels
+    mem_st32(U0 + 0x10, 0x1FF); mem_st32(U0 + 0x20, 0x1C | (1u << 14) | (1u << 22) | (1u << 19) | (1u << 17));
+    mem_st32(U0, 0x41); uart_adv(12);
+    CHECK(!(mem_ld32(U0 + 0x04) & 0x8C)); CHECK(mem_ld32(U0) == 0x41);
+}
+
+static void uart_errors(void)
+{
+    uint8_t d[2] = {0x31, 0x32};
+    reset();
+    mem_st32(U0 + 0x14, 80);
+    mem_st32(U0 + 0x20, 0x1C | 2);                      // even parity
+    soc_uart_rx_flags(0, d, 1, UART_F_PARITY);
+    uart_adv(12);
+    CHECK(mem_ld32(U0 + 0x04) & 4); CHECK(!(mem_ld32(U0 + 0x04) & 8));
+    CHECK((mem_ld32(U0 + 0x1c) & 0xFF) == 1);
+    mem_st32(U0 + 0x20, 0x1C);                          // no parity: flag is irrelevant
+    mem_st32(U0 + 0x10, 0x1FF);
+    soc_uart_rx_flags(0, d, 1, UART_F_PARITY);
+    uart_adv(12);
+    CHECK(!(mem_ld32(U0 + 0x04) & 4));
+    soc_uart_rx_flags(0, d, 1, UART_F_FRAME);
+    uart_adv(12);
+    CHECK(mem_ld32(U0 + 0x04) & 8);
+    mem_st32(U0 + 0x10, 0x1FF);
+    soc_uart_break(0);
+    uart_adv(30);
+    CHECK((mem_ld32(U0 + 0x04) & 0x88) == 0x88);
+    // baud mismatch -> frame error
+    mem_st32(U0 + 0x10, 0x1FF);
+    soc_uart_host_line(0, 115200, 0); mem_st32(U0 + 0x14, 80000000 / 9600);
+    soc_uart_rx_flags(0, d, 1, 0); uart_adv(2000);
+    CHECK(mem_ld32(U0 + 0x04) & 8);
+    mem_st32(U0 + 0x10, 0x1FF);
+    soc_uart_host_line(0, 0, 0);
+    // RX FIFO overflow
+    reset(); mem_st32(U0 + 0x14, 80);
+    for (int i = 0; i < 130; i++) soc_uart_rx(0, d, 1);
+    uart_adv(2000);
+    CHECK(mem_ld32(U0 + 0x04) & 0x10); CHECK((mem_ld32(U0 + 0x1c) & 0xFF) == 128);
+    // RXD_INV with a normal-polarity sender looks like a break
+    reset(); mem_st32(U0 + 0x14, 80); mem_st32(U0 + 0x20, 0x1C | (1u << 19));
+    soc_uart_rx(0, d, 1); uart_adv(12);
+    CHECK(mem_ld32(U0 + 0x04) & 0x80);
+    reset(); mem_st32(U0 + 0x14, 80); mem_st32(U0 + 0x20, 0x1C | (1u << 19)); soc_uart_host_line(0, 0, 1);
+    soc_uart_rx(0, d, 1); uart_adv(12);
+    CHECK(!(mem_ld32(U0 + 0x04) & 0x88)); CHECK(mem_ld32(U0) == 0x31);
+}
+
+static void uart_break_flow_autobaud(void)
+{
+    // TXD_BRK held for two frames, looped back, reads as a break
+    reset(); mem_st32(U0 + 0x14, 80);
+    mem_st32(U0 + 0x20, 0x1C | (1u << 14) | (1u << 8));
+    CHECK(!(mem_ld32(U0 + 0x1c) >> 31));
+    uart_adv(10); CHECK(!(mem_ld32(U0 + 0x04) & 0x80));
+    uart_adv(15); CHECK(mem_ld32(U0 + 0x04) & 0x80);
+    // RX flow control: RTS deasserts at the threshold
+    reset(); mem_st32(U0 + 0x14, 80);
+    mem_st32(U0 + 0x24, (1u << 23) | (2u << 16) | 0x7F);
+    uint8_t d[3] = {1, 2, 3};
+    CHECK(!((mem_ld32(U0 + 0x1c) >> 30) & 1));
+    soc_uart_rx(0, d, 3); uart_adv(15);
+    CHECK(!((mem_ld32(U0 + 0x1c) >> 30) & 1) && soc_uart_rts(0) == 0);
+    uart_adv(20);
+    CHECK((mem_ld32(U0 + 0x1c) >> 30) & 1);
+    mem_ld32(U0);
+    CHECK((mem_ld32(U0 + 0x1c) >> 30) & 1);             // 2 left: still at the threshold
+    mem_ld32(U0);
+    CHECK(!((mem_ld32(U0 + 0x1c) >> 30) & 1));
+    // autobaud on 0x55 sent at 115200: min pulses are one bit wide (694 clocks of 80 MHz)
+    reset(); mem_st32(U0 + 0x14, 80000000 / 9600);
+    soc_uart_host_line(0, 115200, 0);
+    mem_st32(U0 + 0x18, 1);
+    uint8_t u = 0x55; soc_uart_rx(0, &u, 1); uart_adv(1000);
+    uint32_t bit = 80000000 / 115200;
+    uint32_t est = (((mem_ld32(U0 + 0x28) & 0xFFFFF) + (mem_ld32(U0 + 0x2c) & 0xFFFFF)) >> 1) + 12;
+    CHECK(est == bit);
+    CHECK(mem_ld32(U0 + 0x30) >= 8);
 }
 
 static void timers(void)
@@ -143,7 +299,7 @@ static void chip_identity(void)
 
 int main(void)
 {
-    uart_rx(); timers(); gpio(); flash_bounds(); chip_identity();
+    uart_rx(); uart_tx(); uart_loopback(); uart_errors(); uart_break_flow_autobaud(); timers(); gpio(); flash_bounds(); chip_identity();
     printf("peripherals: %s (%d failures)\n", failures ? "FAIL" : "PASS", failures);
     return failures != 0;
 }
