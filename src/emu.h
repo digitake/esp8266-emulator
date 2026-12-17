@@ -94,6 +94,7 @@ typedef struct {
     const struct chip_profile *chip_profile;
     uint32_t flash_map_off;          // flash offset mapped at 0x40200000
     uint32_t flash_id;
+    bool flash_qe_strict;            // --flash-qe strict: quad reads/programs fail unless the flash QE bit is set
     bool flash_dirty;
 
     int stage;
@@ -289,6 +290,9 @@ void        emu_console_clear(void);
 uint32_t spi_flash_read(uint32_t addr, void *dst, uint32_t n);
 uint32_t spi_flash_write(uint32_t addr, const void *src, uint32_t n);
 uint32_t spi_flash_erase(uint32_t addr, uint32_t n);
+bool soc_flash_qe(void);                    // flash status register 2 QE bit
+void soc_flash_set_qe(bool on);
+uint32_t soc_flash_status(void);            // SR1 | WEL<<1 | SR2<<8
 void uart_tx_byte(int u, uint8_t b);
 
 // rom.c
