@@ -642,6 +642,14 @@ let wasmWorker = null;
 let wasmReqSeq = 1;
 const wasmPending = new Map();
 let wasmPendingFlash = null;
+// WASM mode has no server for flasher.html to ask, so the booted .bin is kept in IndexedDB (same origin).
+function stashRom(name, bytes) {
+  try {
+    const rq = indexedDB.open('esp-emu-rom', 1);
+    rq.onupgradeneeded = () => rq.result.createObjectStore('rom');
+    rq.onsuccess = () => { const tx = rq.result.transaction('rom', 'readwrite'); tx.objectStore('rom').put({ name, bytes: bytes.slice() }, 'current'); tx.oncomplete = () => rq.result.close(); };
+  } catch (_) {}
+}
 
 const WASM_EXAMPLES = {
   minespclone: {
@@ -726,6 +734,7 @@ async function api(path, body, raw) {
       const bytes = new Uint8Array(body);
       const flashBytes = wasmPendingFlash;
       wasmPendingFlash = null;
+      stashRom(name, bytes);
       return wasmCall('boot', { bytes, name, flashBytes });
     }
     if (path === '/api/example') {
@@ -734,6 +743,7 @@ async function api(path, body, raw) {
       const r = await fetch(ex.url);
       if (!r.ok) throw new Error('Failed to fetch ' + ex.filename + ' (' + r.status + ')');
       const bytes = new Uint8Array(await r.arrayBuffer());
+      stashRom(ex.filename, bytes);
       await wasmCall('boot', { bytes, name: ex.filename, flashBytes: null });
       return { ok: true, id: body.id, name: ex.name, preset: ex.preset };
     }
