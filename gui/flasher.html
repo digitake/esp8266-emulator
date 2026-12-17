@@ -1397,6 +1397,27 @@
     } catch (e) { /* not served by the emulator */ }
   })();
 
+  // Static / WASM build: index.html keeps the booted .bin in IndexedDB (same origin) for this page.
+  (async () => {
+    if (!window.indexedDB) return;
+    try {
+      const db = await new Promise((res, rej) => {
+        const rq = indexedDB.open('esp-emu-rom', 1);
+        rq.onupgradeneeded = () => rq.result.createObjectStore('rom');
+        rq.onsuccess = () => res(rq.result); rq.onerror = () => rej(rq.error);
+      });
+      const rec = await new Promise((res, rej) => {
+        const g = db.transaction('rom').objectStore('rom').get('current');
+        g.onsuccess = () => res(g.result); g.onerror = () => rej(g.error);
+      });
+      db.close();
+      if (!rec || !rec.bytes || $('emuRomRow').style.display === '') return;   // nothing stored, or the local server already offered one
+      $('emuRomRow').style.display = '';
+      $('emuRomInfo').textContent = `${rec.name} (${(rec.bytes.length / 1024).toFixed(1)} KiB, from the browser emulator)`;
+      $('loadEmuRomBtn').addEventListener('click', () => handleFiles([new File([rec.bytes], rec.name || 'firmware.bin')]));
+    } catch (e) { /* IndexedDB unavailable */ }
+  })();
+
   async function probeLocalBuilder() {
     if (location.protocol === 'file:') return;
     const candidates = [''];
