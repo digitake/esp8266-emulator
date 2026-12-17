@@ -256,6 +256,49 @@ void soc_set_input(int pin, int level)
     gpio_eval();
 }
 
+// ---------------------------------------------------------------- RTC block (0x60000700)
+// The RTC timer runs from the chip's internal ~150 kHz RC oscillator and keeps counting through deep sleep (it is
+// the only thing that does, besides RTC memory and the scratch registers). RTC_CALIB_VALUE reports its period as
+// microseconds * 4096, which is what the SDK/Arduino core use to turn deepSleep(us) into RTC ticks.
+// Register map (pvvx/esp8266web info/libs/bios/rtc_dtm.c, include/hw/esp8266.h):
+//   0x704 SLP_VAL  wake/match value for RTC_COUNTER     0x708 bit 20: enter sleep (rtc_enter_sleep, deep sleep)
+//   0x71C COUNTER  free running                         0x720 INT_ENA  0x724 INT_CLR (write 1)  0x728 INT_ST
+#define RTC_CAL_Q12  27307u                      // 6.667 us per RTC tick = 150.0 kHz
+#define RTC_INT_MATCH 1u                         // INT_ST bit 0: RTC_COUNTER reached SLP_VAL
+#define RTC_INT_ENA_OFF 0x720u
+static uint32_t rtc_off;                         // RTC_COUNTER = rtc_off + E.tick / ticks-per-RTC-tick
+static uint64_t rtc_due = UINT64_MAX;            // E.tick at which RTC_COUNTER reaches SLP_VAL
+static uint32_t rtc_st;                          // latched INT_ST bits
+
+static uint64_t rtc_count64(void) { return E.tick * 128ull / (5ull * RTC_CAL_Q12); }
+uint32_t soc_rtc_count(void) { return rtc_off + (uint32_t)rtc_count64(); }
+uint64_t soc_rtc_ticks(uint32_t n) { return ((uint64_t)n * 5ull * RTC_CAL_Q12 + 127) / 128; }
+
+static void rtc_irq(void)
+{
+    if (rtc_st & peri[RTC_INT_ENA_OFF / 4] & 7) E.irq_lines |= 1u << INUM_RTC; else E.irq_lines &= ~(1u << INUM_RTC);
+    irq_update();
+}
+
+// Arm the SLP_VAL match. A value that is not ahead of the counter never matches (the counter would have to wrap).
+static void rtc_arm(void)
+{
+    int32_t delta = (int32_t)(peri[0x704 / 4] - soc_rtc_count());
+    rtc_due = delta > 0 ? ((rtc_count64() + (uint64_t)delta) * 5ull * RTC_CAL_Q12 + 127) / 128 : UINT64_MAX;
+    soc_schedule();
+}
+
+// RTC_CNTL bit 20 after system_deep_sleep_instant() (system_deep_sleep_local_2 -> IO_RTC_2 = 1 << 20): the chip powers down. Everything but the RTC
+// domain is lost; the RTC timer wakes it at SLP_VAL by pulsing GPIO16, which only resets the chip if the board wires
+// GPIO16 to RST (--gpio16-rst). The main loop owns the sleeping.
+static void rtc_enter_sleep(void)
+{
+    rtc_arm();
+    E.sleep_wake_tick = (rtc_due != UINT64_MAX && !E.rtc_unwired) ? rtc_due : UINT64_MAX;
+    rtc_due = UINT64_MAX;
+    longjmp(E.reset_jmp, RJ_DEEPSLEEP);
+}
+
 static uint32_t gpio_read(uint32_t off)
 {
     switch (off) {
@@ -263,7 +306,7 @@ static uint32_t gpio_read(uint32_t off)
     case 0x0C: return gpio_en;
     case 0x18: return (level_now & 0xFFFF) | (3u << 16);       // strapping: boot from flash
     case 0x1C: return gpio_status;
-    case 0x70: return (1u << 31) | 0x4E20;                      // RTC_CALIB_VALUE: ready
+    case 0x70: return (1u << 31) | RTC_CAL_Q12;                 // RTC_CALIB_VALUE: ready, RTC clock period in us * 4096
     default:
         if (off >= 0x28 && off < 0x68) return gpio_pin[(off - 0x28) / 4];
         return peri[(0x300 + off) / 4];
@@ -1500,8 +1543,8 @@ static uint32_t peri_read(uint32_t off)
     case 0x78C: return (level_now >> 16) & 1;
     case 0x790: return gp16_conf;
     case 0x7A0: return gp16_func;
-    case 0x71C: return (uint32_t)(now_us() * 150 / 1000);     // RTC slow counter (~150 kHz)
-    case 0x728: return peri[0x728 / 4] | 1;                   // RTC wake status: pm_wait4wakeup() polls bits 1:0
+    case 0x71C: return soc_rtc_count();                       // RTC_COUNTER
+    case 0x728: return rtc_st | 1;                            // RTC_INT_ST (bit 0 reads set for pm_wait4wakeup(), which polls bits 1:0)
     }
     return peri[off / 4];
 }
@@ -1519,6 +1562,17 @@ static void peri_write(uint32_t off, uint32_t v)
     case 0x200: soc_flash_command(v); break;                  // SPI0 CMD
     case 0x768: gp16_out = v; gpio_eval(); break;
     case 0x774: gp16_en = v; pins_dirty = 1; gpio_eval(); break;
+    case 0x704: rtc_arm(); break;                              // RTC_SLP_VAL
+    case 0x708:                                                // RTC_CNTL: bit 20 = sleep now
+        if (v & (1u << 20)) {
+            peri[0x708 / 4] = v & ~(1u << 20);
+            // system_deep_sleep_instant() sets 0x744 = 0x20 first; the SDK's modem/light sleep leaves it 0. Light sleep
+            // keeps CPU and RAM and only gates the radio, so without a radio it is a no-op here.
+            if (peri[0x744 / 4] & 0x20) rtc_enter_sleep();
+        }
+        break;
+    case 0x720: rtc_irq(); break;                              // RTC_INT_ENA
+    case 0x724: rtc_st &= ~v; peri[0x724 / 4] = 0; rtc_irq(); break;   // RTC_INT_CLR
     case 0x790: gp16_conf = v; break;
     case 0x7A0: gp16_func = v; gpio_eval(); break;
     default:
@@ -1795,6 +1849,7 @@ void soc_schedule(void)
     uint64_t n = E.slice_end;
     if (wdt.due < n) n = wdt.due;
     if (mac_timer1_due < n) n = mac_timer1_due;
+    if (rtc_due < n) n = rtc_due;
     for (int u = 0; u < 2; u++) if (uart[u].timeout_tick < n) n = uart[u].timeout_tick;
     if (E.ccomp_tick < n) n = E.ccomp_tick;
     if (hspi_busy_until && hspi_busy_until < n) n = hspi_busy_until;
@@ -1832,6 +1887,11 @@ void soc_events(void)
         }
     }
     for (int u = 0; u < 2; u++) if (now >= uart[u].timeout_tick) uart_update(u);
+    if (now >= rtc_due) {
+        rtc_due = UINT64_MAX;
+        rtc_st |= RTC_INT_MATCH;
+        rtc_irq();
+    }
     if (hspi_busy_until && now >= hspi_busy_until) hspi_done();
     if (now >= E.ccomp_tick) {
         C.intpend |= 1u << INUM_CCOMP;
@@ -1865,7 +1925,11 @@ void soc_events(void)
 // ---------------------------------------------------------------- reset
 void soc_reset(bool keep_rtc)
 {
+    // The RTC domain (0x60000700..0x600007FF: counter, SLP_VAL, scratch, wake status) survives every reset but a power cycle.
+    uint32_t rtc_regs[64];
+    memcpy(rtc_regs, &peri[0x700 / 4], sizeof rtc_regs);
     memset(peri, 0, sizeof peri);
+    if (keep_rtc) memcpy(&peri[0x700 / 4], rtc_regs, sizeof rtc_regs);
     memset(dport, 0, sizeof dport);
     flash_chip.strict_qe = E.flash_qe_strict;
     spi0_init_from_header();
@@ -1892,6 +1956,9 @@ void soc_reset(bool keep_rtc)
     memset(mem_dram, 0, sizeof mem_dram);
     memset(mem_iram, 0, sizeof mem_iram);
     E.irq_lines = 0;
+    if (!keep_rtc) { rtc_off = (uint32_t)-(int32_t)rtc_count64(); rtc_st = 0; rtc_due = UINT64_MAX; }
+    else rtc_arm();
+    rtc_irq();
     E.flash_map_off = 0;
     cpu_fetch_invalidate();
     // eFuse as the SDK's call_user_start_local reads it (base 0x3FEFFE00 + 0x250..0x25C): word 2 bit 15 = ESP8266

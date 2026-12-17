@@ -65,6 +65,15 @@ after reset until the firmware calls `Cache_Read_Enable`. Line size, ways and
 replacement (LRU) are the model's assumptions; Espressif does not document them.
 `--icache off` restores the old ideal model.
 
+The RTC block (0x60000700, registers from pvvx/esp8266web `info/libs/bios/rtc_dtm.c`)
+has a free-running counter at ~150 kHz (`RTC_CALIB_VALUE` reports the period as
+µs × 4096), `SLP_VAL` match with `INT_ENA`/`INT_CLR`/`INT_ST` and IRQ 3, and deep
+sleep: `system_deep_sleep_instant()` sets 0x744 = 0x20 and then writes bit 20 of
+0x708, which makes the main loop (`deep_sleep()` in `src/main.c`) power the chip
+down (`soc_reset(true)`: RAM and peripherals lost, RTC registers and RTC memory
+kept) until the counter reaches `SLP_VAL`, then reboot with reset reason 2. Bit 20
+with 0x744 clear is the SDK's modem/light sleep and stays a no-op without a radio.
+
 Clock domains are
 tracked for timers and the watchdog, but flash erase/program is instantaneous
 and peripheral clocks are ideal. Unaligned and byte access to IRAM/flash is more
