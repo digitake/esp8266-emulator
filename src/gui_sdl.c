@@ -5,6 +5,7 @@
 #define SDL_MAIN_HANDLED
 #include <SDL.h>
 #include "emu.h"
+#include "net.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -235,14 +236,17 @@ static int g_open_menu = -1; // -1=none, 0=File, 1=Emulation, 2=Module, 3=Debug,
 static int g_modal = 0;      // 0=none, 1=Controls, 2=Wiring, 3=About
 static bool g_dbg_panel = false;
 static int  g_dbg_tab = 0; // 0=Disasm, 1=Stack, 2=Memory, 3=SysRegs, 4=MemMap
-static int  g_hex_mode = 0; // 0=none, 1=Add BP, 2=Disasm Goto, 3=Memory Goto, 4=MemMap Goto, 5=Byte Edit, 6=MIPS, 7=LA Label
-static char g_bp_hex[16] = "";
+static int  g_hex_mode = 0; // 0=none, 1=Add BP, 2=Disasm Goto, 3=Memory Goto, 4=MemMap Goto, 5=Byte Edit, 6=MIPS, 7=LA Label, 8=UART0 Send
+static char g_bp_hex[64] = "";
 static uint32_t g_dbg_line_addr[18];
 static int  g_dbg_line_y[18];
 static int  g_dbg_line_cnt = 0;
 static SDL_Rect g_dbg_panel_rect;
 static SDL_Rect g_dbg_btns[6];
-static SDL_Rect g_dbg_tab_rects[7];
+static SDL_Rect g_dbg_tab_rects[9];
+static SDL_Rect g_brd_pin_rects[17];
+static bool     g_con_follow = true;
+static int      g_con_scroll = 0;
 static int      g_la_pins[LA_CHANNELS] = { 14, 13, 12, 4, 5, 2, 16, 0 };
 static int      g_la_trig_pin = 14;
 static int      g_la_zoom_idx = 6; // default 1ms
@@ -1654,10 +1658,10 @@ static void gui_draw_menubar_and_overlays(int win_w, int win_h, uint64_t wall_no
             bx += bw + 4;
         }
 
-        // Row 2: 7 Tabs
-        static const char *TABS[7] = { "Disasm", "Stack", "Memory", "SysRegs", "MemMap", "Prof", "Logic" };
+        // Row 2: 9 Tabs
+        static const char *TABS[9] = { "Dis", "Stk", "Mem", "Reg", "Map", "Prf", "LA", "Board", "Ser" };
         int tx = px + 6, ty = by + 21;
-        for (int i = 0; i < 7; i++) {
+        for (int i = 0; i < 9; i++) {
             int tw = text_width(TABS[i], 1) + 10;
             SDL_Rect tr = { tx, ty, tw, 18 };
             g_dbg_tab_rects[i] = tr;
@@ -2462,6 +2466,117 @@ static void gui_draw_menubar_and_overlays(int win_w, int win_h, uint64_t wall_no
                     draw_text(g_ren, dx + 6, iy + 4, LA_CAPS[i].menu, 1, (i == g_la_cap_idx) ? gold : fg);
                 }
             }
+        } else if (g_dbg_tab == 7) {
+            // ---- TAB 7: BOARD (ESP-12F GPIO PADS, BOOT TIMELINE, NETWORK) ----
+            int sx = px + 6;
+            ADD_SUB_BTN(701, sx, cy, "Rel All");
+            ADD_SUB_BTN(702, sx, cy, "Reset");
+            ADD_SUB_BTN(703, sx, cy, "Power");
+            cy += 20;
+
+            uint64_t cyc = 0, vus = 0; int stg = 0;
+            emu_get_stats(&cyc, &vus, &stg);
+            static const char *RNAME[5] = { "-", "PWR", "RST", "SW", "WDT" };
+            int rsn = (E.reset_reason >= 0 && E.reset_reason <= 4) ? E.reset_reason : 0;
+            snprintf(ln, sizeof ln, "Boot #%llu (%s)  Up:%.2fs",
+                     (unsigned long long)E.boot_count, RNAME[rsn], (double)vus / 1e6);
+            draw_text(g_ren, px + 8, cy, ln, 1, gold);
+            cy += 13;
+
+            // Boot stage timeline pills: ROM -> EBOOT -> APP -> SDK -> SETUP -> LOOP
+            static const char *STGS[6] = { "ROM", "EBOOT", "APP", "SDK", "SETUP", "LOOP" };
+            int bx2 = px + 6;
+            for (int s = 0; s < 6; s++) {
+                int sw2 = text_width(STGS[s], 1) + 8;
+                SDL_Rect sr = { bx2, cy, sw2, 14 };
+                bool cur = (stg == s + 1);
+                bool done = (stg > s + 1);
+                SDL_SetRenderDrawColor(g_ren, cur ? 36 : done ? 20 : 16, cur ? 76 : done ? 58 : 22, cur ? 136 : done ? 44 : 30, 255);
+                SDL_RenderFillRect(g_ren, &sr);
+                SDL_SetRenderDrawColor(g_ren, cur ? 250 : done ? 74 : 48, cur ? 204 : done ? 222 : 58, cur ? 21 : done ? 128 : 74, 255);
+                SDL_RenderDrawRect(g_ren, &sr);
+                draw_text(g_ren, sr.x + 4, sr.y + 3, STGS[s], 1, cur ? gold : done ? green : dim);
+                bx2 += sw2 + 3;
+            }
+            cy += 18;
+
+            // Network status readout
+            if (net_is_enabled()) {
+                net_stats_t ns = net_get_stats();
+                snprintf(ln, sizeof ln, "Net:%s IP:%u.%u.%u.%u TX:%llu RX:%llu",
+                         ns.connected ? "UP" : "DOWN",
+                         ns.ip & 255u, (ns.ip >> 8) & 255u, (ns.ip >> 16) & 255u, (ns.ip >> 24) & 255u,
+                         (unsigned long long)ns.tx_packets, (unsigned long long)ns.rx_packets);
+                draw_text(g_ren, px + 8, cy, ln, 1, ns.connected ? green : cyan);
+            } else {
+                draw_text(g_ren, px + 8, cy, "Net: Offline (start with --net for virtual Wi-Fi)", 1, dim);
+            }
+            cy += 14;
+
+            // Interactive GPIO0..16 Pad Grid (3 cols x 6 rows)
+            draw_text(g_ren, px + 8, cy, "GPIO Pads (click: LOW -> HIGH -> Release):", 1, dim);
+            cy += 12;
+            int cols = 3;
+            int cw = (pw - 18) / cols;
+            int ch = 22;
+            for (int p = 0; p <= 16; p++) {
+                int r = p / cols, col_i = p % cols;
+                SDL_Rect pr = { px + 6 + col_i * (cw + 3), cy + r * (ch + 3), cw, ch };
+                g_brd_pin_rects[p] = pr;
+                bool is_flash = (p >= 6 && p <= 11);
+                int lv = 0; char md = 'z';
+                soc_pin_state(p, &lv, &md);
+                int drv = soc_get_input(p);
+                bool hov = (!is_flash && g_mouse_x >= pr.x && g_mouse_x < pr.x + pr.w && g_mouse_y >= pr.y && g_mouse_y < pr.y + pr.h);
+                if (is_flash) SDL_SetRenderDrawColor(g_ren, 16, 18, 24, 255);
+                else if (lv)  SDL_SetRenderDrawColor(g_ren, hov ? 34 : 20, hov ? 78 : 54, hov ? 54 : 38, 255);
+                else          SDL_SetRenderDrawColor(g_ren, hov ? 32 : 20, hov ? 44 : 26, hov ? 64 : 36, 255);
+                SDL_RenderFillRect(g_ren, &pr);
+                if (drv >= 0) SDL_SetRenderDrawColor(g_ren, 250, 204, 21, 255);
+                else if (lv && !is_flash) SDL_SetRenderDrawColor(g_ren, 74, 222, 128, 255);
+                else SDL_SetRenderDrawColor(g_ren, 48, 60, 80, 255);
+                SDL_RenderDrawRect(g_ren, &pr);
+
+                const char *ms = (md == 'o') ? "OUT" : (md == 'p') ? "IN^" : (md == 'u') ? "FN" : "IN~";
+                char pl[32];
+                if (is_flash) snprintf(pl, sizeof pl, "G%-2d FLASH", p);
+                else if (drv >= 0) snprintf(pl, sizeof pl, "G%-2d %s D%d", p, ms, drv);
+                else snprintf(pl, sizeof pl, "G%-2d %s %s", p, ms, lv ? "HI" : "LO");
+                draw_text(g_ren, pr.x + 4, pr.y + 7, pl, 1, is_flash ? dim : (drv >= 0) ? gold : lv ? green : fg);
+            }
+        } else if (g_dbg_tab == 8) {
+            // ---- TAB 8: SERIAL CONSOLE (UART0 TX LOG + RX SEND LINE) ----
+            int sx = px + 6;
+            ADD_SUB_BTN(801, sx, cy, "Send...");
+            ADD_SUB_BTN(802, sx, cy, g_con_follow ? "Follow:ON" : "Follow:OFF");
+            ADD_SUB_BTN(803, sx, cy, "Clear");
+            cy += 20;
+
+            int box_h = (py + ph - 22) - cy;
+            if (box_h < 60) box_h = 60;
+            SDL_Rect cb = { px + 6, cy, pw - 12, box_h };
+            SDL_SetRenderDrawColor(g_ren, 10, 14, 20, 255);
+            SDL_RenderFillRect(g_ren, &cb);
+            SDL_SetRenderDrawColor(g_ren, 48, 62, 84, 255);
+            SDL_RenderDrawRect(g_ren, &cb);
+
+            int lh = 11;
+            int vis_lines = (box_h - 6) / lh;
+            int total = emu_console_count();
+            int max_scroll = (total > vis_lines) ? (total - vis_lines) : 0;
+            if (g_con_follow) g_con_scroll = max_scroll;
+            if (g_con_scroll < 0) g_con_scroll = 0;
+            if (g_con_scroll > max_scroll) g_con_scroll = max_scroll;
+
+            int max_chars = (cb.w - 10) / 6;
+            if (max_chars > 95) max_chars = 95;
+            if (max_chars < 16) max_chars = 16;
+            for (int i = 0; i < vis_lines && (g_con_scroll + i) < total; i++) {
+                const char *line_s = emu_console_line(g_con_scroll + i);
+                char trunc[100];
+                snprintf(trunc, sizeof trunc, "%.*s", max_chars, line_s);
+                draw_text(g_ren, cb.x + 5, cb.y + 3 + i * lh, trunc, 1, fg);
+            }
         }
         #undef ADD_SUB_BTN
 
@@ -2491,16 +2606,18 @@ static void gui_draw_menubar_and_overlays(int win_w, int win_h, uint64_t wall_no
             snprintf(htitle_buf, sizeof htitle_buf, "Edit Byte @ %08X (cur %02X):", g_edit_addr, g_edit_old);
         else if (g_hex_mode == 7)
             snprintf(htitle_buf, sizeof htitle_buf, "Relabel CH%d (GPIO%d):", g_la_edit_ch, g_la_pins[g_la_edit_ch >= 0 ? g_la_edit_ch : 0]);
+        else if (g_hex_mode == 8)
+            snprintf(htitle_buf, sizeof htitle_buf, "Send text to UART0 RX (+CRLF):");
         const char *htitle = (g_hex_mode == 1) ? "Add Breakpoint (Hex Address):"
                            : (g_hex_mode == 2) ? "Disassembly Goto (Hex Address):"
                            : (g_hex_mode == 3) ? "Memory Viewer Goto (Hex Address):"
                            : (g_hex_mode == 4) ? "MemMap Base Address (Hex):"
-                           : (g_hex_mode == 5 || g_hex_mode == 7) ? htitle_buf
+                           : (g_hex_mode == 5 || g_hex_mode == 7 || g_hex_mode == 8) ? htitle_buf
                                                : "Set Target MIPS (e.g. 80, 10, 0.5):";
         draw_text(g_ren, br.x + 10, br.y + 10, htitle, 1, fg);
-        char hx[32];
+        char hx[72];
         if (g_hex_mode == 6)      snprintf(hx, sizeof hx, "%s_ MIPS", g_bp_hex);
-        else if (g_hex_mode == 7) snprintf(hx, sizeof hx, "%s_", g_bp_hex);
+        else if (g_hex_mode == 7 || g_hex_mode == 8) snprintf(hx, sizeof hx, "%s_", g_bp_hex);
         else                      snprintf(hx, sizeof hx, "0x%s_", g_bp_hex);
         SDL_Rect inp = { br.x + 10, br.y + 28, bw - 20, 20 };
         SDL_SetRenderDrawColor(g_ren, 10, 14, 20, 255);
@@ -2947,7 +3064,7 @@ int gui_poll_and_render(uint64_t wall_now_ns)
                         }
                     }
                     // Tabs
-                    for (int i = 0; !hit_dbg && i < 7; i++) {
+                    for (int i = 0; !hit_dbg && i < 9; i++) {
                         SDL_Rect tr = g_dbg_tab_rects[i];
                         if (g_mouse_x >= tr.x && g_mouse_x < tr.x + tr.w &&
                             g_mouse_y >= tr.y && g_mouse_y < tr.y + tr.h) {
@@ -3035,6 +3152,12 @@ int gui_poll_and_render(uint64_t wall_now_ns)
                             else if (id == 610) { g_la_ch_dd_open = !g_la_ch_dd_open; g_la_rate_dd_open = false; g_la_exp_dd_open = false; g_la_cap_dd_open = false; }
                             else if (id == 611) { soc_la_clear(); g_la_pan_ticks = 0; g_la_last_trig_tick = 0; gui_toast("Logic Analyzer buffer cleared", wall_now_ns); }
                             else if (id == 612) { g_la_cap_dd_open = !g_la_cap_dd_open; g_la_rate_dd_open = false; g_la_exp_dd_open = false; g_la_ch_dd_open = false; }
+                            else if (id == 701) { for (int p = 0; p <= 16; p++) soc_set_input(p, -1); gui_toast("Released all driven GPIOs", wall_now_ns); }
+                            else if (id == 702) { int a = handle_menu_click(MI_EMU_SOFT_RESET, 1, wall_now_ns); if (a != GUI_ACT_NONE) action = a; }
+                            else if (id == 703) { int a = handle_menu_click(MI_EMU_HARD_RESET, 1, wall_now_ns); if (a != GUI_ACT_NONE) action = a; }
+                            else if (id == 801) { g_hex_mode = 8; g_bp_hex[0] = 0; }
+                            else if (id == 802) { g_con_follow = !g_con_follow; }
+                            else if (id == 803) { emu_console_clear(); g_con_scroll = 0; gui_toast("Serial console cleared", wall_now_ns); }
                             hit_dbg = true;
                         }
                     }
@@ -3127,6 +3250,23 @@ int gui_poll_and_render(uint64_t wall_now_ns)
                             hit_dbg = true;
                         }
                     }
+                    // Click GPIO pad in Board tab -> cycle external drive: Release -> LOW -> HIGH -> Release
+                    if (!hit_dbg && g_dbg_tab == 7) {
+                        for (int p = 0; p <= 16; p++) {
+                            if (p >= 6 && p <= 11) continue;
+                            SDL_Rect pr = g_brd_pin_rects[p];
+                            if (g_mouse_x >= pr.x && g_mouse_x < pr.x + pr.w && g_mouse_y >= pr.y && g_mouse_y < pr.y + pr.h) {
+                                int cur = soc_get_input(p);
+                                int nxt = (cur < 0) ? 0 : (cur == 0) ? 1 : -1;
+                                soc_set_input(p, nxt);
+                                char m[64];
+                                snprintf(m, sizeof m, "GPIO%d -> %s", p, nxt < 0 ? "Released" : nxt ? "Driven HIGH" : "Driven LOW");
+                                gui_toast(m, wall_now_ns);
+                                hit_dbg = true;
+                                break;
+                            }
+                        }
+                    }
                     // Click hotspot row in Profiler tab -> jump Disasm to symbol
                     if (!hit_dbg && g_dbg_tab == 5 &&
                         g_mouse_x >= g_dbg_panel_rect.x && g_mouse_x < g_dbg_panel_rect.x + g_dbg_panel_rect.w) {
@@ -3176,6 +3316,9 @@ int gui_poll_and_render(uint64_t wall_now_ns)
                 } else if (g_dbg_tab == 6) {
                     if (dy > 0 && g_la_zoom_idx > 0) g_la_zoom_idx--;
                     else if (dy < 0 && g_la_zoom_idx < LA_ZOOM_COUNT - 1) g_la_zoom_idx++;
+                } else if (g_dbg_tab == 8) {
+                    g_con_follow = false;
+                    g_con_scroll -= dy * 3;
                 }
             } else if (ev.type == SDL_TEXTINPUT && g_hex_mode != 0) {
                 for (const char *p = ev.text.text; *p; p++) {
@@ -3188,6 +3331,12 @@ int gui_poll_and_render(uint64_t wall_now_ns)
                     } else if (g_hex_mode == 7) {
                         unsigned char ch = (unsigned char)*p;
                         if ((isalnum(ch) || ch == '_' || ch == '-' || ch == '.' || ch == '/') && l < 12) {
+                            g_bp_hex[l] = (char)ch;
+                            g_bp_hex[l + 1] = 0;
+                        }
+                    } else if (g_hex_mode == 8) {
+                        unsigned char ch = (unsigned char)*p;
+                        if (ch >= 0x20 && ch < 0x7F && l < 60) {
                             g_bp_hex[l] = (char)ch;
                             g_bp_hex[l + 1] = 0;
                         }
@@ -3315,6 +3464,11 @@ int gui_poll_and_render(uint64_t wall_now_ns)
                                     snprintf(g_la_names[g_la_edit_ch], sizeof g_la_names[g_la_edit_ch], "%.12s", g_bp_hex);
                                     snprintf(m, sizeof m, "CH%d relabeled to '%s'", g_la_edit_ch, g_la_names[g_la_edit_ch]);
                                 }
+                            } else if (g_hex_mode == 8) {
+                                char line_tx[72];
+                                int ntx = snprintf(line_tx, sizeof line_tx, "%s\r\n", g_bp_hex);
+                                if (ntx > 0) soc_uart_rx(0, (const uint8_t *)line_tx, ntx);
+                                snprintf(m, sizeof m, "Sent to UART0: %.36s", g_bp_hex);
                             } else {
                                 double mips = strtod(g_bp_hex, NULL);
                                 if (mips <= 0.0) {

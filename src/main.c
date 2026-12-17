@@ -198,6 +198,47 @@ static void flush_one(int u)
     ulen[u] = 0;
 }
 
+#define EMU_CON_LINES 128
+#define EMU_CON_COLS  96
+static char g_con_lines[EMU_CON_LINES][EMU_CON_COLS];
+static int  g_con_head = 0; // index of active (bottom) line
+static int  g_con_cnt  = 1; // total valid lines (1..EMU_CON_LINES)
+static int  g_con_col  = 0;
+
+static void emu_console_push_byte(uint8_t b)
+{
+    if (b == '\r') return;
+    if (b == '\n' || g_con_col >= EMU_CON_COLS - 1) {
+        g_con_lines[g_con_head][g_con_col] = 0;
+        g_con_head = (g_con_head + 1) % EMU_CON_LINES;
+        if (g_con_cnt < EMU_CON_LINES) g_con_cnt++;
+        g_con_col = 0;
+        g_con_lines[g_con_head][0] = 0;
+        if (b == '\n') return;
+    }
+    if (b >= 0x20 && b < 0x7F) {
+        g_con_lines[g_con_head][g_con_col++] = (char)b;
+        g_con_lines[g_con_head][g_con_col] = 0;
+    }
+}
+
+int emu_console_count(void) { return g_con_cnt; }
+
+const char *emu_console_line(int idx)
+{
+    if (idx < 0 || idx >= g_con_cnt) return "";
+    int first = (g_con_head - (g_con_cnt - 1) + EMU_CON_LINES) % EMU_CON_LINES;
+    return g_con_lines[(first + idx) % EMU_CON_LINES];
+}
+
+void emu_console_clear(void)
+{
+    g_con_head = 0;
+    g_con_cnt = 1;
+    g_con_col = 0;
+    g_con_lines[0][0] = 0;
+}
+
 void uart_tx_byte(int u, uint8_t b)
 {
     u &= 1;
@@ -207,6 +248,7 @@ void uart_tx_byte(int u, uint8_t b)
     if (uart_log) fputc(b, uart_log);
     uart_total[u]++;
     if (w) uart_wire[u]++;
+    if (u == 0) emu_console_push_byte(b);
     ubuf[u][ulen[u]++] = b;
     if (ulen[u] == (int)sizeof ubuf[u]) flush_one(u);
 }
@@ -273,6 +315,139 @@ static void save_flash(void)
     E.flash_dirty = false;
 }
 
+static void json_write_b64(const uint8_t *src, size_t n)
+{
+    static const char B64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    char out[1024];
+    size_t o = 0;
+    for (size_t i = 0; i < n; i += 3) {
+        uint32_t v = ((uint32_t)src[i] << 16)
+                   | (i + 1 < n ? ((uint32_t)src[i + 1] << 8) : 0u)
+                   | (i + 2 < n ? (uint32_t)src[i + 2] : 0u);
+        out[o++] = B64[(v >> 18) & 63u];
+        out[o++] = B64[(v >> 12) & 63u];
+        out[o++] = (i + 1 < n) ? B64[(v >> 6) & 63u] : '=';
+        out[o++] = (i + 2 < n) ? B64[v & 63u] : '=';
+        if (o >= sizeof(out) - 4) { fwrite(out, 1, o, stdout); o = 0; }
+    }
+    if (o) fwrite(out, 1, o, stdout);
+}
+
+static uint32_t fnv1a_u32(const uint32_t *p, int n)
+{
+    uint32_t h = 2166136261u;
+    for (int i = 0; i < n; i++) { h ^= p[i]; h *= 16777619u; }
+    return h;
+}
+
+static void emit_displays(bool force)
+{
+    if (quiet) return;
+    bool st_en = soc_st7735_is_enabled();
+    bool ssd_en = soc_ssd1306_is_enabled();
+    static uint32_t last_st_h = 0, last_ssd_h = 0;
+    static bool last_st_en = false, last_ssd_en = false;
+    static uint32_t argb[160 * 160];
+    static uint8_t  rgb565[160 * 160 * 2];
+
+    int st_w = 0, st_h = 0, ssd_w = 0, ssd_h = 0;
+    uint32_t st_hash = 0, ssd_hash = 0;
+    bool st_chg = (st_en != last_st_en);
+    bool ssd_chg = (ssd_en != last_ssd_en);
+
+    if (st_en) {
+        soc_st7735_render_argb(argb, &st_w, &st_h);
+        if (st_w > 0 && st_h > 0 && st_w * st_h <= 160 * 160) {
+            st_hash = fnv1a_u32(argb, st_w * st_h) ^ ((uint32_t)st_w << 16) ^ (uint32_t)st_h;
+            if (st_hash != last_st_h) st_chg = true;
+        }
+    }
+    if (ssd_en) {
+        static uint32_t s_argb[128 * 64];
+        soc_ssd1306_render_argb(s_argb, &ssd_w, &ssd_h);
+        if (ssd_w > 0 && ssd_h > 0 && ssd_w * ssd_h <= 128 * 64) {
+            ssd_hash = fnv1a_u32(s_argb, ssd_w * ssd_h) ^ ((uint32_t)ssd_w << 16) ^ (uint32_t)ssd_h;
+            if (ssd_hash != last_ssd_h) ssd_chg = true;
+        }
+    }
+    if (!force && !st_chg && !ssd_chg) return;
+    last_st_en = st_en; last_ssd_en = ssd_en;
+    last_st_h = st_hash; last_ssd_h = ssd_hash;
+
+    fputs("{\"t\":\"disp\"", stdout);
+    if (st_en && st_w > 0 && st_h > 0 && st_w * st_h <= 160 * 160) {
+        soc_st7735_render_argb(argb, &st_w, &st_h);
+        int np = st_w * st_h;
+        for (int i = 0; i < np; i++) {
+            uint32_t px = argb[i];
+            uint16_t c565 = (uint16_t)((((px >> 16) & 0xF8u) << 8) | (((px >> 8) & 0xFCu) << 3) | ((px & 0xF8u) >> 3));
+            rgb565[i * 2]     = (uint8_t)(c565 & 0xFFu);
+            rgb565[i * 2 + 1] = (uint8_t)(c565 >> 8);
+        }
+        printf(",\"st\":{\"en\":true,\"w\":%d,\"h\":%d,\"rgb\":\"", st_w, st_h);
+        json_write_b64(rgb565, (size_t)np * 2);
+        fputs("\"}", stdout);
+    } else {
+        fputs(",\"st\":{\"en\":false}", stdout);
+    }
+    if (ssd_en && ssd_w > 0 && ssd_h > 0 && ssd_w * ssd_h <= 128 * 64) {
+        soc_ssd1306_render_argb(argb, &ssd_w, &ssd_h);
+        int np = ssd_w * ssd_h;
+        for (int i = 0; i < np; i++) {
+            uint32_t px = argb[i];
+            uint16_t c565 = (uint16_t)((((px >> 16) & 0xF8u) << 8) | (((px >> 8) & 0xFCu) << 3) | ((px & 0xF8u) >> 3));
+            rgb565[i * 2]     = (uint8_t)(c565 & 0xFFu);
+            rgb565[i * 2 + 1] = (uint8_t)(c565 >> 8);
+        }
+        printf(",\"ssd\":{\"en\":true,\"w\":%d,\"h\":%d,\"rgb\":\"", ssd_w, ssd_h);
+        json_write_b64(rgb565, (size_t)np * 2);
+        fputs("\"}", stdout);
+    } else {
+        fputs(",\"ssd\":{\"en\":false}", stdout);
+    }
+    fputs("}\n", stdout);
+    fflush(stdout);
+}
+
+static void emit_buzzers(bool force)
+{
+    if (quiet) return;
+    static int last_hz[MAX_BUZZERS] = { -1, -1, -1, -1 };
+    int cur[MAX_BUZZERS];
+    bool chg = force;
+    for (int i = 0; i < MAX_BUZZERS; i++) {
+        cur[i] = soc_buzzer_current_hz(i);
+        if (cur[i] != last_hz[i]) { chg = true; last_hz[i] = cur[i]; }
+    }
+    if (!chg) return;
+    ev_printf("{\"t\":\"buzz\",\"hz\":[%d,%d,%d,%d]}", cur[0], cur[1], cur[2], cur[3]);
+}
+
+static void emit_la_snapshot(void)
+{
+    if (quiet) return;
+    static la_sample_t buf[4096];
+    uint64_t now_tk = 0;
+    int n = soc_la_snapshot(buf, 4096, &now_tk);
+    int tm = 0, tp = 14, cap_e = 0;
+    uint64_t tt = 0, cap_d = 0;
+    bool tr = false, ar = false;
+    soc_la_get_trigger(&tm, &tp, &tr, &ar, &tt);
+    soc_la_get_cap(&cap_e, &cap_d);
+    printf("{\"t\":\"la\",\"en\":%s,\"div\":%u,\"cap_e\":%d,\"cap_d\":%llu,"
+           "\"tm\":%d,\"tp\":%d,\"tr\":%s,\"ar\":%s,\"tt\":%llu,\"now\":%llu,\"live\":%u,\"s\":[",
+           soc_la_is_enabled() ? "true" : "false", soc_la_get_div(),
+           cap_e, (unsigned long long)cap_d,
+           tm, tp, tr ? "true" : "false", ar ? "true" : "false",
+           (unsigned long long)tt, (unsigned long long)now_tk, soc_la_live_mask());
+    for (int i = 0; i < n; i++) {
+        if (i) putchar(',');
+        printf("[%llu,%u]", (unsigned long long)buf[i].tick, buf[i].gpio_mask);
+    }
+    fputs("]}\n", stdout);
+    fflush(stdout);
+}
+
 static void write_report(const char *why);
 static void handle_command(char *line);
 
@@ -322,6 +497,55 @@ static void handle_command(char *line)
             for (char *p = hex; p[0] && p[1] && off < RTCMEM_SIZE; p += 2, off++) { unsigned v; sscanf(p, "%2x", &v); mem_rtc[off] = (uint8_t)v; }
     } else if (!strcmp(cmd, "softreset")) {
         longjmp(E.reset_jmp, RJ_SOFT);     // what ESP.restart() does: jump to the ROM reset vector, RTC memory kept
+    } else if (!strcmp(cmd, "st7735")) {
+        int en, bus, dc, cs, mosi, sck, w, h, rot;
+        if (sscanf(line, "%*s %d %d %d %d %d %d %d %d %d", &en, &bus, &dc, &cs, &mosi, &sck, &w, &h, &rot) == 9) {
+            st7735_cfg_t cfg; soc_st7735_get_config(&cfg);
+            cfg.enabled = (en != 0); cfg.bus_mode = bus; cfg.dc_pin = dc; cfg.cs_pin = cs;
+            cfg.mosi_pin = mosi; cfg.sck_pin = sck; cfg.w = w; cfg.h = h; cfg.rotation = rot & 3;
+            soc_st7735_config_ex(&cfg);
+            emit_displays(true);
+        }
+    } else if (!strcmp(cmd, "ssd1306")) {
+        int en, bus, sda, scl, addr, mosi, sck, dc, cs, w, h, col, rot;
+        if (sscanf(line, "%*s %d %d %d %d %x %d %d %d %d %d %d %d %d",
+                   &en, &bus, &sda, &scl, &addr, &mosi, &sck, &dc, &cs, &w, &h, &col, &rot) == 13) {
+            ssd1306_cfg_t cfg; soc_ssd1306_get_config(&cfg);
+            cfg.enabled = (en != 0); cfg.bus_mode = bus; cfg.sda_pin = sda; cfg.scl_pin = scl;
+            cfg.addr = (uint8_t)addr; cfg.mosi_pin = mosi; cfg.sck_pin = sck; cfg.dc_pin = dc;
+            cfg.cs_pin = cs; cfg.w = w; cfg.h = h; cfg.color_mode = col; cfg.rotation = rot & 3;
+            soc_ssd1306_config_ex(&cfg);
+            emit_displays(true);
+        }
+    } else if (!strcmp(cmd, "buzzer")) {
+        int idx, en, type, pin, ah, freq;
+        if (sscanf(line, "%*s %d %d %d %d %d %d", &idx, &en, &type, &pin, &ah, &freq) == 6 && idx >= 0 && idx < MAX_BUZZERS) {
+            buzzer_cfg_t cfg = { .enabled = (en != 0), .type = type, .pin = pin, .active_high = (ah != 0), .active_freq = freq };
+            soc_buzzer_set_config(idx, &cfg);
+            emit_buzzers(true);
+        }
+    } else if (!strcmp(cmd, "la_en")) {
+        int en = 0;
+        if (sscanf(line, "%*s %d", &en) == 1) { soc_la_set_enabled(en != 0); emit_la_snapshot(); }
+    } else if (!strcmp(cmd, "la_div")) {
+        unsigned d = 1;
+        if (sscanf(line, "%*s %u", &d) == 1) { soc_la_set_div(d); emit_la_snapshot(); }
+    } else if (!strcmp(cmd, "la_trig")) {
+        int tm = 0, tp = 14;
+        if (sscanf(line, "%*s %d %d", &tm, &tp) == 2) { soc_la_set_trigger(tm, tp); emit_la_snapshot(); }
+    } else if (!strcmp(cmd, "la_arm")) {
+        soc_la_arm(); emit_la_snapshot();
+    } else if (!strcmp(cmd, "la_clr")) {
+        soc_la_clear(); emit_la_snapshot();
+    } else if (!strcmp(cmd, "la_cap")) {
+        int me = 0; unsigned long long dur = 0;
+        if (sscanf(line, "%*s %d %llu", &me, &dur) == 2) { soc_la_set_cap(me, (uint64_t)dur); emit_la_snapshot(); }
+    } else if (!strcmp(cmd, "la_snap")) {
+        emit_la_snapshot();
+    } else if (!strcmp(cmd, "disp_snap")) {
+        emit_displays(true);
+    } else if (!strcmp(cmd, "buzz_snap")) {
+        emit_buzzers(true);
     }
 }
 
@@ -492,6 +716,21 @@ void host_service(void)
         flush_uart();
         if (!quiet) fflush(stdout);
         if (stdin_live) poll_input(0);
+    }
+    if (!quiet && !gui_enable) {
+        static uint64_t last_buzz_ns = 0, last_disp_ns = 0, last_la_ns = 0;
+        if (nowns - last_buzz_ns > 25000000ull) {
+            last_buzz_ns = nowns;
+            emit_buzzers(false);
+        }
+        if (nowns - last_disp_ns > 50000000ull) {
+            last_disp_ns = nowns;
+            if (soc_st7735_is_enabled() || soc_ssd1306_is_enabled()) emit_displays(false);
+        }
+        if (nowns - last_la_ns > 100000000ull) {
+            last_la_ns = nowns;
+            if (soc_la_is_enabled()) emit_la_snapshot();
+        }
     }
     if (nowns - last_stat_ns > 500000000ull) {
         last_stat_ns = nowns;

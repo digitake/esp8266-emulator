@@ -45,14 +45,57 @@ header { display: flex; align-items: center; gap: 12px; padding: 8px 16px; borde
 .pill.boot { background: rgba(90,168,255,.14); color: var(--blue); }
 .pill.halted { background: rgba(255,100,100,.15); color: var(--red); }
 
-/* layout: a scrolling column of cards on the left, the console on the right */
-body { display: flex; flex-direction: column; }
-main { display: grid; grid-template-columns: minmax(360px, 440px) 1fr; gap: 12px; padding: 12px 16px 16px;
+/* tactile feature toggle bar */
+.featbar { display: flex; align-items: center; gap: 6px; padding: 7px 16px; background: #141821;
+  border-bottom: 1px solid var(--line); flex-wrap: wrap; flex-shrink: 0; }
+.featbar-lbl { font-size: 10.5px; font-weight: 700; letter-spacing: .8px; text-transform: uppercase;
+  color: var(--dim); margin-right: 4px; user-select: none; }
+.feat-btn { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 8px;
+  font-size: 11.5px; font-weight: 600; color: var(--muted); background: #1a1f2b;
+  border: 1px solid #2b3242; box-shadow: 0 2px 0 #0b0d12, inset 0 1px 0 rgba(255,255,255,.05);
+  cursor: pointer; transition: transform .06s, background .12s, border-color .12s, color .12s, box-shadow .06s;
+  user-select: none; }
+.feat-btn:hover { background: #222938; color: var(--text); border-color: #3d4861; }
+.feat-btn:active { transform: translateY(1px); box-shadow: 0 1px 0 #0b0d12; }
+.feat-btn .dot { width: 7px; height: 7px; border-radius: 50%; background: #3b4458;
+  box-shadow: inset 0 1px 2px rgba(0,0,0,.5); transition: background .12s, box-shadow .12s; }
+.feat-btn.on { background: linear-gradient(180deg, #1f2e47, #182336); color: #e2eeff;
+  border-color: #3b6ea8; box-shadow: 0 2px 0 #0a101b, inset 0 1px 0 rgba(120,185,255,.22); }
+.feat-btn.on .dot { background: var(--green); box-shadow: 0 0 6px rgba(57,217,138,.85); }
+.featbar-util { margin-left: auto; display: flex; gap: 5px; }
+.feat-util { padding: 3px 8px; font-size: 11px; border-radius: 6px; background: #191e29; color: var(--muted);
+  border: 1px solid #2a3140; cursor: pointer; }
+.feat-util:hover { color: var(--text); border-color: #46526d; }
+
+/* layout: resizable split between left card column and right console column */
+body { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+main { display: grid; grid-template-columns: var(--split-left, 460px) 10px 1fr; gap: 0; padding: 12px 16px 16px;
   flex: 1; min-height: 0; }
-.col { display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow: auto; }
+main.only-left { grid-template-columns: 1fr; }
+main.only-right { grid-template-columns: 1fr; }
+main.only-left .split-handle, main.only-left .col-right { display: none; }
+main.only-right .split-handle, main.only-right #leftCol { display: none; }
+.col { display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow: auto; padding-right: 4px; }
+.col-right { display: flex; flex-direction: column; min-height: 0; min-width: 0; padding-left: 4px; }
+.col-right > .console-card { flex: 1; min-height: 0; }
+.split-handle { cursor: col-resize; position: relative; display: flex; align-items: center; justify-content: center;
+  user-select: none; touch-action: none; }
+.split-handle::before { content: ''; width: 4px; height: 48px; border-radius: 999px; background: #2c3445;
+  transition: background .12s, height .12s; }
+.split-handle:hover::before, .split-handle.dragging::before { background: var(--blue); height: 76px;
+  box-shadow: 0 0 8px rgba(90,168,255,.55); }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; }
-.card h2 { margin: 0; padding: 10px 14px 0; font-size: 12px; font-weight: 600; letter-spacing: .6px;
+.card.sec-hidden { display: none !important; }
+.card h2 { margin: 0; padding: 9px 14px 4px; font-size: 12px; font-weight: 600; letter-spacing: .6px;
   text-transform: uppercase; color: var(--muted); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.card.collapsed h2 { padding-bottom: 9px; }
+.card.collapsed > :not(h2) { display: none !important; }
+.sec-toggle { display: inline-flex; align-items: center; gap: 6px; padding: 2px 7px 2px 6px; margin: -2px 0 -2px -6px;
+  background: transparent; border: 1px solid transparent; border-radius: 7px; color: inherit; font: inherit;
+  letter-spacing: inherit; text-transform: inherit; cursor: pointer; transition: background .12s, border-color .12s, color .12s; }
+.sec-toggle:hover { background: #222938; border-color: #364158; color: var(--text); }
+.sec-toggle .chev { font-family: var(--mono); font-size: 11px; color: var(--blue); font-weight: 700; min-width: 10px; text-align: center; }
+.card.collapsed .sec-toggle .chev { color: var(--muted); }
 .card h2 .right { margin-left: auto; text-transform: none; letter-spacing: 0; font-weight: 400; display: flex; gap: 4px; align-items: center; }
 .body { padding: 10px 14px 14px; }
 
@@ -185,7 +228,10 @@ main { display: grid; grid-template-columns: minmax(360px, 440px) 1fr; gap: 12px
 
 @media (max-width: 900px) {
   body { height: auto; min-height: 100%; }
-  main { grid-template-columns: 1fr; }
+  body { height: auto; overflow: auto; }
+  main { grid-template-columns: 1fr !important; gap: 12px; }
+  .split-handle { display: none !important; }
+  .col, .col-right { padding: 0; }
   .col { display: contents; }
   .card { order: 3; }
   #boardcard { order: 1; }
@@ -194,6 +240,50 @@ main { display: grid; grid-template-columns: minmax(360px, 440px) 1fr; gap: 12px
   .chipbox { max-width: 340px; }
   .ro b { font-size: 14px; }
 }
+
+/* added modules: displays, buzzers, pushbuttons, serial kb/mouse, 8-ch logic analyzer */
+.rcol { display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow: auto; }
+.rcol .console-card { flex: 1; min-height: 220px; }
+.mod-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 6px; font-size: 12px; }
+.mod-row label { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
+.mod-row select, .mod-row input[type="number"], .mod-row input[type="text"] {
+  background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 6px;
+  padding: 2px 5px; font: 12px var(--mono); }
+.disp-wrap { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-top: 6px; }
+.disp-box { display: flex; flex-direction: column; align-items: center; gap: 4px; background: #0a0c10;
+  border: 1px solid var(--line); border-radius: 10px; padding: 8px; }
+.disp-box canvas { image-rendering: pixelated; background: #000; border: 1px solid #2b3344; border-radius: 4px; }
+.disp-cap { font: 11px var(--mono); color: var(--muted); }
+.io-list { display: flex; flex-direction: column; gap: 5px; margin-top: 4px; }
+.io-item { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding: 5px 7px;
+  background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; font-size: 12px; }
+.io-item input[type="text"] { width: 68px; }
+.io-item input[type="number"] { width: 62px; }
+.io-item .hz { font: 600 11px var(--mono); color: var(--green); min-width: 54px; }
+.io-item .pb-hold { background: #232a38; min-width: 54px; }
+.io-item .pb-hold.down { background: var(--blue); color: #0b0d12; border-color: var(--blue); }
+.kbd-grid { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.kbd-btn { font: 11px var(--mono); padding: 3px 6px; border-radius: 6px; }
+.kbd-btn.binding { border-color: var(--amber); color: var(--amber); }
+/* 8-channel logic analyzer */
+.la-tools { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin-bottom: 6px; font-size: 12px; }
+.la-tools select { padding: 2px 6px; font-size: 12px; border-radius: 6px; }
+.la-trig-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font: 11.5px var(--mono); color: var(--muted); }
+.la-trig-bar input[type="range"] { flex: 1; accent-color: var(--red); cursor: ew-resize; }
+.la-grid { display: grid; grid-template-columns: 186px 1fr; gap: 6px; align-items: stretch; }
+.la-chs { display: flex; flex-direction: column; gap: 3px; }
+.la-ch { display: flex; align-items: center; gap: 3px; height: 24px; padding: 0 4px;
+  background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; font: 11px var(--mono); }
+.la-ch.hid { opacity: .45; }
+.la-ch input[type="color"] { width: 16px; height: 16px; padding: 0; border: 0; background: none; cursor: pointer; }
+.la-ch input[type="text"] { width: 64px; min-width: 0; background: transparent; border: 1px solid transparent;
+  color: var(--text); font: 11px var(--mono); padding: 1px 3px; border-radius: 4px; }
+.la-ch input[type="text"]:focus { border-color: var(--blue); background: #0e1015; outline: none; }
+.la-ch select { padding: 1px 2px; font: 10.5px var(--mono); border-radius: 4px; }
+.la-canvas-wrap { position: relative; background: #0a0d13; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+#laCanvas { display: block; width: 100%; cursor: grab; }
+#laCanvas.panning { cursor: grabbing; }
+.la-stat { font: 11px var(--mono); color: var(--muted); margin-top: 4px; display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 </style>
 </head>
 <body>
@@ -218,8 +308,18 @@ main { display: grid; grid-template-columns: minmax(360px, 440px) 1fr; gap: 12px
   </div>
 </header>
 
-<main>
-  <div class="col">
+<nav class="featbar" id="featbar" aria-label="Toggle workspace sections">
+  <span class="featbar-lbl">Sections</span>
+  <div id="featButtons" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"></div>
+  <div class="featbar-util">
+    <button type="button" class="feat-util" id="featAll" title="Show all sections">All</button>
+    <button type="button" class="feat-util" id="featExpandAll" title="Expand all visible sections">Expand all</button>
+    <button type="button" class="feat-util" id="featCollapseAll" title="Collapse all visible sections">Collapse all</button>
+  </div>
+</nav>
+
+<main id="mainGrid">
+  <div class="col" id="leftCol">
     <section class="card" id="boardcard">
       <h2>Board <span class="right">
         <button id="btnReset" class="small" title="EXT_RST: RTC memory kept, reset reason 2">Reset</button>
@@ -239,6 +339,59 @@ main { display: grid; grid-template-columns: minmax(360px, 440px) 1fr; gap: 12px
         <div class="chiplegend">pad <span class="hi">■</span> HIGH · ■ LOW · ◌ floating · <span class="drv">■</span> driven from outside ·
           <code class="o">OUT</code> <code class="p">IN↑</code> pull-up <code class="z">IN~</code> floating <code class="u">FN</code> peripheral ·
           click a pad: LOW → HIGH → release</div>
+      </div>
+    </section>
+    <section class="card" id="dispcard">
+      <h2>Displays (ST7735 / SSD1306) <span class="right">
+        <button id="btnDispPng" class="small" title="Save displayed canvas as PNG">Save PNG</button>
+      </span></h2>
+      <div class="body">
+        <div class="mod-row">
+          <label><input type="checkbox" id="stEn"> <b>ST7735 TFT</b></label>
+          <select id="stBus" title="Bus mode"><option value="0">HSPI</option><option value="1">BitBang</option></select>
+          <select id="stRes" title="Resolution"><option value="160x128">160×128</option><option value="128x128">128×128</option><option value="128x160">128×160</option></select>
+          <select id="stRot" title="Rotation"><option value="0">0°</option><option value="1">90°</option><option value="2">180°</option><option value="3">270°</option></select>
+          <label>DC<input id="stDc" type="number" min="0" max="16" value="5" style="width:42px"></label>
+          <label>CS<input id="stCs" type="number" min="-1" max="16" value="4" style="width:42px"></label>
+        </div>
+        <div class="mod-row">
+          <label><input type="checkbox" id="ssdEn"> <b>SSD1306 OLED</b></label>
+          <select id="ssdBus" title="Bus mode"><option value="0">I2C</option><option value="1">HSPI</option><option value="2">BitBang</option></select>
+          <select id="ssdRes" title="Resolution"><option value="128x64">128×64</option><option value="128x32">128×32</option><option value="64x48">64×48</option></select>
+          <select id="ssdCol" title="Color"><option value="0">Yel/Blu</option><option value="1">White</option><option value="2">Blue</option><option value="3">Yellow</option></select>
+          <label>SDA<input id="ssdSda" type="number" min="0" max="16" value="2" style="width:42px"></label>
+          <label>SCL<input id="ssdScl" type="number" min="0" max="16" value="12" style="width:42px"></label>
+        </div>
+        <div class="disp-wrap" id="dispWrap">
+          <div class="disp-box" id="stBox" style="display:none"><canvas id="stCan" width="160" height="128" style="width:240px;height:192px"></canvas><span class="disp-cap" id="stCap">ST7735</span></div>
+          <div class="disp-box" id="ssdBox" style="display:none"><canvas id="ssdCan" width="128" height="64" style="width:256px;height:128px"></canvas><span class="disp-cap" id="ssdCap">SSD1306</span></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" id="iocard">
+      <h2>Buzzers &amp; Pushbuttons <span class="right">
+        <button id="btnAudioMute" class="small">Audio: ON</button>
+        <button id="btnAddBuzz" class="small">+ Buzzer</button>
+        <button id="btnAddBtn" class="small">+ Button</button>
+      </span></h2>
+      <div class="body">
+        <div class="io-list" id="buzzList"></div>
+        <div class="io-list" id="btnList" style="margin-top:6px"></div>
+      </div>
+    </section>
+
+    <section class="card" id="serinCard">
+      <h2>Serial Input (KB &amp; Mouse) <span class="right">
+        <select id="serKbMode" class="small"><option value="off">KB: Off</option><option value="minespclone">KB: Minespclone ($K/$A)</option><option value="ascii">KB: Plain ASCII</option></select>
+        <button id="btnMouseCap" class="small" title="Pointer Lock mouse capture ($L/$A/$B) · ESC to release">Mouse Capture</button>
+      </span></h2>
+      <div class="body">
+        <div class="mod-row">
+          <label>Mouse Sens <input id="mouseSens" type="range" min="1" max="10" value="3" style="width:86px"> <span id="mouseSensLbl">3</span></label>
+          <span id="mouseCapState" style="color:var(--dim);font-size:11.5px">Click Mouse Capture (ESC releases)</span>
+        </div>
+        <div class="kbd-grid" id="serKbdGrid"></div>
       </div>
     </section>
     <section class="card" id="bootcard">
@@ -269,7 +422,59 @@ main { display: grid; grid-template-columns: minmax(360px, 440px) 1fr; gap: 12px
     </section>
   </div>
 
-  <section class="card console-card">
+  <div class="rcol">
+    <section class="card" id="lacard">
+      <h2>Logic Analyzer (8-Ch · 80 MHz) <span class="right">
+        <button id="laRun" class="small">Run</button>
+        <button id="laArm" class="small">Arm</button>
+        <button id="laClr" class="small">Clear</button>
+        <select id="laExp" class="small" title="Export capture">
+          <option value="">Export…</option>
+          <option value="vcd">VCD Waveform (.vcd)</option>
+          <option value="csv_ts">CSV with timestamp (.csv)</option>
+          <option value="csv_nots">CSV no timestamp (.csv)</option>
+          <option value="raw">RAW 8-bit binary (.bin)</option>
+        </select>
+      </span></h2>
+      <div class="body">
+        <div class="la-tools">
+          <label>Rate <select id="laRate"></select></label>
+          <button id="laZOut" class="small" title="Zoom out">−</button>
+          <span id="laSpanLbl" style="font:11.5px var(--mono);min-width:44px;text-align:center">1ms</span>
+          <button id="laZIn" class="small" title="Zoom in">+</button>
+          <label>Trg <select id="laTrgMode"><option value="0">Free</option><option value="1">Rise</option><option value="2">Fall</option><option value="3">Any</option></select></label>
+          <label>Pin <select id="laTrgPin"></select></label>
+          <label>Cap <select id="laCap">
+            <option value="0,0">Max (Full Ring)</option>
+            <option value="0,1000">Live 1 ms</option>
+            <option value="0,10000">Live 10 ms</option>
+            <option value="0,50000">Live 50 ms</option>
+            <option value="0,200000">Live 200 ms</option>
+            <option value="0,1000000">Live 1 s</option>
+            <option value="256,0">Cap 256 edges</option>
+            <option value="1024,0">Cap 1024 edges</option>
+            <option value="4096,0">Cap 4096 edges</option>
+          </select></label>
+          <button id="laShowAll" class="small">Show All</button>
+        </div>
+        <div class="la-trig-bar">
+          <span>Trig Align</span>
+          <input id="laTrigSlider" type="range" min="0" max="100" value="25">
+          <button id="laAlignBtn" class="small">T:25%</button>
+        </div>
+        <div class="la-grid">
+          <div class="la-chs" id="laChList"></div>
+          <div class="la-canvas-wrap">
+            <canvas id="laCanvas" height="216"></canvas>
+          </div>
+        </div>
+        <div class="la-stat"><span id="laStatL">HOLD · Drag=Pan · Wheel=Zoom · Hover=Pulse</span><span id="laStatR"></span></div>
+      </div>
+    </section>
+  </div>
+  <div class="split-handle" id="splitHandle" role="separator" aria-orientation="vertical" title="Drag to resize split · Double-click to reset"></div>
+  <div class="col-right" id="rightCol">
+  <section class="card console-card" id="consolecard">
     <h2>Serial console <span class="right"><span id="uartmeta">UART0</span> · known credential patterns masked</span></h2>
     <div class="console-tools">
       <label title="UART bytes emitted while its TX pin is assigned to another function; these bytes are not on the physical TX wire"><input type="checkbox" id="offwire" checked> off-wire output</label>
@@ -284,6 +489,7 @@ main { display: grid; grid-template-columns: minmax(360px, 440px) 1fr; gap: 12px
       <button id="rxsend">Send</button>
     </div>
   </section>
+  </div>
 </main>
 
 <div id="drop"><div><b>Drop to flash and boot</b>firmware.bin, with firmware.elf for setup() / loop() and the network,
@@ -748,7 +954,7 @@ function onEvent(e) {
     case 'clear':      // a (re)started emulator process: everything below belongs to the previous one
       con.innerHTML = ''; lineEl = null; S.counts = Array(17).fill(0); S.halt = null; S.stages = []; S.hist = []; S.driven = {};
       S.speedSync = true;   // the server may have changed the speed for the new process (max -> 1x on the virtual network)
-      S.spark = { ratio: [], mips: [] }; resetWave(); renderChip(); renderBoot(); break;
+      S.spark = { ratio: [], mips: [] }; resetWave(); renderChip(); renderBoot(); setTimeout(syncAllModulesToEmu, 80); break;
     case 'backlog': e.lines.forEach(consoleEv); break;
     case 'console': consoleEv(e); break;
     case 'pins': S.pins = e; renderLevels(); break;
@@ -777,8 +983,11 @@ function onEvent(e) {
       renderStat(e); renderBoot(); break;
     case 'fw': S.fw = e; renderNet(); break;
     case 'halt': S.halt = e.m; renderBoot(); emuLine('HALT: ' + e.m); break;
+    case 'disp': onDispEvent(e); break;
+    case 'buzz': onBuzzEvent(e); break;
+    case 'la': onLaEvent(e); break;
     case 'log': emuLine(e.m); break;
-    case 'stopped': $('stagepill').textContent = 'stopped'; break;
+    case 'stopped': $('stagepill').textContent = 'stopped'; stopAllBuzzAudio(); break;
   }
 }
 function connect() {
@@ -792,6 +1001,697 @@ renderChip();
 renderBoot();
 renderNet();
 connect();
+// ================================================================ ADDED MODULES: DISPLAYS, BUZZERS, BUTTONS, SERIAL KB/MOUSE, 8-CH LOGIC ANALYZER
+const rgb565ToCanvas = (b64, w, h, canvas) => {
+  if (!b64 || !w || !h) return;
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  const raw = atob(b64), ctx = canvas.getContext('2d'), img = ctx.createImageData(w, h), d = img.data;
+  const n = Math.min(w * h, raw.length >> 1);
+  for (let i = 0; i < n; i++) {
+    const c = raw.charCodeAt(i * 2) | (raw.charCodeAt(i * 2 + 1) << 8);
+    const o = i * 4;
+    d[o]     = ((c >> 11) & 31) * 255 / 31;
+    d[o + 1] = ((c >> 5)  & 63) * 255 / 63;
+    d[o + 2] = (c & 31) * 255 / 31;
+    d[o + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+};
+function syncSt7735() {
+  const [w, h] = $('stRes').value.split('x').map(Number);
+  const en = $('stEn').checked;
+  $('stBox').style.display = en ? 'flex' : 'none';
+  $('stCap').textContent = `ST7735 ${w}×${h}`;
+  cmd({ cmd: 'st7735', enabled: en, bus: +$('stBus').value, dc: +$('stDc').value, cs: +$('stCs').value, mosi: 13, sck: 14, w, h, rot: +$('stRot').value });
+}
+function syncSsd1306() {
+  const [w, h] = $('ssdRes').value.split('x').map(Number);
+  const en = $('ssdEn').checked;
+  $('ssdBox').style.display = en ? 'flex' : 'none';
+  $('ssdCap').textContent = `SSD1306 ${w}×${h}`;
+  cmd({ cmd: 'ssd1306', enabled: en, bus: +$('ssdBus').value, sda: +$('ssdSda').value, scl: +$('ssdScl').value, addr: 0x3c, mosi: 13, sck: 14, dc: 5, cs: 15, w, h, color: +$('ssdCol').value, rot: 0 });
+}
+['stEn','stBus','stRes','stRot','stDc','stCs'].forEach(id => $(id).onchange = syncSt7735);
+['ssdEn','ssdBus','ssdRes','ssdCol','ssdSda','ssdScl'].forEach(id => $(id).onchange = syncSsd1306);
+function onDispEvent(e) {
+  if (e.st && e.st.en && e.st.rgb) { $('stBox').style.display = 'flex'; rgb565ToCanvas(e.st.rgb, e.st.w, e.st.h, $('stCan')); }
+  if (e.ssd && e.ssd.en && e.ssd.rgb) { $('ssdBox').style.display = 'flex'; rgb565ToCanvas(e.ssd.rgb, e.ssd.w, e.ssd.h, $('ssdCan')); }
+}
+$('btnDispPng').onclick = () => {
+  const c = $('stEn').checked ? $('stCan') : $('ssdEn').checked ? $('ssdCan') : null;
+  if (!c) { toast('Enable ST7735 or SSD1306 first'); return; }
+  const a = document.createElement('a'); a.download = ($('stEn').checked ? 'st7735' : 'ssd1306') + '.png'; a.href = c.toDataURL('image/png'); a.click();
+};
+
+// ---- Buzzers (up to 4, Active + Passive, real Web Audio synthesis) ----
+let audioCtx = null, audioMuted = false;
+const buzzOscs = [null, null, null, null], buzzGains = [null, null, null, null];
+const buzzers = [{ enabled: false, type: 0, pin: 15, active_high: true, freq: 2300, hz: 0 }];
+function ensureAudio() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+}
+function stopAllBuzzAudio() {
+  for (let i = 0; i < 4; i++) if (buzzGains[i] && audioCtx) buzzGains[i].gain.setTargetAtTime(0, audioCtx.currentTime, 0.01);
+}
+function onBuzzEvent(e) {
+  const hz = e.hz || [0, 0, 0, 0];
+  for (let i = 0; i < 4; i++) {
+    if (buzzers[i]) buzzers[i].hz = hz[i] || 0;
+    const el = document.getElementById('bhz' + i);
+    if (el) el.textContent = hz[i] > 0 ? hz[i] + ' Hz' : 'silent';
+    if (!audioMuted && hz[i] > 0) {
+      try {
+        ensureAudio();
+        if (!buzzOscs[i]) {
+          const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+          o.type = 'square'; g.gain.value = 0; o.connect(g); g.connect(audioCtx.destination); o.start();
+          buzzOscs[i] = o; buzzGains[i] = g;
+        }
+        buzzOscs[i].frequency.setTargetAtTime(hz[i], audioCtx.currentTime, 0.005);
+        buzzGains[i].gain.setTargetAtTime(0.05, audioCtx.currentTime, 0.005);
+      } catch (_) {}
+    } else if (buzzGains[i] && audioCtx) {
+      buzzGains[i].gain.setTargetAtTime(0, audioCtx.currentTime, 0.01);
+    }
+  }
+}
+$('btnAudioMute').onclick = () => {
+  audioMuted = !audioMuted;
+  $('btnAudioMute').textContent = audioMuted ? 'Audio: OFF' : 'Audio: ON';
+  if (audioMuted) stopAllBuzzAudio();
+};
+function syncBuzzers() {
+  for (let i = 0; i < 4; i++) {
+    const b = buzzers[i];
+    if (b) cmd({ cmd: 'buzzer', idx: i, enabled: b.enabled, type: b.type, pin: b.pin, active_high: b.active_high, freq: b.freq });
+    else cmd({ cmd: 'buzzer', idx: i, enabled: false, type: 0, pin: 15, active_high: true, freq: 2300 });
+  }
+}
+function renderBuzzers() {
+  const box = $('buzzList'); box.innerHTML = '';
+  buzzers.forEach((b, i) => {
+    const d = document.createElement('div'); d.className = 'io-item';
+    d.innerHTML = `<label><input type="checkbox" ${b.enabled ? 'checked' : ''}> Bz${i + 1}</label>` +
+      `<select class="bt"><option value="0" ${b.type === 0 ? 'selected' : ''}>Active</option><option value="1" ${b.type === 1 ? 'selected' : ''}>Passive</option></select>` +
+      `<select class="bp">${[...Array(17).keys()].map(p => `<option value="${p}" ${b.pin === p ? 'selected' : ''}>G${p}</option>`).join('')}</select>` +
+      (b.type === 0 ? `<select class="ba"><option value="1" ${b.active_high ? 'selected' : ''}>Act-HI</option><option value="0" ${!b.active_high ? 'selected' : ''}>Act-LO</option></select><input class="bf" type="number" min="100" max="18000" value="${b.freq}" title="Active buzzer Hz">Hz` : '') +
+      `<span class="hz" id="bhz${i}">${b.hz > 0 ? b.hz + ' Hz' : 'silent'}</span>` +
+      `<button class="small bdel" style="margin-left:auto">×</button>`;
+    d.querySelector('input[type="checkbox"]').onchange = ev => { b.enabled = ev.target.checked; if (b.enabled) ensureAudio(); syncBuzzers(); };
+    d.querySelector('.bt').onchange = ev => { b.type = +ev.target.value; renderBuzzers(); syncBuzzers(); };
+    d.querySelector('.bp').onchange = ev => { b.pin = +ev.target.value; syncBuzzers(); };
+    if (b.type === 0) {
+      d.querySelector('.ba').onchange = ev => { b.active_high = ev.target.value === '1'; syncBuzzers(); };
+      d.querySelector('.bf').onchange = ev => { b.freq = Math.max(100, Math.min(18000, +ev.target.value || 2300)); syncBuzzers(); };
+    }
+    d.querySelector('.bdel').onclick = () => { buzzers.splice(i, 1); renderBuzzers(); syncBuzzers(); };
+    box.appendChild(d);
+  });
+}
+$('btnAddBuzz').onclick = () => {
+  if (buzzers.length >= 4) { toast('Max 4 buzzers'); return; }
+  buzzers.push({ enabled: true, type: 0, pin: 15, active_high: true, freq: 2300, hz: 0 });
+  ensureAudio(); renderBuzzers(); syncBuzzers();
+};
+
+// ---- Pushbuttons (multiple, Force LOW/HIGH, keyboard bindable) ----
+const pbtns = [{ name: 'BTN1', pin: 0, force: 0, key: 'KeyB', down: false }];
+let pbBindIdx = -1;
+function setPBtn(idx, down) {
+  const b = pbtns[idx]; if (!b || b.down === down) return;
+  b.down = down;
+  const lv = down ? b.force : -1;
+  if (lv < 0) delete S.driven[b.pin]; else S.driven[b.pin] = lv;
+  renderChip();
+  cmd({ cmd: 'pin', pin: b.pin, level: lv });
+  const el = document.getElementById('pbh' + idx);
+  if (el) el.classList.toggle('down', down);
+}
+function renderPBtns() {
+  const box = $('btnList'); box.innerHTML = '';
+  pbtns.forEach((b, i) => {
+    const d = document.createElement('div'); d.className = 'io-item';
+    d.innerHTML = `<input type="text" class="pn" value="${esc(b.name)}" title="Button label">` +
+      `<select class="pp">${[...Array(17).keys()].map(p => `<option value="${p}" ${b.pin === p ? 'selected' : ''}>G${p}</option>`).join('')}</select>` +
+      `<select class="pf"><option value="0" ${b.force === 0 ? 'selected' : ''}>Force LO</option><option value="1" ${b.force === 1 ? 'selected' : ''}>Force HI</option></select>` +
+      `<button class="small pk ${pbBindIdx === i ? 'binding' : ''}" title="Click then press any key">${pbBindIdx === i ? 'Press key…' : (b.key || 'Unbound')}</button>` +
+      `<button class="small pb-hold ${b.down ? 'down' : ''}" id="pbh${i}">Hold</button>` +
+      `<button class="small pdel" style="margin-left:auto">×</button>`;
+    d.querySelector('.pn').onchange = ev => { b.name = ev.target.value || 'BTN'; };
+    d.querySelector('.pp').onchange = ev => { if (b.down) setPBtn(i, false); b.pin = +ev.target.value; };
+    d.querySelector('.pf').onchange = ev => { b.force = +ev.target.value; };
+    d.querySelector('.pk').onclick = () => { pbBindIdx = (pbBindIdx === i) ? -1 : i; renderPBtns(); };
+    const hb = d.querySelector('.pb-hold');
+    hb.onpointerdown = ev => { ev.preventDefault(); hb.setPointerCapture(ev.pointerId); setPBtn(i, true); };
+    hb.onpointerup = hb.onpointercancel = () => setPBtn(i, false);
+    d.querySelector('.pdel').onclick = () => { if (b.down) setPBtn(i, false); pbtns.splice(i, 1); renderPBtns(); };
+    box.appendChild(d);
+  });
+}
+$('btnAddBtn').onclick = () => {
+  if (pbtns.length >= 8) { toast('Max 8 pushbuttons'); return; }
+  pbtns.push({ name: 'BTN' + (pbtns.length + 1), pin: 2, force: 0, key: '', down: false });
+  renderPBtns();
+};
+
+// ---- Serial Keyboard & Mouse Capture (Minespclone $K/$A/$B/$L + Plain ASCII) ----
+const SER_BINDS = [
+  { name: 'Fwd', code: 'KeyW', bit: 0 }, { name: 'Back', code: 'KeyS', bit: 1 },
+  { name: 'Left', code: 'KeyA', bit: 2 }, { name: 'Right', code: 'KeyD', bit: 3 },
+  { name: 'Jump', code: 'Space', bit: 4 }, { name: 'Sneak', code: 'ShiftLeft', bit: 5 },
+  { name: 'Mine', code: 'KeyJ', act: '$A:M\n' }, { name: 'Place', code: 'KeyK', act: '$A:P\n' },
+  { name: 'Slot1', code: 'Digit1', act: '$B:1\n' }, { name: 'Slot2', code: 'Digit2', act: '$B:2\n' },
+  { name: 'Slot3', code: 'Digit3', act: '$B:3\n' }, { name: 'Slot4', code: 'Digit4', act: '$B:4\n' },
+  { name: 'Slot5', code: 'Digit5', act: '$B:5\n' }, { name: 'Toggle', code: 'KeyT', act: '$T\n' }
+];
+let serDown = new Set(), serBindIdx = -1, serHotbar = 1, mouseDx = 0, mouseDy = 0, mouseLocked = false;
+function renderSerKbd() {
+  const g = $('serKbdGrid'); g.innerHTML = '';
+  if ($('serKbMode').value !== 'minespclone') return;
+  SER_BINDS.forEach((b, i) => {
+    const bt = document.createElement('button');
+    bt.className = 'small kbd-btn' + (serBindIdx === i ? ' binding' : '');
+    bt.textContent = serBindIdx === i ? `${b.name}: Press…` : `${b.name}:${b.code.replace(/^Key|^Digit/, '')}`;
+    bt.onclick = () => { serBindIdx = (serBindIdx === i) ? -1 : i; renderSerKbd(); };
+    g.appendChild(bt);
+  });
+}
+$('serKbMode').onchange = () => { serDown.clear(); renderSerKbd(); };
+$('mouseSens').oninput = () => { $('mouseSensLbl').textContent = $('mouseSens').value; };
+function sendSerMask() {
+  let mask = 0;
+  SER_BINDS.forEach(b => { if (b.bit != null && serDown.has(b.code)) mask |= (1 << b.bit); });
+  cmd({ cmd: 'rx', text: `$K:${mask}\n` });
+}
+setInterval(() => { if ($('serKbMode').value === 'minespclone' && serDown.size > 0) sendSerMask(); }, 400);
+$('btnMouseCap').onclick = () => {
+  if (document.pointerLockElement === $('btnMouseCap')) document.exitPointerLock();
+  else $('btnMouseCap').requestPointerLock();
+};
+document.addEventListener('pointerlockchange', () => {
+  mouseLocked = (document.pointerLockElement === $('btnMouseCap'));
+  $('btnMouseCap').classList.toggle('active', mouseLocked);
+  $('mouseCapState').textContent = mouseLocked ? 'CAPTURED — Move=$L, L=Mine, R=Place, Wheel=Slot, ESC=Exit' : 'Click Mouse Capture (ESC releases)';
+});
+document.addEventListener('mousemove', ev => {
+  if (!mouseLocked) return;
+  mouseDx += ev.movementX; mouseDy += ev.movementY;
+});
+document.addEventListener('mousedown', ev => {
+  if (!mouseLocked) return;
+  if (ev.button === 0) cmd({ cmd: 'rx', text: '$A:M\n' });
+  else if (ev.button === 2) cmd({ cmd: 'rx', text: '$A:P\n' });
+});
+document.addEventListener('wheel', ev => {
+  if (!mouseLocked) return;
+  ev.preventDefault();
+  serHotbar = ((serHotbar - 1 + (ev.deltaY > 0 ? 1 : -1) + 5) % 5) + 1;
+  cmd({ cmd: 'rx', text: `$B:${serHotbar}\n` });
+}, { passive: false });
+setInterval(() => {
+  if (!mouseLocked || (mouseDx === 0 && mouseDy === 0)) return;
+  const s = +$('mouseSens').value || 3;
+  const dx = Math.round(mouseDx * s), dy = Math.round(-mouseDy * s);
+  mouseDx = 0; mouseDy = 0;
+  cmd({ cmd: 'rx', text: `$L:${dx},${dy}\n` });
+}, 40);
+
+window.addEventListener('keydown', ev => {
+  if (pbBindIdx >= 0) {
+    ev.preventDefault();
+    if (ev.code !== 'Escape') pbtns[pbBindIdx].key = ev.code;
+    pbBindIdx = -1; renderPBtns(); return;
+  }
+  if (serBindIdx >= 0) {
+    ev.preventDefault();
+    if (ev.code !== 'Escape') SER_BINDS[serBindIdx].code = ev.code;
+    serBindIdx = -1; renderSerKbd(); return;
+  }
+  const tag = (document.activeElement && document.activeElement.tagName) || '';
+  if (!mouseLocked && (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT')) return;
+  for (let i = 0; i < pbtns.length; i++) {
+    if (pbtns[i].key && pbtns[i].key === ev.code) { ev.preventDefault(); setPBtn(i, true); return; }
+  }
+  const mode = $('serKbMode').value;
+  if (mode === 'minespclone') {
+    const b = SER_BINDS.find(x => x.code === ev.code);
+    if (b) {
+      ev.preventDefault();
+      if (b.bit != null) { if (!serDown.has(ev.code)) { serDown.add(ev.code); sendSerMask(); } }
+      else if (b.act && !ev.repeat) cmd({ cmd: 'rx', text: b.act });
+    }
+  } else if (mode === 'ascii') {
+    if (ev.key.length === 1) { ev.preventDefault(); cmd({ cmd: 'rx', text: ev.key }); }
+    else if (ev.key === 'Enter') { ev.preventDefault(); cmd({ cmd: 'rx', text: '\r\n' }); }
+  }
+});
+window.addEventListener('keyup', ev => {
+  for (let i = 0; i < pbtns.length; i++) if (pbtns[i].key && pbtns[i].key === ev.code) setPBtn(i, false);
+  if (serDown.has(ev.code)) { serDown.delete(ev.code); sendSerMask(); }
+});
+window.addEventListener('blur', () => {
+  for (let i = 0; i < pbtns.length; i++) if (pbtns[i].down) setPBtn(i, false);
+  if (serDown.size) { serDown.clear(); sendSerMask(); }
+});
+
+// ---- 8-Channel Logic Analyzer (80 MHz / 2^n, Zoom, Pan, 0-100% Trigger Align, Color/Hide/Relabel, Cap/Dur, VCD/CSV/RAW) ----
+const LA_RATES = [
+  [1,'80 MHz (/1)'],[2,'40 MHz (/2)'],[4,'20 MHz (/4)'],[8,'10 MHz (/8)'],[16,'5 MHz (/16)'],[32,'2.5 MHz (/32)'],
+  [64,'1.25 MHz (/64)'],[128,'625 kHz (/128)'],[256,'312.5 kHz (/256)'],[512,'156.25 kHz (/512)'],
+  [1024,'78.1 kHz (/1024)'],[2048,'39.1 kHz (/2048)'],[4096,'19.5 kHz (/4096)'],[8192,'9.77 kHz (/8192)']
+];
+const LA_SPANS = [2, 5, 10, 25, 50, 200, 1000, 5000, 20000, 100000, 500000];
+const LA_SPAN_LBLS = ['2us','5us','10us','25us','50us','200us','1ms','5ms','20ms','100ms','500ms'];
+const LA = {
+  en: false, div: 1, zoomIdx: 6, trigMode: 0, trigPin: 14, triggered: false, armed: false, trigTick: 0,
+  lastTrigTick: 0, trigPos: 0.25, panTicks: 0, panning: false, panX0: 0, panT0: 0,
+  nowTick: 0, liveMask: 0, samples: [], hover: null,
+  chs: [
+    { name: 'CH0', pin: 14, color: '#38bdf8', hidden: false },
+    { name: 'CH1', pin: 13, color: '#4ade80', hidden: false },
+    { name: 'CH2', pin: 12, color: '#facc15', hidden: false },
+    { name: 'CH3', pin: 4,  color: '#fb923c', hidden: false },
+    { name: 'CH4', pin: 5,  color: '#e879f9', hidden: false },
+    { name: 'CH5', pin: 2,  color: '#22d3ee', hidden: false },
+    { name: 'CH6', pin: 16, color: '#a3e635', hidden: false },
+    { name: 'CH7', pin: 0,  color: '#f87171', hidden: false }
+  ]
+};
+$('laRate').innerHTML = LA_RATES.map(([d, l]) => `<option value="${d}">${l}</option>`).join('');
+$('laTrgPin').innerHTML = [...Array(17).keys()].map(p => `<option value="${p}" ${p === 14 ? 'selected' : ''}>GPIO${p}</option>`).join('');
+function renderLaChList() {
+  const box = $('laChList'); box.innerHTML = '';
+  LA.chs.forEach((c, i) => {
+    const r = document.createElement('div'); r.className = 'la-ch' + (c.hidden ? ' hid' : '');
+    r.innerHTML = `<input type="checkbox" ${!c.hidden ? 'checked' : ''} title="Show/Hide">` +
+      `<input type="color" value="${c.color}" title="Channel color">` +
+      `<input type="text" value="${esc(c.name)}" maxlength="12" title="Relabel channel">` +
+      `<select title="GPIO pin">${[...Array(17).keys()].map(p => `<option value="${p}" ${c.pin === p ? 'selected' : ''}>G${p}</option>`).join('')}</select>`;
+    r.querySelector('input[type="checkbox"]').onchange = ev => { c.hidden = !ev.target.checked; renderLaChList(); drawLa(); };
+    r.querySelector('input[type="color"]').oninput = ev => { c.color = ev.target.value; drawLa(); };
+    r.querySelector('input[type="text"]').oninput = ev => { c.name = ev.target.value.replace(/[^A-Za-z0-9_.\-/]/g, '') || ('CH' + i); };
+    r.querySelector('select').onchange = ev => { c.pin = +ev.target.value; drawLa(); };
+    box.appendChild(r);
+  });
+}
+function laBaseEnd() {
+  const n = LA.samples.length;
+  let b = (LA.en || n === 0) ? LA.nowTick : LA.samples[n - 1][0];
+  if (n > 0 && b < LA.samples[n - 1][0]) b = LA.samples[n - 1][0];
+  return b;
+}
+function laAlignToTrigger() {
+  if (LA.triggered && LA.trigTick > 0) {
+    const sp = LA_SPANS[LA.zoomIdx] * 160;
+    LA.panTicks = Math.round(LA.trigTick + sp * (1 - LA.trigPos) - laBaseEnd());
+  } else {
+    LA.panTicks = 0;
+  }
+  drawLa();
+}
+function onLaEvent(e) {
+  LA.en = !!e.en; LA.div = e.div || 1; LA.trigMode = e.tm || 0; LA.trigPin = e.tp != null ? e.tp : 14;
+  LA.triggered = !!e.tr; LA.armed = !!e.ar; LA.trigTick = e.tt || 0; LA.nowTick = e.now || 0;
+  LA.liveMask = e.live || 0; LA.samples = e.s || [];
+  $('laRun').textContent = LA.en ? 'Hold' : 'Run';
+  $('laRun').classList.toggle('active', LA.en);
+  if (LA.triggered && LA.trigTick > 0 && LA.trigTick !== LA.lastTrigTick) {
+    LA.lastTrigTick = LA.trigTick; laAlignToTrigger();
+  }
+  if (!LA.triggered) LA.lastTrigTick = 0;
+  drawLa();
+}
+$('laRun').onclick = () => { LA.en = !LA.en; cmd({ cmd: 'la_en', enabled: LA.en }); };
+$('laArm').onclick = () => { LA.panTicks = 0; LA.lastTrigTick = 0; cmd({ cmd: 'la_arm' }); };
+$('laClr').onclick = () => { LA.panTicks = 0; LA.lastTrigTick = 0; cmd({ cmd: 'la_clr' }); };
+$('laRate').onchange = () => { LA.div = +$('laRate').value; cmd({ cmd: 'la_div', div: LA.div }); };
+$('laTrgMode').onchange = $('laTrgPin').onchange = () => {
+  LA.trigMode = +$('laTrgMode').value; LA.trigPin = +$('laTrgPin').value;
+  cmd({ cmd: 'la_trig', mode: LA.trigMode, pin: LA.trigPin });
+};
+$('laCap').onchange = () => {
+  const [edges, dur_us] = $('laCap').value.split(',').map(Number);
+  cmd({ cmd: 'la_cap', edges, dur_us });
+};
+$('laZIn').onclick = () => { if (LA.zoomIdx > 0) { LA.zoomIdx--; $('laSpanLbl').textContent = LA_SPAN_LBLS[LA.zoomIdx]; drawLa(); } };
+$('laZOut').onclick = () => { if (LA.zoomIdx < LA_SPANS.length - 1) { LA.zoomIdx++; $('laSpanLbl').textContent = LA_SPAN_LBLS[LA.zoomIdx]; drawLa(); } };
+$('laShowAll').onclick = () => { LA.chs.forEach(c => c.hidden = false); renderLaChList(); drawLa(); };
+$('laTrigSlider').oninput = () => {
+  LA.trigPos = (+$('laTrigSlider').value) / 100;
+  $('laAlignBtn').textContent = `T:${Math.round(LA.trigPos * 100)}%`;
+  if (LA.triggered && LA.trigTick > 0) laAlignToTrigger(); else drawLa();
+};
+$('laAlignBtn').onclick = laAlignToTrigger;
+
+const laCan = $('laCanvas'), laCtx = laCan.getContext('2d');
+function drawLa() {
+  const vis = LA.chs.filter(c => !c.hidden);
+  const cssW = laCan.parentElement.clientWidth || 320, rowH = vis.length ? Math.max(20, Math.min(32, Math.floor(216 / vis.length))) : 26;
+  const cssH = Math.max(vis.length * rowH, 80), dpr = devicePixelRatio || 1;
+  if (laCan.width !== Math.round(cssW * dpr) || laCan.height !== Math.round(cssH * dpr)) {
+    laCan.width = Math.round(cssW * dpr); laCan.height = Math.round(cssH * dpr); laCan.style.height = cssH + 'px';
+  }
+  laCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  laCtx.fillStyle = '#0a0d13'; laCtx.fillRect(0, 0, cssW, cssH);
+  laCtx.strokeStyle = '#1e2636'; laCtx.lineWidth = 1;
+  for (let g = 1; g < 4; g++) { const gx = cssW * g / 4; laCtx.beginPath(); laCtx.moveTo(gx, 0); laCtx.lineTo(gx, cssH); laCtx.stroke(); }
+
+  const span = LA_SPANS[LA.zoomIdx] * 160;
+  let tEnd = laBaseEnd() + LA.panTicks;
+  if (tEnd < span) tEnd = span;
+  const tStart = Math.max(0, tEnd - span);
+
+  // Trigger position guide (dashed)
+  const guideX = LA.trigPos * cssW;
+  laCtx.save(); laCtx.setLineDash([3, 3]); laCtx.strokeStyle = 'rgba(255,100,100,0.35)';
+  laCtx.beginPath(); laCtx.moveTo(guideX, 0); laCtx.lineTo(guideX, cssH); laCtx.stroke(); laCtx.restore();
+
+  if (!vis.length) {
+    laCtx.fillStyle = '#5d6576'; laCtx.font = '12px ' + getComputedStyle(document.body).getPropertyValue('--mono');
+    laCtx.fillText('All channels hidden — click Show All', 14, cssH / 2);
+  }
+  const s = LA.samples, n = s.length;
+  vis.forEach((c, r) => {
+    const ry = r * rowH, yHi = ry + 4, yLo = ry + rowH - 5, pin = c.pin;
+    laCtx.strokeStyle = '#161c28'; laCtx.beginPath(); laCtx.moveTo(0, ry + rowH); laCtx.lineTo(cssW, ry + rowH); laCtx.stroke();
+    let lv = (LA.liveMask >> pin) & 1, idx = 0;
+    if (n > 0) {
+      lv = (s[0][1] >> pin) & 1;
+      while (idx < n && s[idx][0] <= tStart) { lv = (s[idx][1] >> pin) & 1; idx++; }
+    }
+    laCtx.strokeStyle = c.color; laCtx.lineWidth = 1.6;
+    laCtx.beginPath(); laCtx.moveTo(0, lv ? yHi : yLo);
+    for (; idx < n; idx++) {
+      const tk = s[idx][0]; if (tk > tEnd) break;
+      const nl = (s[idx][1] >> pin) & 1; if (nl === lv) continue;
+      const x = ((tk - tStart) / span) * cssW;
+      laCtx.lineTo(x, lv ? yHi : yLo); laCtx.lineTo(x, nl ? yHi : yLo);
+      lv = nl;
+    }
+    laCtx.lineTo(cssW, lv ? yHi : yLo); laCtx.stroke();
+  });
+
+  if (LA.triggered && LA.trigTick >= tStart && LA.trigTick <= tEnd) {
+    const tx = ((LA.trigTick - tStart) / span) * cssW;
+    laCtx.strokeStyle = '#ff6464'; laCtx.lineWidth = 1.5;
+    laCtx.beginPath(); laCtx.moveTo(tx, 0); laCtx.lineTo(tx, cssH); laCtx.stroke();
+    laCtx.fillStyle = '#ff6464'; laCtx.font = 'bold 10px ' + getComputedStyle(document.body).getPropertyValue('--mono');
+    laCtx.fillText('T', tx + 3, 10);
+  }
+
+  let statR = `${LA.triggered ? 'TRIG' : LA.armed ? 'ARM' : LA.en ? 'RUN' : 'HOLD'} · Edges:${n}` + (LA.panTicks ? ' [PAN]' : '');
+  if (LA.hover && vis.length) {
+    const hx = LA.hover.x, hr = Math.floor(LA.hover.y / rowH);
+    laCtx.strokeStyle = 'rgba(250,204,21,0.75)'; laCtx.lineWidth = 1;
+    laCtx.beginPath(); laCtx.moveTo(hx, 0); laCtx.lineTo(hx, cssH); laCtx.stroke();
+    if (hr >= 0 && hr < vis.length) {
+      const c = vis[hr], hTick = tStart + (hx / cssW) * span;
+      let prevE = 0, nextE = 0, lv = n ? ((s[0][1] >> c.pin) & 1) : 0;
+      for (let i = 1; i < n; i++) {
+        const nl = (s[i][1] >> c.pin) & 1; if (nl === lv) continue;
+        lv = nl; if (s[i][0] <= hTick) prevE = s[i][0]; else { nextE = s[i][0]; break; }
+      }
+      if (prevE > 0 && nextE > prevE) {
+        const dt = (nextE - prevE) / 160;
+        statR = `${c.name}(G${c.pin}) pulse:${dt.toFixed(2)}us (~${(500000 / dt).toFixed(1)}Hz)`;
+      } else if (LA.triggered && LA.trigTick > 0) {
+        statR = `${c.name}(G${c.pin}) T${((hTick - LA.trigTick) / 160 >= 0 ? '+' : '')}${((hTick - LA.trigTick) / 160).toFixed(2)}us`;
+      } else {
+        statR = `${c.name}(G${c.pin}) -${((tEnd - hTick) / 160).toFixed(2)}us`;
+      }
+    }
+  }
+  $('laStatR').textContent = statR;
+}
+laCan.onmousedown = ev => { if (ev.button === 0) { LA.panning = true; LA.panX0 = ev.clientX; LA.panT0 = LA.panTicks; laCan.classList.add('panning'); } };
+window.addEventListener('mouseup', () => { if (LA.panning) { LA.panning = false; laCan.classList.remove('panning'); } });
+window.addEventListener('mousemove', ev => {
+  if (!LA.panning) return;
+  const dx = ev.clientX - LA.panX0, span = LA_SPANS[LA.zoomIdx] * 160, w = laCan.clientWidth || 320;
+  LA.panTicks = Math.round(LA.panT0 - (dx / w) * span);
+  drawLa();
+});
+laCan.onmousemove = ev => { LA.hover = { x: ev.offsetX, y: ev.offsetY }; drawLa(); };
+laCan.onmouseleave = () => { LA.hover = null; drawLa(); };
+laCan.onwheel = ev => {
+  ev.preventDefault();
+  if (ev.deltaY < 0 && LA.zoomIdx > 0) LA.zoomIdx--;
+  else if (ev.deltaY > 0 && LA.zoomIdx < LA_SPANS.length - 1) LA.zoomIdx++;
+  $('laSpanLbl').textContent = LA_SPAN_LBLS[LA.zoomIdx];
+  drawLa();
+};
+
+// Export VCD / CSV (+ts) / CSV (no-ts uniform) / RAW 8-bit
+$('laExp').onchange = () => {
+  const fmt = $('laExp').value; $('laExp').value = '';
+  if (!fmt) return;
+  const s = LA.samples;
+  if (!s.length) { toast('No samples captured yet'); return; }
+  const dl = (name, blob) => { const a = document.createElement('a'); a.download = name; a.href = URL.createObjectURL(blob); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); };
+  const t0 = s[0][0], tLast = s[s.length - 1][0], step = Math.max(1, LA.div) * 2;
+  if (fmt === 'vcd') {
+    let out = '$timescale 1ns $end\n$scope module esp8266 $end\n';
+    LA.chs.forEach((c, i) => { out += `$var wire 1 ${String.fromCharCode(33 + i)} ${c.name}_G${c.pin} $end\n`; });
+    out += '$upscope $end\n$enddefinitions $end\n';
+    for (const [tk, mask] of s) {
+      out += '#' + Math.round((tk - t0) * 6.25) + '\n';
+      LA.chs.forEach((c, i) => { out += ((mask >> c.pin) & 1) + String.fromCharCode(33 + i) + '\n'; });
+    }
+    dl('logic_capture.vcd', new Blob([out], { type: 'text/plain' }));
+  } else if (fmt === 'csv_ts') {
+    let out = 'time_us,' + LA.chs.map(c => `${c.name}_GPIO${c.pin}`).join(',') + '\n';
+    for (const [tk, mask] of s) {
+      out += ((tk - t0) / 160).toFixed(3) + ',' + LA.chs.map(c => (mask >> c.pin) & 1).join(',') + '\n';
+    }
+    dl('logic_capture_ts.csv', new Blob([out], { type: 'text/csv' }));
+  } else if (fmt === 'csv_nots') {
+    let out = LA.chs.map(c => `${c.name}_GPIO${c.pin}`).join(',') + '\n';
+    const maxRows = 500000;
+    let idx = 0, mask = s[0][1], rows = 0;
+    for (let tk = t0; tk <= tLast && rows < maxRows; tk += step, rows++) {
+      while (idx + 1 < s.length && s[idx + 1][0] <= tk) { idx++; mask = s[idx][1]; }
+      out += LA.chs.map(c => (mask >> c.pin) & 1).join(',') + '\n';
+    }
+    dl('logic_capture_uniform.csv', new Blob([out], { type: 'text/csv' }));
+  } else if (fmt === 'raw') {
+    const count = Math.min(1000000, Math.floor((tLast - t0) / step) + 1);
+    const buf = new Uint8Array(count);
+    let idx = 0, mask = s[0][1];
+    for (let r = 0, tk = t0; r < count; r++, tk += step) {
+      while (idx + 1 < s.length && s[idx + 1][0] <= tk) { idx++; mask = s[idx][1]; }
+      let b = 0;
+      for (let c = 0; c < 8; c++) if ((mask >> LA.chs[c].pin) & 1) b |= (1 << c);
+      buf[r] = b;
+    }
+    dl('logic_capture_8bit.bin', new Blob([buf], { type: 'application/octet-stream' }));
+  }
+  toast('Exported ' + fmt.toUpperCase());
+};
+
+function syncAllModulesToEmu() {
+  if ($('stEn').checked) syncSt7735();
+  if ($('ssdEn').checked) syncSsd1306();
+  syncBuzzers();
+  cmd({ cmd: 'la_div', div: LA.div });
+  const [edges, dur_us] = $('laCap').value.split(',').map(Number);
+  cmd({ cmd: 'la_cap', edges, dur_us });
+  cmd({ cmd: 'la_trig', mode: LA.trigMode, pin: LA.trigPin });
+  if (LA.en) cmd({ cmd: 'la_en', enabled: true });
+}
+
+renderBuzzers();
+renderPBtns();
+renderSerKbd();
+renderLaChList();
+drawLa();
+
+/* --- Workspace layout: resizable split, [title v]/[title >] collapse, tactile section bar --- */
+(function initWorkspaceLayout() {
+  const SECTIONS = [
+    { id: 'boardcard',   label: 'Board',            side: 'left'  },
+    { id: 'dispcard',    label: 'Displays',         side: 'left'  },
+    { id: 'iocard',      label: 'Buzzers & Btns',   side: 'left'  },
+    { id: 'serinCard',   label: 'Serial Input',     side: 'left'  },
+    { id: 'bootcard',    label: 'Boot',             side: 'left'  },
+    { id: 'sigcard',     label: 'Signals',          side: 'left'  },
+    { id: 'netcard',     label: 'Network',          side: 'left'  },
+    { id: 'lacard',      label: 'Logic Analyzer',   side: 'left'  },
+    { id: 'consolecard', label: 'Serial Console',   side: 'right' },
+  ];
+
+  let enabledMap = {};
+  let collapsedMap = {};
+  try { enabledMap = JSON.parse(localStorage.getItem('esp8266-sec-enabled') || '{}') || {}; } catch (_) {}
+  try { collapsedMap = JSON.parse(localStorage.getItem('esp8266-sec-collapsed') || '{}') || {}; } catch (_) {}
+
+  function isEnabled(id) { return enabledMap[id] !== false; }
+  function isCollapsed(id) { return collapsedMap[id] === true; }
+  function saveState() {
+    try {
+      localStorage.setItem('esp8266-sec-enabled', JSON.stringify(enabledMap));
+      localStorage.setItem('esp8266-sec-collapsed', JSON.stringify(collapsedMap));
+    } catch (_) {}
+  }
+
+  function syncGridVisibility() {
+    const main = $('mainGrid');
+    if (!main) return;
+    const anyLeft = SECTIONS.some(s => s.side === 'left' && isEnabled(s.id));
+    const anyRight = SECTIONS.some(s => s.side === 'right' && isEnabled(s.id));
+    main.classList.toggle('only-left', anyLeft && !anyRight);
+    main.classList.toggle('only-right', !anyLeft && anyRight);
+    requestAnimationFrame(() => { if (typeof drawLa === 'function') drawLa(); });
+  }
+
+  function updateSectionCollapseUI(sec, collapsed) {
+    sec.classList.toggle('collapsed', collapsed);
+    const btn = sec.querySelector(':scope > h2 > .sec-toggle');
+    if (btn) {
+      btn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+      const chev = btn.querySelector('.chev');
+      if (chev) chev.textContent = collapsed ? '>' : 'v';
+    }
+  }
+
+  // Upgrade every section's <h2> title text into a clickable [section title v] / [section title >] toggle
+  SECTIONS.forEach(s => {
+    const sec = $(s.id);
+    if (!sec) return;
+    const h2 = sec.querySelector(':scope > h2');
+    if (!h2) return;
+    const rightEl = h2.querySelector(':scope > .right');
+    const titleNodes = [];
+    for (const node of Array.from(h2.childNodes)) {
+      if (node === rightEl) break;
+      titleNodes.push(node);
+    }
+    const titleText = titleNodes.map(n => n.textContent).join('').trim() || s.label;
+    titleNodes.forEach(n => n.remove());
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'sec-toggle';
+    btn.title = 'Click to collapse or expand section';
+    const lbl = document.createElement('span');
+    lbl.textContent = titleText;
+    const chev = document.createElement('span');
+    chev.className = 'chev';
+    chev.textContent = 'v';
+    btn.append(lbl, chev);
+    h2.insertBefore(btn, h2.firstChild);
+
+    btn.addEventListener('click', () => {
+      const next = !isCollapsed(s.id);
+      collapsedMap[s.id] = next;
+      updateSectionCollapseUI(sec, next);
+      saveState();
+      if (!next && s.id === 'lacard') requestAnimationFrame(() => drawLa());
+    });
+
+    updateSectionCollapseUI(sec, isCollapsed(s.id));
+    sec.classList.toggle('sec-hidden', !isEnabled(s.id));
+  });
+
+  // Build tactile top feature buttons
+  const bar = $('featButtons');
+  const btnMap = {};
+  SECTIONS.forEach(s => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'feat-btn' + (isEnabled(s.id) ? ' on' : '');
+    b.setAttribute('aria-pressed', isEnabled(s.id) ? 'true' : 'false');
+    b.innerHTML = '<span class="dot"></span><span>' + esc(s.label) + '</span>';
+    b.title = 'Show or remove ' + s.label + ' section';
+    b.addEventListener('click', () => {
+      const next = !isEnabled(s.id);
+      enabledMap[s.id] = next;
+      b.classList.toggle('on', next);
+      b.setAttribute('aria-pressed', next ? 'true' : 'false');
+      const sec = $(s.id);
+      if (sec) sec.classList.toggle('sec-hidden', !next);
+      saveState();
+      syncGridVisibility();
+    });
+    bar.appendChild(b);
+    btnMap[s.id] = b;
+  });
+
+  $('featAll').addEventListener('click', () => {
+    SECTIONS.forEach(s => {
+      enabledMap[s.id] = true;
+      const sec = $(s.id);
+      if (sec) sec.classList.remove('sec-hidden');
+      if (btnMap[s.id]) { btnMap[s.id].classList.add('on'); btnMap[s.id].setAttribute('aria-pressed', 'true'); }
+    });
+    saveState();
+    syncGridVisibility();
+  });
+
+  $('featExpandAll').addEventListener('click', () => {
+    SECTIONS.forEach(s => {
+      collapsedMap[s.id] = false;
+      const sec = $(s.id);
+      if (sec) updateSectionCollapseUI(sec, false);
+    });
+    saveState();
+    requestAnimationFrame(() => drawLa());
+  });
+
+  $('featCollapseAll').addEventListener('click', () => {
+    SECTIONS.forEach(s => {
+      collapsedMap[s.id] = true;
+      const sec = $(s.id);
+      if (sec) updateSectionCollapseUI(sec, true);
+    });
+    saveState();
+  });
+
+  // Resizable vertical split handle
+  const main = $('mainGrid');
+  const handle = $('splitHandle');
+  function applySplitWidth(px) {
+    const maxW = Math.max(320, window.innerWidth - 280);
+    const clamped = Math.round(Math.min(maxW, Math.max(280, px)));
+    main.style.setProperty('--split-left', clamped + 'px');
+    return clamped;
+  }
+  const savedW = parseFloat(localStorage.getItem('esp8266-split-w') || '');
+  if (Number.isFinite(savedW) && savedW >= 280) applySplitWidth(savedW);
+
+  let dragging = false;
+  handle.addEventListener('pointerdown', e => {
+    dragging = true;
+    handle.classList.add('dragging');
+    handle.setPointerCapture(e.pointerId);
+    document.body.style.cursor = 'col-resize';
+  });
+  handle.addEventListener('pointermove', e => {
+    if (!dragging) return;
+    const rect = main.getBoundingClientRect();
+    const padL = parseFloat(getComputedStyle(main).paddingLeft) || 16;
+    const w = applySplitWidth(e.clientX - rect.left - padL);
+    try { localStorage.setItem('esp8266-split-w', String(w)); } catch (_) {}
+    if (typeof drawLa === 'function') drawLa();
+  });
+  function stopDrag(e) {
+    if (!dragging) return;
+    dragging = false;
+    handle.classList.remove('dragging');
+    document.body.style.cursor = '';
+    try { handle.releasePointerCapture(e.pointerId); } catch (_) {}
+  }
+  handle.addEventListener('pointerup', stopDrag);
+  handle.addEventListener('pointercancel', stopDrag);
+  handle.addEventListener('dblclick', () => {
+    applySplitWidth(460);
+    try { localStorage.removeItem('esp8266-split-w'); } catch (_) {}
+    if (typeof drawLa === 'function') drawLa();
+  });
+
+  syncGridVisibility();
+})();
+
 </script>
 </body>
 </html>

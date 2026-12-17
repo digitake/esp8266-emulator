@@ -216,6 +216,12 @@ static void gpio_eval(void)
     soc_la_step(level_now, changed);
 }
 
+int soc_get_input(int pin)
+{
+    if (pin < 0 || pin > 16) return -1;
+    return ext_level[pin];
+}
+
 void soc_set_input(int pin, int level)
 {
     if (pin < 0 || pin > 16) return;
@@ -1901,6 +1907,23 @@ static void soc_buzzer_step(uint32_t lv)
             }
         }
     }
+}
+
+int soc_buzzer_current_hz(int idx)
+{
+    if (!g_buzz_inited || idx < 0 || idx >= MAX_BUZZERS || !emu_is_loaded() || emu_is_paused()) return 0;
+    buzzer_state_t *b = &g_buzz[idx];
+    if (!b->cfg.enabled) return 0;
+    if (b->cfg.type == BUZZ_ACTIVE) {
+        return ((b->last_lv != 0) == b->cfg.active_high) ? b->cfg.active_freq : 0;
+    }
+    uint64_t now = E.tick;
+    if (b->last_edge_tick > 0 && now >= b->last_edge_tick &&
+        (now - b->last_edge_tick) < 8000000ull &&
+        b->meas_freq >= 20.0 && b->meas_freq <= 18000.0) {
+        return (int)(b->meas_freq + 0.5);
+    }
+    return 0;
 }
 
 bool soc_buzzer_any_sounding(void)

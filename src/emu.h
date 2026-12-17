@@ -156,6 +156,8 @@ void soc_events(void);
 void soc_schedule(void);
 uint64_t now_us(void);
 void soc_set_input(int pin, int level);   // external drive: 0/1, -1 = released (pull-up)
+int  soc_get_input(int pin);
+void soc_pin_state(int pin, int *level, char *mode);
 void soc_uart_rx(int u, const uint8_t *d, int n);
 void soc_flash_command(uint32_t cmd);
 void soc_hspi_command(uint32_t cmd);
@@ -241,6 +243,9 @@ void        emu_set_paused(bool p);
 uint32_t    emu_get_cpu_mhz(void);
 void        emu_set_cpu_mhz(uint32_t mhz);
 void        emu_get_stats(uint64_t *cycles_out, uint64_t *virt_us_out, int *stage_out);
+int         emu_console_count(void);
+const char *emu_console_line(int idx);
+void        emu_console_clear(void);
 uint32_t spi_flash_read(uint32_t addr, void *dst, uint32_t n);
 uint32_t spi_flash_write(uint32_t addr, const void *src, uint32_t n);
 uint32_t spi_flash_erase(uint32_t addr, uint32_t n);
@@ -337,6 +342,7 @@ typedef struct {
 void soc_buzzer_get_config(int idx, buzzer_cfg_t *out);
 void soc_buzzer_set_config(int idx, const buzzer_cfg_t *cfg);
 bool soc_buzzer_any_sounding(void);
+int  soc_buzzer_current_hz(int idx);
 void soc_buzzer_mix_audio(int16_t *dst, int samples, int sample_rate);
 
 // 8-Channel Logic Analyzer Module (80 MHz / 2^n capture, trigger align, VCD/CSV/RAW export)

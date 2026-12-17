@@ -514,6 +514,12 @@ class Emulator:
             elif t == 'net':
                 if fw.net_event(e):
                     self._publish(gen, fw.snapshot(), key='fw')
+            elif t == 'disp':
+                self._publish(gen, e, key='disp')
+            elif t == 'buzz':
+                self._publish(gen, e, key='buzz')
+            elif t == 'la':
+                self._publish(gen, e, key='la')
             elif t == 'halt':
                 self._publish(gen, e, key='halt')
                 if isinstance(fw.network, dict):
@@ -793,6 +799,42 @@ def make_handler(hub, emu, port, workdir):
                 emu.image = dict(emu.image, profile=name)
                 hub.send({'t': 'profile', **PROFILES[name]}, key='profile')
                 return True
+        elif cmd == 'st7735':
+            return emu.send('st7735 %d %d %d %d %d %d %d %d %d' % (
+                1 if c.get('enabled') else 0, int(c.get('bus', 0)),
+                int(c.get('dc', 5)), int(c.get('cs', 4)),
+                int(c.get('mosi', 13)), int(c.get('sck', 14)),
+                int(c.get('w', 160)), int(c.get('h', 128)), int(c.get('rot', 0)) & 3))
+        elif cmd == 'ssd1306':
+            return emu.send('ssd1306 %d %d %d %d %x %d %d %d %d %d %d %d %d' % (
+                1 if c.get('enabled') else 0, int(c.get('bus', 0)),
+                int(c.get('sda', 2)), int(c.get('scl', 12)), int(c.get('addr', 0x3c)) & 0x7f,
+                int(c.get('mosi', 13)), int(c.get('sck', 14)),
+                int(c.get('dc', 5)), int(c.get('cs', 15)),
+                int(c.get('w', 128)), int(c.get('h', 64)),
+                int(c.get('color', 0)), int(c.get('rot', 0)) & 3))
+        elif cmd == 'buzzer':
+            idx = int(c.get('idx', 0))
+            if 0 <= idx < 4:
+                return emu.send('buzzer %d %d %d %d %d %d' % (
+                    idx, 1 if c.get('enabled') else 0, int(c.get('type', 0)),
+                    max(0, min(16, int(c.get('pin', 15)))),
+                    1 if c.get('active_high', True) else 0,
+                    max(100, min(18000, int(c.get('freq', 2300))))))
+        elif cmd == 'la_en':
+            return emu.send('la_en %d' % (1 if c.get('enabled') else 0))
+        elif cmd == 'la_div':
+            return emu.send('la_div %d' % max(1, min(8192, int(c.get('div', 1)))))
+        elif cmd == 'la_trig':
+            return emu.send('la_trig %d %d' % (int(c.get('mode', 0)) & 3, max(0, min(16, int(c.get('pin', 14))))))
+        elif cmd == 'la_arm':
+            return emu.send('la_arm')
+        elif cmd == 'la_clr':
+            return emu.send('la_clr')
+        elif cmd == 'la_cap':
+            return emu.send('la_cap %d %d' % (max(0, int(c.get('edges', 0))), max(0, int(c.get('dur_us', 0)))))
+        elif cmd in ('la_snap', 'disp_snap', 'buzz_snap'):
+            return emu.send(cmd)
         elif cmd in ('erase', 'restart'):
             with emu.lock:
                 if not emu.image:
