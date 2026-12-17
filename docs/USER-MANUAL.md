@@ -624,6 +624,19 @@ history.
 | Power cycle button or `power` command | 1, power on | Cleared | Cleared | Released | Kept |
 | Erase flash button | 1, power on | Cleared | Cleared | Released | Rewritten from the image |
 | Hardware watchdog | 4, watchdog | Kept | Cleared | Kept | Kept |
+| Deep sleep timer wake | 2, external (GPIO16 pulses RST) | Kept | Cleared | Released while asleep | Kept |
+
+Deep sleep (`ESP.deepSleep()`, `system_deep_sleep()`) powers the chip down: RAM,
+peripherals and pins are lost, while RTC memory, the RTC registers and the RTC
+timer survive. The RTC timer is a free-running ~150 kHz counter (register
+`RTC_COUNTER`, 0x6000071C) that keeps counting while asleep, so `system_get_rtc_time()`
+carries on across a wake. At the programmed wake time the chip resets with reason 2
+(the SDK then reports `REASON_DEEP_SLEEP_AWAKE` from the copy it left in RTC memory),
+just as a board with GPIO16 wired to RST does. Virtual time runs on while asleep, in
+real time at `--speed 1` and instantly at `--speed 0`. `deepSleep(0)` and
+`--gpio16-rst off` (a board with GPIO16 not wired to RST) sleep until a reset command
+or the Reset button. The event stream carries `{"t":"sleep","wake_us":...}`. Light
+and modem sleep are not modelled (there is no radio), so they do not stop the CPU.
 
 The GUI saves the emulated flash about every half second while the firmware
 changes it, and again when the emulator stops. It holds everything the firmware
@@ -748,6 +761,7 @@ options at the end of this table are accepted as well.
 | `--sym-setup ADDR`, `--sym-loop ADDR` | none | Addresses of `setup()`/`loop()`, from `scripts/elfsyms.py` |
 | `--script FILE` | none | Timed commands; see [section 10](#10-scenario-scripts) |
 | `--report FILE` | none | JSON summary written at exit, including flash cache misses and stall time |
+| `--gpio16-rst on\|off` | `on` | GPIO16 wired to RST, as on most boards: the RTC timer wakes the chip from deep sleep (reset reason 2). `off`: deep sleep lasts until a reset |
 | `--icache on\|off` | `on` | Flash instruction cache model. `on`: misses stall the CPU, flash is unreadable after `Cache_Read_Disable` (code missing `IRAM_ATTR` crashes as on the chip), and IRAM 0x40108000–0x4010FFFF holds cache lines once given to the cache. `off`: flash always readable at one cycle per instruction |
 | `--uart-log FILE` | none | Raw copy of all UART output |
 | `--no-stdin` | off | Do not read commands from stdin |

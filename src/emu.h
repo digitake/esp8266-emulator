@@ -42,6 +42,7 @@
 #define INUM_WDEV    0
 #define INUM_SLC     1
 #define INUM_SPI     2
+#define INUM_RTC     3
 #define INUM_GPIO    4
 #define INUM_UART    5
 #define INUM_CCOMP   6
@@ -100,6 +101,8 @@ typedef struct {
     int stage;
     int reset_reason;       // ROM rtc_get_reset_reason(): 1 power-on, 2 external, 4 watchdog, ... (see rom.c)
     uint64_t boot_count;
+    uint64_t sleep_wake_tick; // deep sleep request (RTC 0x60000708 bit 20): E.tick of the RTC timer wake, UINT64_MAX = until reset
+    int rtc_unwired;        // 1: GPIO16 is not wired to RST, so the RTC timer cannot wake the chip from deep sleep
     uint64_t boot_cycles;   // E.cycles when the current boot started
     uint64_t tick_epoch;    // E.tick at the last hardware reset (guest-visible time origin)
     uint64_t tick_first;    // E.tick at process start (always 0)
@@ -190,6 +193,16 @@ void soc_pin_state(int pin, int *level, char *mode);   // mode: o out, p/z in, u
 int  soc_sd_duty(int pin);                  // sigma-delta duty % on a GPIO0-15 pin, -1 if not sigma-delta driven
 int  soc_sd_bit_at(uint64_t tick);          // exact modulator output bit at an emulated tick
 void soc_uart_rx(int u, const uint8_t *d, int n);
+#define UART_F_PARITY 1   // sender's parity bit is wrong
+#define UART_F_FRAME  2   // stop bit low
+#define UART_F_BREAK  4   // line held low for longer than a frame (data 0, frame error)
+void soc_uart_rx_flags(int u, const uint8_t *d, int n, int flags);
+void soc_uart_break(int u);
+void soc_uart_host_line(int u, uint32_t baud, int inverted);   // external sender: baud 0 = same as the UART
+void soc_uart_set_cts(int u, int level);   // external CTS/DSR pin level, 1 = deasserted
+void soc_uart_set_dsr(int u, int level);
+int  soc_uart_rts(int u);                  // RTS/DTR pin level, 0 = asserted
+int  soc_uart_dtr(int u);
 void soc_flash_command(uint32_t cmd);
 void soc_hspi_command(uint32_t cmd);
 // Optional device on the HSPI bus (MISO side). Called once per SPI clock beat: `out` holds the `width` (1, 2 or 4)
@@ -199,6 +212,7 @@ enum { HSPI_PH_CMD = 0, HSPI_PH_ADDR = 1, HSPI_PH_DATA = 2, HSPI_PH_READ = 3 };
 typedef uint32_t (*soc_hspi_slave_fn)(void *ctx, int phase, uint32_t out, int width);
 void soc_hspi_set_slave(soc_hspi_slave_fn fn, void *ctx);
 #include "components/tft_spi.h"
+#include "components/i2s_slc.h"
 
 enum { ST_BUS_HSPI = 0, ST_BUS_BITBANG = 1 };
 enum { SSD_BUS_I2C = 0, SSD_BUS_HSPI = 1, SSD_BUS_BITBANG_SPI = 2 };
@@ -318,6 +332,13 @@ void ev_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 void emu_halt(const char *fmt, ...) __attribute__((format(printf, 1, 2), noreturn));
 
 void emu_watchdog_reset(void) __attribute__((noreturn));
+
+// setjmp codes on E.reset_jmp (main.c's reset/boot dispatcher)
+enum { RJ_POWER = 1, RJ_EXT = 2, RJ_SOFT = 3, RJ_WDT = 4, RJ_DEEPSLEEP = 5, RJ_HALT = 9, RJ_QUIT = 10, RJ_IDLE = 11 };
+
+// RTC block (soc.c)
+uint32_t soc_rtc_count(void);                 // RTC_COUNTER at 0x6000071C
+uint64_t soc_rtc_ticks(uint32_t rtc_ticks);   // E.tick span of that many RTC clock ticks
 
 // Debugger & Xtensa LX106 disassembler API
 #define EMU_MAX_BPS 16
