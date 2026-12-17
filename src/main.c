@@ -9,8 +9,17 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdarg.h>
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#include <io.h>
+#include <conio.h>
+#else
 #include <unistd.h>
 #include <poll.h>
+#endif
 #include <time.h>
 #include <errno.h>
 #include <signal.h>
@@ -25,9 +34,23 @@ void soc_pin_state(int pin, int *level, char *mode);
 uint32_t soc_uart_baud(int u);
 int soc_uart_on_pad(int u);
 
-enum { RJ_POWER = 1, RJ_EXT = 2, RJ_SOFT = 3, RJ_WDT = 4, RJ_HALT = 9, RJ_QUIT = 10 };
+enum { RJ_POWER = 1, RJ_EXT = 2, RJ_SOFT = 3, RJ_WDT = 4, RJ_HALT = 9, RJ_QUIT = 10, RJ_IDLE = 11 };
 
 static const char *flash_path, *flash_out, *uart_log_path, *report_path, *profile_path;
+static const char *st7735_out_path;
+static int st7735_dc = 5, st7735_cs = 4, st7735_w = 128, st7735_h = 128;
+static int st7735_bus = ST_BUS_HSPI, st7735_mosi = 13, st7735_sck = 14, st7735_rot = 0;
+static const char *ssd1306_out_path;
+static int ssd1306_sda = 2, ssd1306_scl = 12, ssd1306_addr = 0x3C, ssd1306_w = 128, ssd1306_h = 64;
+static int ssd1306_bus = SSD_BUS_I2C, ssd1306_mosi = 13, ssd1306_sck = 14, ssd1306_dc = 5, ssd1306_cs = 15;
+static int ssd1306_color = SSD_COLOR_YELLOW_BLUE, ssd1306_rot = 0;
+static bool ssd1306_enable = false;
+static bool gui_enable = false;
+static int gui_scale = 4, gui_fps = 30, gui_mode = GUI_MODE_AUTO;
+static bool firmware_loaded = false;
+static bool emu_paused = false;
+static char firmware_name[256] = "";
+static uint32_t g_forced_flash_size = 0, g_forced_flash_id = 0;
 #define PROF_N 65536
 static uint32_t prof_pc[PROF_N], prof_cnt[PROF_N];
 
@@ -83,9 +106,29 @@ static void flush_edges(void)
 
 static uint64_t wall_ns(void)
 {
+#ifdef _WIN32
+    static LARGE_INTEGER freq;
+    if (!freq.QuadPart) QueryPerformanceFrequency(&freq);
+    LARGE_INTEGER now;
+    QueryPerformanceCounter(&now);
+    return (uint64_t)((double)now.QuadPart * 1e9 / (double)freq.QuadPart);
+#else
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
+#endif
+}
+
+static void host_sleep_ns(uint64_t ns)
+{
+#ifdef _WIN32
+    DWORD ms = (DWORD)(ns / 1000000ull);
+    if (ms == 0 && ns > 0) ms = 1;
+    Sleep(ms);
+#else
+    struct timespec ts = { (time_t)(ns / 1000000000ull), (long)(ns % 1000000000ull) };
+    nanosleep(&ts, NULL);
+#endif
 }
 
 static void out_line(const char *s)
@@ -270,7 +313,7 @@ static void handle_command(char *line)
             fclose(f);
             spi_flash_erase((uint32_t)addr & ~0xFFFu, (uint32_t)((n + (addr & 0xFFF) + 0xFFF) & ~0xFFFu));
             spi_flash_write((uint32_t)addr, buf, (uint32_t)n);
-            ev_log("flashw: %zu bytes at 0x%06lx", n, addr);
+            ev_log("flashw: %lu bytes at 0x%06lx", (unsigned long)n, addr);
         }
     } else if (!strcmp(cmd, "rtcw")) {
         // rtcw <offset into RTC memory 0x60001000> <hex bytes>
@@ -286,26 +329,66 @@ static void poll_input(int timeout_ms)
 {
     static char buf[8192], line[8192];
     static int blen;
+#ifndef _WIN32
     struct pollfd pf = { .fd = 0, .events = POLLIN };
+#endif
     for (;;) {
         // Take each line out of buf before running it: reset/power/softreset/quit longjmp out of here, and the
         // lines read along with them run on the next call.
         char *nl;
         while ((nl = memchr(buf, '\n', (size_t)blen))) {
             int len = (int)(nl - buf);
+            if (len > 0 && buf[len - 1] == '\r') len--;
             memcpy(line, buf, (size_t)len);
             line[len] = 0;
-            blen -= len + 1;
+            blen -= (int)(nl - buf) + 1;
             memmove(buf, nl + 1, (size_t)blen);
             handle_command(line);
         }
         if (blen >= (int)sizeof buf - 1) blen = 0;
+#ifdef _WIN32
+        HANDLE h = GetStdHandle(STD_INPUT_HANDLE);
+        if (!h || h == INVALID_HANDLE_VALUE) { if (timeout_ms > 0) Sleep((DWORD)timeout_ms); return; }
+        DWORD ftype = GetFileType(h);
+        if (ftype == FILE_TYPE_PIPE) {
+            DWORD avail = 0;
+            if (!PeekNamedPipe(h, NULL, 0, NULL, &avail, NULL)) {
+                if (GetLastError() == ERROR_BROKEN_PIPE) longjmp(E.reset_jmp, RJ_QUIT);
+                if (timeout_ms > 0) Sleep((DWORD)timeout_ms);
+                return;
+            }
+            if (avail == 0) { if (timeout_ms > 0) Sleep((DWORD)timeout_ms); return; }
+            timeout_ms = 0;
+            DWORD to_read = (DWORD)(sizeof buf - 1 - (size_t)blen);
+            if (avail < to_read) to_read = avail;
+            DWORD got = 0;
+            if (!ReadFile(h, buf + blen, to_read, &got, NULL) || got == 0) longjmp(E.reset_jmp, RJ_QUIT);
+            blen += (int)got;
+        } else if (ftype == FILE_TYPE_CHAR) {
+            if (gui_enable || !_kbhit()) { if (timeout_ms > 0) Sleep((DWORD)timeout_ms); return; }
+            timeout_ms = 0;
+            int ch = _getch();
+            if (ch == 3) longjmp(E.reset_jmp, RJ_QUIT);
+            if (ch == '\r') ch = '\n';
+            buf[blen++] = (char)ch;
+        } else if (ftype == FILE_TYPE_DISK) {
+            DWORD got = 0;
+            if (!ReadFile(h, buf + blen, (DWORD)(sizeof buf - 1 - (size_t)blen), &got, NULL) || got == 0)
+                longjmp(E.reset_jmp, RJ_QUIT);
+            timeout_ms = 0;
+            blen += (int)got;
+        } else {
+            if (timeout_ms > 0) Sleep((DWORD)timeout_ms);
+            return;
+        }
+#else
         if (poll(&pf, 1, timeout_ms) <= 0) return;
         timeout_ms = 0;
         if (pf.revents & (POLLHUP | POLLERR) && !(pf.revents & POLLIN)) longjmp(E.reset_jmp, RJ_QUIT);
         ssize_t n = read(0, buf + blen, sizeof buf - 1 - (size_t)blen);
         if (n <= 0) longjmp(E.reset_jmp, RJ_QUIT);
         blen += (int)n;
+#endif
     }
 }
 
@@ -358,6 +441,7 @@ static void run_script(void)
     }
 }
 
+static uint32_t emu_ipf;
 void host_service(void)
 {
     uint64_t nowns = wall_ns();
@@ -372,6 +456,37 @@ void host_service(void)
     if (until_loops && E.loop_total >= until_loops) longjmp(E.reset_jmp, RJ_QUIT);
     if (pins_dirty) { pins_dirty = 0; emit_pins(0); }
     if (edges_n >= 200) flush_edges();
+#ifdef HAVE_SDL2
+    if (gui_enable) {
+        do {
+            nowns = wall_ns();
+            int act = gui_poll_and_render(nowns);
+            if (act == GUI_ACT_QUIT) longjmp(E.reset_jmp, RJ_QUIT);
+            if (act == GUI_ACT_RESET) longjmp(E.reset_jmp, RJ_SOFT);
+            if (act == GUI_ACT_HARD_RESET || act == GUI_ACT_REBOOT_FIRMWARE) longjmp(E.reset_jmp, RJ_POWER);
+            if (act == GUI_ACT_CLOSE_FIRMWARE) longjmp(E.reset_jmp, RJ_IDLE);
+            if (act == GUI_ACT_SNAPSHOT) {
+                const char *st_p = st7735_out_path ? st7735_out_path : "esp8266emu_st7735.ppm";
+                const char *ol_p = ssd1306_out_path ? ssd1306_out_path : "esp8266emu_ssd1306.ppm";
+                if (soc_st7735_is_enabled()) soc_st7735_save_ppm(st_p);
+                if (soc_ssd1306_is_enabled()) soc_ssd1306_save_ppm(ol_p);
+                fprintf(stderr, "gui: PPM snapshot saved (%s%s%s)\n", st_p,
+                        soc_ssd1306_is_enabled() ? ", " : "", soc_ssd1306_is_enabled() ? ol_p : "");
+            }
+            if (act == GUI_ACT_SNAPSHOT_PNG) {
+                if (soc_st7735_is_enabled()) soc_st7735_save_png("esp8266emu_st7735.png");
+                if (soc_ssd1306_is_enabled()) soc_ssd1306_save_png("esp8266emu_ssd1306.png");
+                fprintf(stderr, "gui: PNG screenshot saved\n");
+            }
+            if (emu_paused) {
+                if (stdin_live) poll_input(0);
+                host_sleep_ns(16000000ull);
+                wall_ref_ns = wall_ns();
+                tick_ref = E.tick;
+            }
+        } while (emu_paused);
+    }
+#endif
     if (nowns - last_out_ns > 10000000ull) {
         last_out_ns = nowns;
         flush_uart();
@@ -384,14 +499,13 @@ void host_service(void)
         emit_net();
         save_flash();
     }
-    if (speed > 0) {
+    if (speed > 0 && emu_ipf == 0) {
         uint64_t virt_ns = (E.tick - tick_ref) * 25 / 4;              // tick = 6.25 ns
         uint64_t wall_el = (uint64_t)((double)(nowns - wall_ref_ns) * speed);
         if (virt_ns > wall_el + 2000000ull) {
             uint64_t ahead = (uint64_t)((double)(virt_ns - wall_el) / speed);
             if (ahead > 50000000ull) ahead = 50000000ull;
-            struct timespec ts = { 0, (long)ahead };
-            nanosleep(&ts, NULL);
+            host_sleep_ns(ahead);
         } else if (wall_el > virt_ns + 500000000ull) {
             wall_ref_ns = nowns; tick_ref = E.tick;                      // too far behind: do not try to catch up
         }
@@ -410,8 +524,21 @@ static void halted_loop(void)
     if (quiet) fprintf(stderr, "last PCs: %s\n", ring);
     flush_uart();
     fflush(stdout);
-    if (!stdin_live || max_vsec > 0) longjmp(E.reset_jmp, RJ_QUIT);
-    for (;;) { poll_input(200); flush_uart(); fflush(stdout); }
+    if ((!stdin_live && !gui_enable) || max_vsec > 0) longjmp(E.reset_jmp, RJ_QUIT);
+    for (;;) {
+#ifdef HAVE_SDL2
+        if (gui_enable) {
+            int act = gui_poll_and_render(wall_ns());
+            if (act == GUI_ACT_QUIT) longjmp(E.reset_jmp, RJ_QUIT);
+            if (act == GUI_ACT_RESET) longjmp(E.reset_jmp, RJ_SOFT);
+            if (act == GUI_ACT_HARD_RESET || act == GUI_ACT_REBOOT_FIRMWARE) longjmp(E.reset_jmp, RJ_POWER);
+            if (act == GUI_ACT_CLOSE_FIRMWARE) longjmp(E.reset_jmp, RJ_IDLE);
+        }
+#endif
+        if (stdin_live) poll_input(gui_enable ? 16 : 200);
+        else host_sleep_ns(16000000ull);
+        flush_uart(); fflush(stdout);
+    }
 }
 
 static int flash_size_from_header(uint8_t b3)
@@ -466,6 +593,738 @@ static void load_flash(uint32_t forced_size, uint32_t forced_id)
     E.flash_id = forced_id ? forced_id : 0xEF | (0x40 << 8) | ((uint32_t)cap << 16);
 }
 
+static uint16_t rd_le16(const uint8_t *p) { return (uint16_t)(p[0] | ((uint16_t)p[1] << 8)); }
+static uint32_t rd_le32(const uint8_t *p) {
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+static void wr_le32(uint8_t *p, uint32_t v) {
+    p[0] = (uint8_t)(v & 0xFFu); p[1] = (uint8_t)((v >> 8) & 0xFFu);
+    p[2] = (uint8_t)((v >> 16) & 0xFFu); p[3] = (uint8_t)((v >> 24) & 0xFFu);
+}
+
+static void set_firmware_basename(const char *path)
+{
+    if (!path || !*path) { firmware_name[0] = 0; return; }
+    const char *base = path;
+    for (const char *q = path; *q; q++) if (*q == '/' || *q == '\\') base = q + 1;
+    snprintf(firmware_name, sizeof(firmware_name), "%s", base);
+}
+
+static void ensure_flash_buffer(uint32_t size)
+{
+    if (!E.chip_profile) E.chip_profile = selected_chip ? selected_chip : chip_profile_find("esp8266");
+    if (size < 0x80000u) size = 0x400000u;
+    if (!E.flash || E.flash_size != size) {
+        free(E.flash);
+        E.flash = (uint8_t *)malloc(size + 8);
+        if (!E.flash) { fprintf(stderr, "cannot allocate flash\n"); exit(2); }
+        memset(E.flash, 0xFF, size + 8);
+        E.flash_size = size;
+        int cap = 0; while ((1u << cap) < size) cap++;
+        E.flash_id = g_forced_flash_id ? g_forced_flash_id : (0xEFu | (0x40u << 8) | ((uint32_t)cap << 16));
+    }
+}
+
+static void load_elf_symbols(const uint8_t *buf, size_t len);
+static bool load_elf_into_flash(const uint8_t *buf, size_t len, uint32_t rom_off, bool keep_existing, char *err, size_t err_cap)
+{
+    if (len < 52 || buf[0] != 0x7Fu || buf[1] != 'E' || buf[2] != 'L' || buf[3] != 'F') {
+        if (err) snprintf(err, err_cap, "not an ELF file");
+        return false;
+    }
+    if (buf[4] != 1 || buf[5] != 1) {
+        if (err) snprintf(err, err_cap, "only 32-bit little-endian ELF supported");
+        return false;
+    }
+    uint16_t machine = rd_le16(buf + 18);
+    if (machine != 94) {
+        if (err) snprintf(err, err_cap, "ELF is not Xtensa (e_machine=%u)", (unsigned)machine);
+        return false;
+    }
+    uint32_t entry = rd_le32(buf + 24);
+    uint32_t phoff = rd_le32(buf + 28);
+    uint16_t phentsize = rd_le16(buf + 42);
+    uint16_t phnum = rd_le16(buf + 44);
+    if (phoff == 0 || phnum == 0 || phentsize < 32 || (uint64_t)phoff + (uint64_t)phnum * phentsize > len) {
+        if (err) snprintf(err, err_cap, "invalid ELF program headers");
+        return false;
+    }
+
+    uint32_t fsz = g_forced_flash_size ? g_forced_flash_size
+                 : (selected_chip ? selected_chip->default_flash_size : 0x400000u);
+    ensure_flash_buffer(fsz);
+    if (!keep_existing) memset(E.flash, 0xFF, E.flash_size + 8);
+
+    typedef struct { uint32_t addr, off, filesz; } ElfSeg;
+    ElfSeg ram_segs[32];
+    int n_ram = 0, n_irom = 0;
+
+    for (uint16_t i = 0; i < phnum; i++) {
+        const uint8_t *ph = buf + phoff + (size_t)i * phentsize;
+        uint32_t p_type   = rd_le32(ph + 0);
+        uint32_t p_offset = rd_le32(ph + 4);
+        uint32_t p_vaddr  = rd_le32(ph + 8);
+        uint32_t p_filesz = rd_le32(ph + 16);
+        if (p_type != 1 || p_filesz == 0) continue; // PT_LOAD
+        if ((uint64_t)p_offset + p_filesz > len) continue;
+        if (p_vaddr >= 0x40200000u && p_vaddr < 0x40300000u) {
+            uint32_t foff = p_vaddr - 0x40200000u;
+            if ((uint64_t)foff + p_filesz <= E.flash_size) {
+                memcpy(E.flash + foff, buf + p_offset, p_filesz);
+                n_irom++;
+            }
+        } else if (n_ram < 32) {
+            ram_segs[n_ram].addr = p_vaddr;
+            ram_segs[n_ram].off = p_offset;
+            ram_segs[n_ram].filesz = p_filesz;
+            n_ram++;
+        }
+    }
+    if (n_ram == 0) {
+        if (err) snprintf(err, err_cap, "ELF has no loadable IRAM/DRAM segments");
+        return false;
+    }
+    // Pack ROM v1 image at rom_off (default 0x00000)
+    uint32_t pos = rom_off;
+    if (pos + 16 > E.flash_size) { if (err) snprintf(err, err_cap, "ROM offset out of range"); return false; }
+    E.flash[pos++] = 0xE9u;
+    E.flash[pos++] = (uint8_t)n_ram;
+    E.flash[pos++] = 0x02u; // DIO
+    E.flash[pos++] = 0x40u; // 4MB, 40MHz
+    wr_le32(E.flash + pos, entry); pos += 4;
+    uint8_t cksum = 0xEFu;
+    for (int i = 0; i < n_ram; i++) {
+        uint32_t padded = (ram_segs[i].filesz + 3u) & ~3u;
+        if ((uint64_t)pos + 8u + padded + 16u > E.flash_size) {
+            if (err) snprintf(err, err_cap, "ELF image exceeds flash size");
+            return false;
+        }
+        wr_le32(E.flash + pos, ram_segs[i].addr); pos += 4;
+        wr_le32(E.flash + pos, padded); pos += 4;
+        memcpy(E.flash + pos, buf + ram_segs[i].off, ram_segs[i].filesz);
+        for (uint32_t k = ram_segs[i].filesz; k < padded; k++) E.flash[pos + k] = 0;
+        for (uint32_t k = 0; k < padded; k++) cksum ^= E.flash[pos + k];
+        pos += padded;
+    }
+    while (((pos - rom_off) & 15u) != 15u) E.flash[pos++] = 0;
+    E.flash[pos++] = cksum;
+    E.flash_dirty = false;
+    (void)n_irom;
+    load_elf_symbols(buf, len);
+    return true;
+}
+
+
+// ---- Symbol Table (.map / .elf) & CPU Hotspot Profiler ----
+typedef struct {
+    uint32_t addr;
+    char     name[48];
+} emu_sym_t;
+
+static emu_sym_t *g_syms = NULL;
+static int        g_sym_cnt = 0;
+static int        g_sym_cap = 0;
+
+static void sym_add_raw(uint32_t addr, const char *name)
+{
+    if (!name || !*name || g_sym_cnt >= 32768) return;
+    if (addr < 0x3FFE0000u) return; // ignore non-ESP8266 addresses
+    if (g_sym_cnt >= g_sym_cap) {
+        int ncap = g_sym_cap ? g_sym_cap * 2 : 512;
+        emu_sym_t *n = (emu_sym_t *)realloc(g_syms, (size_t)ncap * sizeof(emu_sym_t));
+        if (!n) return;
+        g_syms = n; g_sym_cap = ncap;
+    }
+    g_syms[g_sym_cnt].addr = addr;
+    snprintf(g_syms[g_sym_cnt].name, sizeof(g_syms[g_sym_cnt].name), "%s", name);
+    g_sym_cnt++;
+}
+
+static int sym_cmp(const void *a, const void *b)
+{
+    const emu_sym_t *sa = (const emu_sym_t *)a;
+    const emu_sym_t *sb = (const emu_sym_t *)b;
+    if (sa->addr < sb->addr) return -1;
+    if (sa->addr > sb->addr) return 1;
+    return strcmp(sa->name, sb->name);
+}
+
+static void sym_finalize(void)
+{
+    if (g_sym_cnt <= 1) return;
+    qsort(g_syms, (size_t)g_sym_cnt, sizeof(emu_sym_t), sym_cmp);
+    // Deduplicate identical addresses (keep first non-dot name)
+    int w = 0;
+    for (int i = 0; i < g_sym_cnt; i++) {
+        if (w > 0 && g_syms[i].addr == g_syms[w - 1].addr) {
+            if (g_syms[w - 1].name[0] == '.' && g_syms[i].name[0] != '.')
+                g_syms[w - 1] = g_syms[i];
+            continue;
+        }
+        g_syms[w++] = g_syms[i];
+    }
+    g_sym_cnt = w;
+}
+
+void emu_sym_clear(void)
+{
+    g_sym_cnt = 0;
+}
+
+int emu_sym_count(void)
+{
+    return g_sym_cnt;
+}
+
+const char *emu_sym_lookup(uint32_t addr, uint32_t *sym_addr_out)
+{
+    if (addr - ROM_BASE < ROM_SIZE) {
+        const char *rn = rom_name(addr);
+        if (rn) { if (sym_addr_out) *sym_addr_out = addr; return rn; }
+    }
+    if (g_sym_cnt == 0) return NULL;
+    int lo = 0, hi = g_sym_cnt - 1, best = -1;
+    while (lo <= hi) {
+        int mid = (lo + hi) >> 1;
+        if (g_syms[mid].addr <= addr) { best = mid; lo = mid + 1; }
+        else hi = mid - 1;
+    }
+    if (best >= 0 && (addr - g_syms[best].addr) < 0x10000u) {
+        if (sym_addr_out) *sym_addr_out = g_syms[best].addr;
+        return g_syms[best].name;
+    }
+    return NULL;
+}
+
+static void load_elf_symbols(const uint8_t *buf, size_t len)
+{
+    if (len < 52) return;
+    uint32_t shoff = rd_le32(buf + 32);
+    uint16_t shentsize = rd_le16(buf + 46);
+    uint16_t shnum = rd_le16(buf + 48);
+    if (shoff == 0 || shnum == 0 || shentsize < 40 || (uint64_t)shoff + (uint64_t)shnum * shentsize > len) return;
+
+    emu_sym_clear();
+    for (uint16_t i = 0; i < shnum; i++) {
+        const uint8_t *sh = buf + shoff + (size_t)i * shentsize;
+        uint32_t sh_type = rd_le32(sh + 4);
+        if (sh_type != 2) continue; // SHT_SYMTAB
+        uint32_t sym_off  = rd_le32(sh + 16);
+        uint32_t sym_size = rd_le32(sh + 20);
+        uint32_t str_idx  = rd_le32(sh + 24);
+        uint32_t entsize  = rd_le32(sh + 36);
+        if (entsize < 16 || str_idx >= shnum || (uint64_t)sym_off + sym_size > len) continue;
+        const uint8_t *str_sh = buf + shoff + (size_t)str_idx * shentsize;
+        uint32_t str_off  = rd_le32(str_sh + 16);
+        uint32_t str_size = rd_le32(str_sh + 20);
+        if ((uint64_t)str_off + str_size > len) continue;
+        const char *strtab = (const char *)(buf + str_off);
+        uint32_t count = sym_size / entsize;
+        for (uint32_t k = 0; k < count; k++) {
+            const uint8_t *sym = buf + sym_off + (size_t)k * entsize;
+            uint32_t st_name = rd_le32(sym + 0);
+            uint32_t st_val  = rd_le32(sym + 4);
+            uint8_t  st_info = sym[12];
+            uint8_t  st_type = st_info & 0xFu;
+            if (st_name == 0 || st_name >= str_size || st_val < 0x3FFE0000u) continue;
+            if (st_type != 0 && st_type != 1 && st_type != 2) continue; // NOTYPE, OBJECT, FUNC
+            const char *nm = strtab + st_name;
+            if (nm[0] == '$' || nm[0] == '\0') continue;
+            sym_add_raw(st_val, nm);
+        }
+    }
+    sym_finalize();
+}
+
+int emu_sym_load_map(const char *path, char *err, size_t err_cap)
+{
+    if (!path || !*path) { if (err) snprintf(err, err_cap, "empty path"); return -1; }
+    FILE *f = fopen(path, "r");
+    if (!f) { if (err) snprintf(err, err_cap, "cannot open: %s", strerror(errno)); return -1; }
+
+    emu_sym_clear();
+    char line[512];
+    while (fgets(line, sizeof line, f)) {
+        char *p = line;
+        while (*p == ' ' || *p == '\t') p++;
+        if (strncmp(p, "0x", 2) == 0 || strncmp(p, "0X", 2) == 0) {
+            char *endp = NULL;
+            unsigned long long v = strtoull(p, &endp, 16);
+            if (endp && (*endp == ' ' || *endp == '\t') && v >= 0x3FFE0000ull && v <= 0x60010000ull) {
+                char *q = endp;
+                while (*q == ' ' || *q == '\t') q++;
+                if (*q && *q != '.' && *q != '[' && *q != '(' && *q != '0' && *q != '*' &&
+                    strncmp(q, "PROVIDE", 7) != 0 && strncmp(q, "LOAD", 4) != 0 &&
+                    strncmp(q, "ASSERT", 6) != 0 && strncmp(q, "_etext", 6) != 0) {
+                    char nm[64];
+                    int ni = 0;
+                    while (q[ni] && q[ni] != ' ' && q[ni] != '\t' && q[ni] != '\r' && q[ni] != '\n' && ni < 63) {
+                        nm[ni] = q[ni]; ni++;
+                    }
+                    nm[ni] = 0;
+                    // Skip assignment lines like "sym = ."
+                    char *after = q + ni;
+                    while (*after == ' ' || *after == '\t') after++;
+                    if (ni > 0 && *after != '=' && strchr(nm, '=') == NULL) {
+                        sym_add_raw((uint32_t)v, nm);
+                    }
+                }
+            }
+        }
+    }
+    fclose(f);
+    sym_finalize();
+    if (g_sym_cnt == 0 && err) snprintf(err, err_cap, "no symbols found in .map");
+    return g_sym_cnt;
+}
+
+void emu_prof_set_active(bool on) { g_prof.active = on; }
+bool emu_prof_is_active(void)     { return g_prof.active; }
+void emu_prof_reset(void)
+{
+    bool was = g_prof.active;
+    memset(&g_prof, 0, sizeof g_prof);
+    g_prof.active = was;
+}
+
+static int prof_cmp_desc(const void *a, const void *b)
+{
+    const prof_entry_t *pa = (const prof_entry_t *)a;
+    const prof_entry_t *pb = (const prof_entry_t *)b;
+    if (pa->hits > pb->hits) return -1;
+    if (pa->hits < pb->hits) return 1;
+    return 0;
+}
+
+int emu_prof_top(prof_entry_t *out, int max_out, uint64_t *total_out)
+{
+    if (total_out) *total_out = g_prof.total_hits;
+    if (!out || max_out <= 0 || g_prof.total_hits == 0) return 0;
+
+    // Aggregate into up to 512 buckets by symbol (or 32-byte block if no symbol)
+    static prof_entry_t agg[512];
+    int n_agg = 0;
+
+    for (uint32_t i = 0; i < PROF_SLOTS; i++) {
+        uint64_t h = g_prof.hits[i];
+        if (!h) continue;
+        uint32_t pc = g_prof.pc[i];
+        uint32_t key = pc & ~0x1Fu;
+        const char *sn = emu_sym_lookup(pc, &key);
+
+        int found = -1;
+        for (int k = 0; k < n_agg; k++) {
+            if (agg[k].addr == key) { found = k; break; }
+        }
+        if (found >= 0) {
+            agg[found].hits += h;
+        } else if (n_agg < 512) {
+            agg[n_agg].addr = key;
+            agg[n_agg].hits = h;
+            if (sn) snprintf(agg[n_agg].name, sizeof(agg[n_agg].name), "%s", sn);
+            else    snprintf(agg[n_agg].name, sizeof(agg[n_agg].name), "0x%08X", key);
+            n_agg++;
+        }
+    }
+    if (n_agg > 1) qsort(agg, (size_t)n_agg, sizeof(prof_entry_t), prof_cmp_desc);
+    int ret = (n_agg < max_out) ? n_agg : max_out;
+    for (int i = 0; i < ret; i++) out[i] = agg[i];
+    return ret;
+}
+
+bool emu_is_loaded(void) { return firmware_loaded; }
+const char *emu_get_firmware_name(void) { return firmware_name; }
+double emu_get_speed(void) { return speed; }
+void emu_set_speed(double s) {
+    speed = s;
+    wall_ref_ns = wall_ns();
+    tick_ref = E.tick;
+}
+static bool dbg_skip_bp_once;
+bool emu_is_paused(void) { return emu_paused; }
+void emu_set_paused(bool p) {
+    if (!p && emu_paused) dbg_skip_bp_once = true;
+    emu_paused = p;
+    wall_ref_ns = wall_ns();
+    tick_ref = E.tick;
+}
+uint32_t emu_get_cpu_mhz(void) { return E.cpu_mhz ? E.cpu_mhz : 80u; }
+void emu_set_cpu_mhz(uint32_t mhz) { cpu_set_freq(mhz == 160u ? 160u : 80u); }
+void emu_get_stats(uint64_t *cycles_out, uint64_t *virt_us_out, int *stage_out)
+{
+    if (cycles_out) *cycles_out = E.cycles;
+    if (virt_us_out) *virt_us_out = now_us();
+    if (stage_out) *stage_out = E.stage;
+}
+
+bool emu_load_firmware(const char *path, uint32_t offset, bool keep_existing, char *err, size_t err_cap)
+{
+    if (!path || !*path) { if (err) snprintf(err, err_cap, "empty path"); return false; }
+    FILE *f = fopen(path, "rb");
+    if (!f) { if (err) snprintf(err, err_cap, "cannot open: %s", strerror(errno)); return false; }
+    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); if (err) snprintf(err, err_cap, "seek failed"); return false; }
+    long n = ftell(f);
+    if (n < 4 || n > 16 * 1024 * 1024) { fclose(f); if (err) snprintf(err, err_cap, "invalid file size"); return false; }
+    fseek(f, 0, SEEK_SET);
+    uint8_t *buf = (uint8_t *)malloc((size_t)n);
+    if (!buf) { fclose(f); if (err) snprintf(err, err_cap, "out of memory"); return false; }
+    if (fread(buf, 1, (size_t)n, f) != (size_t)n) { free(buf); fclose(f); if (err) snprintf(err, err_cap, "read error"); return false; }
+    fclose(f);
+
+    bool ok = false;
+    if (n >= 52 && buf[0] == 0x7Fu && buf[1] == 'E' && buf[2] == 'L' && buf[3] == 'F') {
+        ok = load_elf_into_flash(buf, (size_t)n, offset, keep_existing, err, err_cap);
+    } else {
+        uint32_t size = g_forced_flash_size ? g_forced_flash_size
+                      : (selected_chip ? selected_chip->default_flash_size
+                                       : ((offset == 0 && !keep_existing) ? (uint32_t)flash_size_from_header(buf[3]) : 0x400000u));
+        if (offset + (uint32_t)n > size) size = 0x400000u;
+        if (offset + (uint32_t)n > size) {
+            free(buf);
+            if (err) snprintf(err, err_cap, "image exceeds flash size");
+            return false;
+        }
+        ensure_flash_buffer(size);
+        if (!keep_existing) memset(E.flash, 0xFF, E.flash_size + 8);
+        memcpy(E.flash + offset, buf, (size_t)n);
+        E.flash_dirty = false;
+        ok = true;
+    }
+    free(buf);
+    if (ok) {
+        firmware_loaded = true;
+        emu_paused = false;
+        halt_msg[0] = 0;
+        set_firmware_basename(path);
+        soc_st7735_clear();
+        soc_ssd1306_clear();
+    }
+    return ok;
+}
+
+void emu_close_firmware(void)
+{
+    firmware_loaded = false;
+    emu_paused = false;
+    firmware_name[0] = 0;
+    halt_msg[0] = 0;
+    E.stage = STAGE_OFF;
+    soc_st7735_clear();
+    soc_ssd1306_clear();
+}
+
+bool emu_save_flash_to(const char *path, char *err, size_t err_cap)
+{
+    if (!E.flash || !E.flash_size) { if (err) snprintf(err, err_cap, "no flash loaded"); return false; }
+    FILE *f = fopen(path, "wb");
+    if (!f) { if (err) snprintf(err, err_cap, "cannot write: %s", strerror(errno)); return false; }
+    size_t w = fwrite(E.flash, 1, E.flash_size, f);
+    fclose(f);
+    if (w != E.flash_size) { if (err) snprintf(err, err_cap, "short write"); return false; }
+    return true;
+}
+
+// ---- Interactive Debugger (Breakpoints, Single-Step, Xtensa LX106 Disassembler) ----
+static uint32_t dbg_bps[EMU_MAX_BPS];
+static int      dbg_bp_count = 0;
+static uint32_t dbg_step_rem = 0;
+static bool     dbg_pause_on_next = false;
+static bool     dbg_skip_bp_once = false;
+static uint32_t dbg_last_hit = 0;
+static uint32_t emu_ipf = 0;           // >0: run exactly N instructions per GUI frame
+static uint32_t emu_ipf_rem = 0;
+static uint64_t emu_ipf_next_ns = 0;
+
+static bool dbg_entry_check(uint32_t pc);
+
+static void dbg_refresh_hook(void)
+{
+    E.dbg_hook = (dbg_bp_count > 0 || dbg_step_rem > 0 || dbg_pause_on_next || emu_ipf > 0) ? dbg_entry_check : NULL;
+}
+
+uint32_t emu_get_insns_per_frame(void) { return emu_ipf; }
+void emu_set_insns_per_frame(uint32_t n)
+{
+    emu_ipf = n;
+    emu_ipf_rem = n;
+    emu_ipf_next_ns = wall_ns();
+    dbg_refresh_hook();
+    wall_ref_ns = wall_ns();
+    tick_ref = E.tick;
+}
+
+static bool dbg_entry_check(uint32_t pc)
+{
+    if (dbg_pause_on_next) {
+        dbg_pause_on_next = false;
+        dbg_last_hit = pc;
+        emu_set_paused(true);
+        dbg_refresh_hook();
+        host_service();
+        return false;
+    }
+    if (!dbg_skip_bp_once) {
+        for (int i = 0; i < dbg_bp_count; i++) {
+            if (dbg_bps[i] == pc) {
+                dbg_step_rem = 0;
+                dbg_last_hit = pc;
+                emu_set_paused(true);
+                host_service();
+                return false;
+            }
+        }
+    }
+    dbg_skip_bp_once = false;
+    if (dbg_step_rem > 0) {
+        dbg_step_rem--;
+        if (dbg_step_rem == 0) dbg_pause_on_next = true;
+        dbg_refresh_hook();
+    }
+    if (emu_ipf > 0 && dbg_step_rem == 0 && !dbg_pause_on_next) {
+        if (emu_ipf_rem == 0) {
+            uint64_t now = wall_ns();
+            uint64_t frame_ns = (gui_fps > 0) ? (1000000000ull / (uint64_t)gui_fps) : 33333333ull;
+            if (emu_ipf_next_ns > now) {
+                uint64_t wait = emu_ipf_next_ns - now;
+                if (wait > 100000000ull) wait = 100000000ull;
+                host_sleep_ns(wait);
+                now = wall_ns();
+            }
+            emu_ipf_next_ns = now + frame_ns;
+            emu_ipf_rem = emu_ipf;
+            host_service();
+        }
+        if (emu_ipf_rem > 0) emu_ipf_rem--;
+    }
+    return false;
+}
+
+void emu_dbg_step(uint32_t count)
+{
+    if (!firmware_loaded || count == 0) return;
+    dbg_step_rem = count;
+    dbg_pause_on_next = false;
+    dbg_skip_bp_once = true;
+    dbg_refresh_hook();
+    emu_set_paused(false);
+}
+
+bool emu_dbg_bp_has(uint32_t addr)
+{
+    for (int i = 0; i < dbg_bp_count; i++) if (dbg_bps[i] == addr) return true;
+    return false;
+}
+
+bool emu_dbg_bp_add(uint32_t addr)
+{
+    if (emu_dbg_bp_has(addr)) return true;
+    if (dbg_bp_count >= EMU_MAX_BPS) return false;
+    dbg_bps[dbg_bp_count++] = addr;
+    dbg_refresh_hook();
+    return true;
+}
+
+bool emu_dbg_bp_remove(uint32_t addr)
+{
+    for (int i = 0; i < dbg_bp_count; i++) {
+        if (dbg_bps[i] == addr) {
+            dbg_bps[i] = dbg_bps[--dbg_bp_count];
+            dbg_refresh_hook();
+            return true;
+        }
+    }
+    return false;
+}
+
+bool emu_dbg_bp_toggle(uint32_t addr)
+{
+    if (emu_dbg_bp_has(addr)) { emu_dbg_bp_remove(addr); return false; }
+    return emu_dbg_bp_add(addr);
+}
+
+void emu_dbg_bp_clear(void)
+{
+    dbg_bp_count = 0;
+    dbg_refresh_hook();
+}
+
+int emu_dbg_bp_list(uint32_t *out, int cap)
+{
+    int n = (dbg_bp_count < cap) ? dbg_bp_count : cap;
+    for (int i = 0; i < n; i++) out[i] = dbg_bps[i];
+    return n;
+}
+
+uint32_t emu_dbg_last_hit(void) { return dbg_last_hit; }
+
+void emu_dbg_dump_regs(void)
+{
+    fprintf(stderr, "=== CPU REGS PC=%08X PS=%08X SAR=%u EXCC=%u INTEN=%04X INTP=%04X ===\n",
+            C.pc, C.ps, C.sar, C.exccause, C.intenable, C.intpend);
+    for (int i = 0; i < 16; i += 4) {
+        fprintf(stderr, "  a%-2d=%08X  a%-2d=%08X  a%-2d=%08X  a%-2d=%08X\n",
+                i, C.a[i], i+1, C.a[i+1], i+2, C.a[i+2], i+3, C.a[i+3]);
+    }
+}
+
+static int32_t sxt(uint32_t v, int bits)
+{
+    uint32_t m = 1u << (bits - 1);
+    return (int32_t)((v ^ m) - m);
+}
+
+int emu_disasm_at(uint32_t pc, char *out, size_t cap)
+{
+    const uint8_t *p = fetch_ptr(pc);
+    if (!p) { snprintf(out, cap, "<unmapped>"); return 2; }
+    uint8_t b0 = p[0], b1 = p[1], b2 = p[2];
+    uint32_t raw = (uint32_t)b0 | ((uint32_t)b1 << 8) | ((uint32_t)b2 << 16);
+    int op0 = raw & 0xFu;
+    int t   = (raw >> 4) & 0xFu;
+    int s   = (raw >> 8) & 0xFu;
+    int r   = (raw >> 12) & 0xFu;
+    int op1 = (raw >> 16) & 0xFu;
+    int op2 = (raw >> 20) & 0xFu;
+
+    if (op0 >= 8) {
+        // 16-bit narrow instruction
+        switch (op0) {
+        case 0x8: snprintf(out, cap, "l32i.n a%d, a%d, %d", t, s, r * 4); break;
+        case 0x9: snprintf(out, cap, "s32i.n a%d, a%d, %d", t, s, r * 4); break;
+        case 0xA: snprintf(out, cap, "add.n  a%d, a%d, a%d", r, s, t); break;
+        case 0xB: snprintf(out, cap, "addi.n a%d, a%d, %d", r, s, t == 0 ? -1 : t); break;
+        case 0xC:
+            if (t < 8) {
+                int imm7 = ((t & 7) << 4) | r;
+                if (imm7 >= 96) imm7 -= 128;
+                snprintf(out, cap, "movi.n a%d, %d", s, imm7);
+            } else {
+                int off = ((t & 3) << 4) | r;
+                snprintf(out, cap, "%s a%d, %08X", (t < 12) ? "beqz.n" : "bnez.n", s, pc + 4 + (uint32_t)off);
+            }
+            break;
+        case 0xD:
+            if (r == 0) snprintf(out, cap, "mov.n  a%d, a%d", t, s);
+            else if (r == 15) {
+                if (t == 0) snprintf(out, cap, "ret.n");
+                else if (t == 3) snprintf(out, cap, "nop.n");
+                else if (t == 6) snprintf(out, cap, "ill.n");
+                else snprintf(out, cap, "op.n   %02X %02X", b0, b1);
+            } else snprintf(out, cap, "op.n   %02X %02X", b0, b1);
+            break;
+        default: snprintf(out, cap, "db     %02X %02X", b0, b1); break;
+        }
+        return 2;
+    }
+
+    // 24-bit instruction
+    switch (op0) {
+    case 0:
+        if (op1 == 0 && op2 == 0) {
+            if (r == 0 && s == 0 && t == 0) snprintf(out, cap, "ill");
+            else if (r == 0 && t == 12) snprintf(out, cap, "memw");
+            else if (r == 0 && t == 13) snprintf(out, cap, "extw");
+            else if (r == 2 && t == 0)  snprintf(out, cap, "ret");
+            else if (r == 2 && t == 10) snprintf(out, cap, "jx     a%d", s);
+            else if (r == 2 && t == 12) snprintf(out, cap, "callx0 a%d", s);
+            else if (r == 2 && t == 15) snprintf(out, cap, "nop");
+            else if (r == 3 && t == 0)  snprintf(out, cap, "rfe");
+            else if (r == 7 && t == 0)  snprintf(out, cap, "waiti  %d", s);
+            else snprintf(out, cap, "qrst   %06X", raw);
+        } else if (op1 == 1 && op2 == 0) snprintf(out, cap, "and    a%d, a%d, a%d", r, s, t);
+        else if (op1 == 2 && op2 == 0)   snprintf(out, cap, "or     a%d, a%d, a%d", r, s, t);
+        else if (op1 == 3 && op2 == 0)   snprintf(out, cap, "xor    a%d, a%d, a%d", r, s, t);
+        else if (op1 == 8 && op2 == 0)   snprintf(out, cap, "add    a%d, a%d, a%d", r, s, t);
+        else if (op1 == 9 && op2 == 0)   snprintf(out, cap, "addx2  a%d, a%d, a%d", r, s, t);
+        else if (op1 == 10 && op2 == 0)  snprintf(out, cap, "addx4  a%d, a%d, a%d", r, s, t);
+        else if (op1 == 11 && op2 == 0)  snprintf(out, cap, "addx8  a%d, a%d, a%d", r, s, t);
+        else if (op1 == 12 && op2 == 0)  snprintf(out, cap, "sub    a%d, a%d, a%d", r, s, t);
+        else if (op1 == 1 && op2 == 1)   snprintf(out, cap, "slli   a%d, a%d, %d", r, s, 32 - (((op2 & 1) << 4) | t));
+        else if (op1 == 4 && op2 == 1)   snprintf(out, cap, "srli   a%d, a%d, %d", r, t, s);
+        else if (op1 == 2 && op2 == 2)   snprintf(out, cap, "srai   a%d, a%d, %d", r, t, s);
+        else if (op1 == 3 && op2 == 0 && r == 0) snprintf(out, cap, "rsr    a%d, sr%d", t, (raw >> 8) & 0xFF);
+        else if (op1 == 3 && op2 == 1)   snprintf(out, cap, "wsr    a%d, sr%d", t, (raw >> 8) & 0xFF);
+        else snprintf(out, cap, "op0    %06X", raw);
+        break;
+    case 1: {
+        uint32_t target = ((pc + 3) & ~3u) + ((uint32_t)(int32_t)(int16_t)(raw >> 8) << 2);
+        snprintf(out, cap, "l32r   a%d, %08X", t, target);
+        break;
+    }
+    case 2: {
+        int imm8 = (int)((raw >> 16) & 0xFFu);
+        if (r == 0)      snprintf(out, cap, "l8ui   a%d, a%d, %d", t, s, imm8);
+        else if (r == 1) snprintf(out, cap, "l16ui  a%d, a%d, %d", t, s, imm8 * 2);
+        else if (r == 2) snprintf(out, cap, "l32i   a%d, a%d, %d", t, s, imm8 * 4);
+        else if (r == 4) snprintf(out, cap, "s8i    a%d, a%d, %d", t, s, imm8);
+        else if (r == 5) snprintf(out, cap, "s16i   a%d, a%d, %d", t, s, imm8 * 2);
+        else if (r == 6) snprintf(out, cap, "s32i   a%d, a%d, %d", t, s, imm8 * 4);
+        else if (r == 9) snprintf(out, cap, "l16si  a%d, a%d, %d", t, s, imm8 * 2);
+        else if (r == 10) snprintf(out, cap, "movi   a%d, %d", t, sxt((uint32_t)((s << 8) | imm8), 12));
+        else if (r == 12) snprintf(out, cap, "addi   a%d, a%d, %d", t, s, (int8_t)imm8);
+        else if (r == 13) snprintf(out, cap, "addmi  a%d, a%d, %d", t, s, (int)((int8_t)imm8) * 256);
+        else snprintf(out, cap, "lsai   %06X", raw);
+        break;
+    }
+    case 5: {
+        int32_t off = sxt(raw >> 6, 18);
+        if (((raw >> 4) & 3) == 0) snprintf(out, cap, "call0  %08X", ((pc + 4) & ~3u) + (uint32_t)(off << 2));
+        else snprintf(out, cap, "call   %06X", raw);
+        break;
+    }
+    case 6: {
+        int n = (raw >> 4) & 3;
+        if (n == 0) {
+            int32_t off = sxt(raw >> 6, 18);
+            snprintf(out, cap, "j      %08X", pc + 4 + (uint32_t)off);
+        } else if (n == 1) {
+            int m = (raw >> 6) & 3;
+            int32_t off = sxt(raw >> 12, 12);
+            const char *mn = m == 0 ? "beqz" : m == 1 ? "bnez" : m == 2 ? "bltz" : "bgez";
+            snprintf(out, cap, "%-6s a%d, %08X", mn, s, pc + 4 + (uint32_t)off);
+        } else {
+            snprintf(out, cap, "si     %06X", raw);
+        }
+        break;
+    }
+    case 7: {
+        int32_t off = (int8_t)((raw >> 16) & 0xFFu);
+        const char *mn = r == 1 ? "beq" : r == 9 ? "bne" : r == 2 ? "blt" : r == 10 ? "bge" :
+                         r == 3 ? "bltu" : r == 11 ? "bgeu" : "br";
+        snprintf(out, cap, "%-6s a%d, a%d, %08X", mn, s, t, pc + 4 + (uint32_t)off);
+        break;
+    }
+    default:
+        snprintf(out, cap, "db     %02X %02X %02X", b0, b1, b2);
+        break;
+    }
+    return 3;
+}
+
+static void idle_gui_loop(void)
+{
+    emu_close_firmware();
+    for (;;) {
+#ifdef HAVE_SDL2
+        if (gui_enable) {
+            int act = gui_poll_and_render(wall_ns());
+            if (act == GUI_ACT_QUIT) longjmp(E.reset_jmp, RJ_QUIT);
+            if (act == GUI_ACT_REBOOT_FIRMWARE || act == GUI_ACT_HARD_RESET) {
+                if (firmware_loaded) longjmp(E.reset_jmp, RJ_POWER);
+            }
+            if (act == GUI_ACT_SNAPSHOT) {
+                const char *st_p = st7735_out_path ? st7735_out_path : "esp8266emu_st7735.ppm";
+                const char *ol_p = ssd1306_out_path ? ssd1306_out_path : "esp8266emu_ssd1306.ppm";
+                if (soc_st7735_is_enabled()) soc_st7735_save_ppm(st_p);
+                if (soc_ssd1306_is_enabled()) soc_ssd1306_save_ppm(ol_p);
+            }
+        }
+#endif
+        if (stdin_live) poll_input(16);
+        else host_sleep_ns(16000000ull);
+    }
+}
+
 static void write_report(const char *why)
 {
     if (!report_path) return;
@@ -497,6 +1356,15 @@ static void write_report(const char *why)
                 match.image_index, match.active ? "true" : "false",
                 match.mode_normalized ? "true" : "false", match.image_mode, match.flash_mode);
     }
+    {
+        uint64_t hspi_b = 0, st_px = 0;
+        soc_hspi_stats(&hspi_b, &st_px);
+        uint64_t i2c_b = 0, ssd_b = 0;
+        soc_ssd1306_stats(&i2c_b, &ssd_b);
+        fprintf(f, ",\n  \"hspi_tx_bytes\": %llu,\n  \"st7735_pixels\": %llu,\n  \"i2c_tx_bytes\": %llu,\n  \"ssd1306_data_bytes\": %llu",
+                (unsigned long long)hspi_b, (unsigned long long)st_px,
+                (unsigned long long)i2c_b, (unsigned long long)ssd_b);
+    }
     fputs("\n}\n", f);
     fclose(f);
 }
@@ -521,6 +1389,19 @@ static void usage(void)
         "  --until-loops N        stop once loop() has run N times\n"
         "  --uart-log FILE        raw copy of everything the UARTs sent\n"
         "  --report FILE          JSON summary at exit\n"
+        "  --st7735-out FILE      save virtual HSPI ST7735 framebuffer as PPM\n"
+        "  --st7735-dc PIN        ST7735 D/C GPIO pin (default 5)\n"
+        "  --st7735-cs PIN        ST7735 CS GPIO pin (default 4, -1 = always active)\n"
+        "  --st7735-size WxH      ST7735 resolution (default 128x128)\n"
+        "  --ssd1306-out FILE     enable virtual I2C SSD1306 and save framebuffer as PPM\n"
+        "  --ssd1306-sda PIN      SSD1306 I2C SDA GPIO pin (default 2)\n"
+        "  --ssd1306-scl PIN      SSD1306 I2C SCL GPIO pin (default 12)\n"
+        "  --ssd1306-addr HEX     SSD1306 7-bit I2C address (default 0x3C)\n"
+        "  --ssd1306-size WxH     SSD1306 resolution (default 128x64)\n"
+        "  --gui                  open live SDL2 display window (requires HAVE_SDL2 build)\n"
+        "  --gui-mode MODE        GUI layout: auto, tft, oled, dual (default auto)\n"
+        "  --gui-scale N          GUI integer pixel scale 1..12 (default 4)\n"
+        "  --gui-fps N            GUI refresh rate 5..120 Hz (default 30)\n"
         "  --no-stdin             do not read commands\n"
         "  --quiet                no event stream (stderr summary only)\n"
         "  --strict               stop at the first unimplemented ROM entry\n");
@@ -533,7 +1414,9 @@ int main(int argc, char **argv)
     const char *network_profile = NULL, *network_capture = NULL;
     unsigned forwards[16][2], forward_count = 0, dns_count = 0;
     bool network_local = false;
+#ifndef _WIN32
     signal(SIGPIPE, SIG_IGN);
+#endif
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];
         const char *v = i + 1 < argc ? argv[i + 1] : NULL;
@@ -586,6 +1469,49 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--until-loops") && v) { until_loops = strtoull(v, NULL, 0); i++; }
         else if (!strcmp(a, "--uart-log") && v) { uart_log_path = v; i++; }
         else if (!strcmp(a, "--report") && v) { report_path = v; i++; }
+        else if (!strcmp(a, "--st7735-out") && v) { st7735_out_path = v; i++; }
+        else if (!strcmp(a, "--st7735-dc") && v) { st7735_dc = atoi(v); i++; }
+        else if (!strcmp(a, "--st7735-cs") && v) { st7735_cs = atoi(v); i++; }
+        else if (!strcmp(a, "--st7735-size") && v) { sscanf(v, "%dx%d", &st7735_w, &st7735_h); i++; }
+        else if (!strcmp(a, "--ssd1306-out") && v) { ssd1306_out_path = v; ssd1306_enable = true; i++; }
+        else if (!strcmp(a, "--ssd1306-sda") && v) { ssd1306_sda = atoi(v); ssd1306_enable = true; i++; }
+        else if (!strcmp(a, "--ssd1306-scl") && v) { ssd1306_scl = atoi(v); ssd1306_enable = true; i++; }
+        else if (!strcmp(a, "--ssd1306-addr") && v) { ssd1306_addr = (int)strtol(v, NULL, 0); ssd1306_enable = true; i++; }
+        else if (!strcmp(a, "--st7735-mosi") && v) { st7735_mosi = atoi(v); st7735_bus = ST_BUS_BITBANG; i++; }
+        else if (!strcmp(a, "--st7735-sck") && v) { st7735_sck = atoi(v); st7735_bus = ST_BUS_BITBANG; i++; }
+        else if (!strcmp(a, "--st7735-rot") && v) { int r = atoi(v); st7735_rot = (r >= 90 ? (r / 90) : r) & 3; i++; }
+        else if (!strcmp(a, "--ssd1306-size") && v) { sscanf(v, "%dx%d", &ssd1306_w, &ssd1306_h); ssd1306_enable = true; i++; }
+        else if (!strcmp(a, "--ssd1306-bus") && v) {
+            if (!strcmp(v, "i2c")) ssd1306_bus = SSD_BUS_I2C;
+            else if (!strcmp(v, "hspi")) ssd1306_bus = SSD_BUS_HSPI;
+            else if (!strcmp(v, "spi")) ssd1306_bus = SSD_BUS_BITBANG_SPI;
+            else { fprintf(stderr, "unknown --ssd1306-bus: %s (expected i2c|hspi|spi)\n", v); return 2; }
+            ssd1306_enable = true; i++;
+        }
+        else if (!strcmp(a, "--ssd1306-color") && v) {
+            if (!strcmp(v, "yb") || !strcmp(v, "yellow+blue")) ssd1306_color = SSD_COLOR_YELLOW_BLUE;
+            else if (!strcmp(v, "white")) ssd1306_color = SSD_COLOR_WHITE;
+            else if (!strcmp(v, "blue")) ssd1306_color = SSD_COLOR_BLUE;
+            else if (!strcmp(v, "yellow")) ssd1306_color = SSD_COLOR_YELLOW;
+            else { fprintf(stderr, "unknown --ssd1306-color: %s (expected yb|white|blue|yellow)\n", v); return 2; }
+            ssd1306_enable = true; i++;
+        }
+        else if (!strcmp(a, "--ssd1306-mosi") && v) { ssd1306_mosi = atoi(v); ssd1306_enable = true; i++; }
+        else if (!strcmp(a, "--ssd1306-sck") && v) { ssd1306_sck = atoi(v); ssd1306_enable = true; i++; }
+        else if (!strcmp(a, "--ssd1306-dc") && v) { ssd1306_dc = atoi(v); ssd1306_enable = true; i++; }
+        else if (!strcmp(a, "--ssd1306-cs") && v) { ssd1306_cs = atoi(v); ssd1306_enable = true; i++; }
+        else if (!strcmp(a, "--ssd1306-rot") && v) { int r = atoi(v); ssd1306_rot = (r >= 90 ? (r / 90) : r) & 3; ssd1306_enable = true; i++; }
+        else if (!strcmp(a, "--gui")) gui_enable = true;
+        else if (!strcmp(a, "--gui-scale") && v) { gui_scale = atoi(v); i++; }
+        else if (!strcmp(a, "--gui-fps") && v) { gui_fps = atoi(v); i++; }
+        else if (!strcmp(a, "--gui-mode") && v) {
+            if (!strcmp(v, "auto")) gui_mode = GUI_MODE_AUTO;
+            else if (!strcmp(v, "tft")) gui_mode = GUI_MODE_TFT;
+            else if (!strcmp(v, "oled")) gui_mode = GUI_MODE_OLED;
+            else if (!strcmp(v, "dual")) gui_mode = GUI_MODE_DUAL;
+            else { fprintf(stderr, "unknown --gui-mode: %s (expected auto|tft|oled|dual)\n", v); return 2; }
+            i++;
+        }
         else if (!strcmp(a, "--profile") && v) { profile_path = v; i++; }
         else if (!strcmp(a, "--script") && v) { load_script(v); i++; }
         else if (!strcmp(a, "--calltrace") && v) { unsigned long long f = 0, t = 0; sscanf(v, "%llu:%llu", &f, &t); E.ctrace_from = f; E.ctrace_to = t; E.ctrace = 1; i++; }
@@ -597,8 +1523,26 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--trace")) E.trace = true;
         else usage();
     }
-    if (!flash_path) usage();
-    load_flash(forced_size, forced_id);
+    g_forced_flash_size = forced_size;
+    g_forced_flash_id = forced_id;
+    if (!flash_path && !gui_enable) usage();
+    if (flash_path) {
+        char lerr[256] = "";
+        FILE *tf = fopen(flash_path, "rb");
+        uint8_t mag[4] = {0};
+        bool is_elf = (tf && fread(mag, 1, 4, tf) == 4 && mag[0] == 0x7Fu && mag[1] == 'E' && mag[2] == 'L' && mag[3] == 'F');
+        if (tf) fclose(tf);
+        if (is_elf) {
+            if (!emu_load_firmware(flash_path, 0, false, lerr, sizeof lerr)) {
+                fprintf(stderr, "cannot load ELF %s: %s\n", flash_path, lerr);
+                return 2;
+            }
+        } else {
+            load_flash(forced_size, forced_id);
+            firmware_loaded = true;
+            set_firmware_basename(flash_path);
+        }
+    }
     if (!network_profile && (network_capture || forward_count || dns_count || network_local)) {
         fprintf(stderr, "network options require --net-profile\n"); return 2;
     }
@@ -623,13 +1567,44 @@ int main(int argc, char **argv)
             }
     }
     if (uart_log_path) uart_log = fopen(uart_log_path, "wb");
+    {
+        st7735_cfg_t stc = {
+            .enabled = true, .bus_mode = st7735_bus,
+            .dc_pin = st7735_dc, .cs_pin = st7735_cs,
+            .mosi_pin = st7735_mosi, .sck_pin = st7735_sck,
+            .w = st7735_w, .h = st7735_h, .rotation = st7735_rot
+        };
+        soc_st7735_config_ex(&stc);
+        ssd1306_cfg_t ssd = {
+            .enabled = ssd1306_enable, .bus_mode = ssd1306_bus,
+            .sda_pin = ssd1306_sda, .scl_pin = ssd1306_scl, .addr = (uint8_t)ssd1306_addr,
+            .mosi_pin = ssd1306_mosi, .sck_pin = ssd1306_sck, .dc_pin = ssd1306_dc, .cs_pin = ssd1306_cs,
+            .w = ssd1306_w, .h = ssd1306_h, .color_mode = ssd1306_color, .rotation = ssd1306_rot
+        };
+        soc_ssd1306_config_ex(&ssd);
+    }
+    if (gui_enable) {
+#ifdef HAVE_SDL2
+        if (!gui_init(gui_mode, gui_scale, gui_fps, "esp8266emu")) return 2;
+#else
+        fprintf(stderr, "--gui requires an SDL2 build (run 'make gui' or 'build-win.bat' with SDL2 installed)\n");
+        return 2;
+#endif
+    }
     rom_init();
     wall_ref_ns = stat_ns_ref = wall_ns();
 
     int code = setjmp(E.reset_jmp);
     switch (code) {
-    case 0: case RJ_POWER:
+    case 0:
+        if (!firmware_loaded) { idle_gui_loop(); break; }
+        /* fall through */
+    case RJ_POWER:
+        if (!firmware_loaded) { idle_gui_loop(); break; }
         E.reset_reason = 1; soc_power_on(); E.tick_epoch = E.tick; E.cycles = 0; break;
+    case RJ_IDLE:
+        idle_gui_loop();
+        break;
     case RJ_EXT:
         E.reset_reason = 2; soc_reset(true); E.tick_epoch = E.tick; E.cycles = 0; break;
     case RJ_SOFT:
@@ -644,6 +1619,16 @@ int main(int argc, char **argv)
         flush_uart();
         save_flash();
         write_report(halt_msg[0] ? "halt" : "quit");
+        if (st7735_out_path) {
+            size_t l = strlen(st7735_out_path);
+            if (l >= 4 && !strcmp(st7735_out_path + l - 4, ".png")) soc_st7735_save_png(st7735_out_path);
+            else soc_st7735_save_ppm(st7735_out_path);
+        }
+        if (ssd1306_out_path) {
+            size_t l = strlen(ssd1306_out_path);
+            if (l >= 4 && !strcmp(ssd1306_out_path + l - 4, ".png")) soc_ssd1306_save_png(ssd1306_out_path);
+            else soc_ssd1306_save_ppm(ssd1306_out_path);
+        }
         prof_dump();
         fflush(stdout);
         if (quiet) fprintf(stderr, "end: stage %s, %llu us virtual, %llu insn, loop() %llu, loop task %u\n",
@@ -651,6 +1636,9 @@ int main(int argc, char **argv)
                            (unsigned long long)E.loop_calls, E.loop_dispatches);
         {
             bool failed = net_profile_requested() && halt_msg[0];
+#ifdef HAVE_SDL2
+            if (gui_enable) gui_shutdown();
+#endif
             net_profile_close();
             host_net_close();
             return failed ? 1 : 0;

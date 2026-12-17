@@ -2,6 +2,8 @@
 #include "emu.h"
 #include <string.h>
 #include <stdio.h>
+#include <math.h>
+#include <stdlib.h>
 
 #define SLICE_TICKS (160u * 1000u)   // return to the host loop every 1 ms of virtual time
 
@@ -162,7 +164,11 @@ static int pin_level(int pin)
         return ext_level[16] >= 0 ? ext_level[16] : (gp16_func & (1u << 3)) ? 0 : 1;
     }
     int is_gpio = pin_func(pin) == gpio_func_of(pin);
-    if (is_gpio && (gpio_en >> pin & 1)) return (gpio_out >> pin) & 1;
+    if (is_gpio && (gpio_en >> pin & 1)) {
+        int out = (gpio_out >> pin) & 1;
+        if (out && (gpio_pin[pin] & (1u << 2))) return ext_level[pin] >= 0 ? ext_level[pin] : 1;
+        return out;
+    }
     if (pin == 1 && !is_gpio) return 1;                         // U0TXD idles high
     if (ext_level[pin] >= 0) return ext_level[pin];
     if (pin == 15) return 0;                                    // boot strap pull-down on modules
@@ -175,7 +181,12 @@ static void gpio_irq_line(void)
     irq_update();
 }
 
-void pin_edge(int pin, int level, char mode);   // main.c: timestamped transition record
+void pin_edge(int pin, int level, char mode);
+static void soc_i2c_step(void);   // main.c: timestamped transition record
+static void soc_bitbang_spi_step(void);
+static void soc_buzzer_step(uint32_t lv);
+static void soc_la_step(uint32_t gpio_levels, uint32_t changed);
+static void ssd1306_spi_byte(uint8_t b, int dc);
 
 static void gpio_eval(void)
 {
@@ -199,6 +210,10 @@ static void gpio_eval(void)
         }
     }
     gpio_irq_line();
+    soc_i2c_step();
+    soc_bitbang_spi_step();
+    soc_buzzer_step(level_now);
+    soc_la_step(level_now, changed);
 }
 
 void soc_set_input(int pin, int level)
@@ -453,6 +468,880 @@ void soc_flash_command(uint32_t cmd)
     peri[SPI0] = 0;
 }
 
+// ---- HSPI (SPI1 @ 0x60000100) + Virtual ST7735 RGB565 Display ----
+#define SPI1 (0x100 / 4)
+#define ST7735_MAX_W 240
+#define ST7735_MAX_H 240
+
+static bool st_enabled = true;
+static int st_bus_mode = ST_BUS_HSPI;
+static int st_dc_pin = 5, st_cs_pin = 4, st_mosi_pin = 13, st_sck_pin = 14;
+static int st_w = 128, st_h = 128, st_rot = 0;
+static int st_bb_prev_sck = 0, st_bb_bits = 0;
+static uint8_t st_bb_shift = 0;
+static uint8_t st_cmd = 0, st_madctl = 0xC8;
+static uint8_t st_args[8];
+static int st_arg_idx = 0;
+static bool st_ramwr = false;
+static int st_x0 = 0, st_y0 = 0, st_x1 = 127, st_y1 = 127, st_x = 0, st_y = 0;
+static int st_pix_hi = -1;
+static uint16_t st_fb[ST7735_MAX_W * ST7735_MAX_H];
+static uint64_t hspi_tx_bytes = 0, st7735_pixels = 0;
+
+void soc_st7735_clear(void)
+{
+    memset(st_fb, 0, sizeof(st_fb));
+    st_cmd = 0; st_arg_idx = 0; st_ramwr = false; st_pix_hi = -1;
+    st_x0 = 0; st_y0 = 0; st_x1 = st_w - 1; st_y1 = st_h - 1; st_x = 0; st_y = 0;
+    st_bb_bits = 0; st_bb_shift = 0;
+}
+
+bool soc_st7735_is_enabled(void)
+{
+    return st_enabled;
+}
+
+void soc_st7735_config_ex(const st7735_cfg_t *cfg)
+{
+    if (!cfg) return;
+    st_enabled = cfg->enabled;
+    st_bus_mode = (cfg->bus_mode == ST_BUS_BITBANG) ? ST_BUS_BITBANG : ST_BUS_HSPI;
+    st_dc_pin = cfg->dc_pin;
+    st_cs_pin = cfg->cs_pin;
+    st_mosi_pin = cfg->mosi_pin;
+    st_sck_pin = cfg->sck_pin;
+    if (cfg->w > 0 && cfg->w <= ST7735_MAX_W) st_w = cfg->w;
+    if (cfg->h > 0 && cfg->h <= ST7735_MAX_H) st_h = cfg->h;
+    st_rot = cfg->rotation & 3;
+    st_x0 = 0; st_y0 = 0;
+    st_x1 = st_w - 1;
+    st_y1 = st_h - 1;
+    st_bb_bits = 0; st_bb_shift = 0;
+}
+
+void soc_st7735_get_config(st7735_cfg_t *out)
+{
+    if (!out) return;
+    out->enabled = st_enabled;
+    out->bus_mode = st_bus_mode;
+    out->dc_pin = st_dc_pin;
+    out->cs_pin = st_cs_pin;
+    out->mosi_pin = st_mosi_pin;
+    out->sck_pin = st_sck_pin;
+    out->w = st_w;
+    out->h = st_h;
+    out->rotation = st_rot;
+}
+
+void soc_st7735_config(int dc_pin, int cs_pin, int w, int h)
+{
+    st_dc_pin = dc_pin;
+    st_cs_pin = cs_pin;
+    if (w > 0 && w <= ST7735_MAX_W) st_w = w;
+    if (h > 0 && h <= ST7735_MAX_H) st_h = h;
+    st_x1 = st_w - 1;
+    st_y1 = st_h - 1;
+}
+
+void soc_hspi_stats(uint64_t *tx_bytes, uint64_t *pixels)
+{
+    if (tx_bytes) *tx_bytes = hspi_tx_bytes;
+    if (pixels) *pixels = st7735_pixels;
+}
+
+static void st7735_feed_byte(uint8_t b, int dc)
+{
+    if (dc == 0) {
+        st_cmd = b;
+        st_arg_idx = 0;
+        st_ramwr = (b == 0x2C);
+        st_pix_hi = -1;
+        if (st_ramwr) {
+            st_x = st_x0;
+            st_y = st_y0;
+        }
+        return;
+    }
+    if (st_ramwr) {
+        if (st_pix_hi < 0) {
+            st_pix_hi = b;
+        } else {
+            uint16_t rgb565 = (uint16_t)(((uint16_t)st_pix_hi << 8) | b);
+            st_pix_hi = -1;
+            if (st_x >= 0 && st_x < st_w && st_y >= 0 && st_y < st_h) {
+                st_fb[st_y * st_w + st_x] = rgb565;
+            }
+            st7735_pixels++;
+            st_x++;
+            if (st_x > st_x1) {
+                st_x = st_x0;
+                st_y++;
+                if (st_y > st_y1) st_y = st_y0;
+            }
+        }
+        return;
+    }
+    if (st_arg_idx < (int)sizeof(st_args)) st_args[st_arg_idx++] = b;
+    if (st_cmd == 0x2A && st_arg_idx == 4) {
+        st_x0 = ((int)st_args[0] << 8) | st_args[1];
+        st_x1 = ((int)st_args[2] << 8) | st_args[3];
+    } else if (st_cmd == 0x2B && st_arg_idx == 4) {
+        st_y0 = ((int)st_args[0] << 8) | st_args[1];
+        st_y1 = ((int)st_args[2] << 8) | st_args[3];
+    } else if (st_cmd == 0x36 && st_arg_idx == 1) {
+        st_madctl = st_args[0];
+    }
+}
+
+static void soc_i2c_feed(int sda, int scl);
+static int  soc_fdual_ssd_map(void);
+void soc_hspi_command(uint32_t cmd)
+{
+    if (!(cmd & (1u << 18))) return; // SPIUSR / SPIBUSY
+    uint32_t user  = peri[SPI1 + (0x1C / 4)];
+    uint32_t user1 = peri[SPI1 + (0x20 / 4)];
+    uint32_t user2 = peri[SPI1 + (0x24 / 4)];
+    bool st_active = st_enabled && (st_bus_mode == ST_BUS_HSPI) &&
+                     ((st_cs_pin < 0) || !((gpio_out >> st_cs_pin) & 1u));
+    int st_dc = (st_dc_pin >= 0) ? (int)((gpio_out >> st_dc_pin) & 1u) : 1;
+
+    extern bool ssd_hspi_active_check(int *dc_out);
+    int ssd_dc_val = 1;
+    bool ssd_active = ssd_hspi_active_check(&ssd_dc_val);
+
+    if (user & (1u << 31)) { // USR_COMMAND
+        int cbits = (int)((user2 >> 28) & 0xFu) + 1;
+        int cbytes = (cbits + 7) / 8;
+        uint32_t cval = user2 & 0xFFFFu;
+        for (int i = 0; i < cbytes; i++) {
+            uint8_t b = (uint8_t)((cval >> (i * 8)) & 0xFFu);
+            hspi_tx_bytes++;
+            if (st_active) st7735_feed_byte(b, st_dc);
+            if (ssd_active) ssd1306_spi_byte(b, ssd_dc_val);
+        }
+    }
+    if (user & (1u << 27)) { // USR_MOSI
+        int mbits = (int)((user1 >> 17) & 0x1FFu) + 1;
+        int mbytes = (mbits + 7) / 8;
+        if (mbytes > 64) mbytes = 64;
+        bool wr_be = (user & (1u << 25)) != 0;
+        bool fdual = (user & (1u << 12)) != 0; // SPI_FWRITE_DUAL: 2 bits/clock (MSB->MISO/GPIO12, LSB->MOSI/GPIO13)
+        int  fdual_ssd = fdual ? soc_fdual_ssd_map() : 0;
+        int  bits_left = mbits;
+        for (int i = 0; i < mbytes; i++) {
+            uint32_t w = peri[SPI1 + 16 + (i / 4)];
+            int shift = wr_be ? ((3 - (i & 3)) * 8) : ((i & 3) * 8);
+            uint8_t b = (uint8_t)((w >> shift) & 0xFFu);
+            hspi_tx_bytes++;
+            if (fdual) {
+                int pairs = (bits_left >= 8) ? 4 : ((bits_left + 1) / 2);
+                for (int k = 0; k < pairs; k++) {
+                    int pair = (b >> (6 - k * 2)) & 3;
+                    int miso_lv = (pair >> 1) & 1; // GPIO12 (D6) = high bit of pair
+                    int mosi_lv = pair & 1;        // GPIO13 (D7) = low bit of pair
+                    if (fdual_ssd == 1)      soc_i2c_feed(mosi_lv, miso_lv); // SDA=13, SCL=12
+                    else if (fdual_ssd == 2) soc_i2c_feed(miso_lv, mosi_lv); // SDA=12, SCL=13 (swapped)
+                }
+                bits_left -= 8;
+            } else {
+                if (st_active) st7735_feed_byte(b, st_dc);
+                if (ssd_active) ssd1306_spi_byte(b, ssd_dc_val);
+            }
+        }
+    }
+    peri[SPI1] &= ~(1u << 18); // transfer complete immediately
+}
+
+void soc_st7735_render_argb(uint32_t *dst, int *out_w, int *out_h)
+{
+    int ow = (st_rot & 1) ? st_h : st_w;
+    int oh = (st_rot & 1) ? st_w : st_h;
+    if (out_w) *out_w = ow;
+    if (out_h) *out_h = oh;
+    if (!dst) return;
+    for (int sy = 0; sy < st_h; sy++) {
+        for (int sx = 0; sx < st_w; sx++) {
+            uint16_t p = st_fb[sy * st_w + sx];
+            uint32_t r = ((p >> 11) & 0x1Fu) * 255u / 31u;
+            uint32_t g = ((p >> 5)  & 0x3Fu) * 255u / 63u;
+            uint32_t b = (p & 0x1Fu) * 255u / 31u;
+            int dx = sx, dy = sy;
+            if (st_rot == 1)      { dx = st_h - 1 - sy; dy = sx; }
+            else if (st_rot == 2) { dx = st_w - 1 - sx; dy = st_h - 1 - sy; }
+            else if (st_rot == 3) { dx = sy;            dy = st_w - 1 - sx; }
+            dst[dy * ow + dx] = 0xFF000000u | (r << 16) | (g << 8) | b;
+        }
+    }
+}
+
+bool soc_st7735_save_ppm(const char *path)
+{
+    if (!path || !*path) return false;
+    static uint32_t argb[ST7735_MAX_W * ST7735_MAX_H];
+    int w = 0, h = 0;
+    soc_st7735_render_argb(argb, &w, &h);
+    FILE *f = fopen(path, "wb");
+    if (!f) return false;
+    fprintf(f, "P6\n%d %d\n255\n", w, h);
+    for (int i = 0; i < w * h; i++) {
+        uint8_t rgb[3] = {
+            (uint8_t)((argb[i] >> 16) & 0xFFu),
+            (uint8_t)((argb[i] >> 8) & 0xFFu),
+            (uint8_t)(argb[i] & 0xFFu)
+        };
+        fwrite(rgb, 1, 3, f);
+    }
+    fclose(f);
+    return true;
+}
+
+
+
+// ---- Bit-banged I2C + Virtual SSD1306 (Rev 1.5) 128x64 OLED Display ----
+#define SSD1306_MAX_W 128
+#define SSD1306_MAX_H 64
+#define SSD1306_PAGES (SSD1306_MAX_H / 8)
+#define SSD1306_PLANE_HIST 8
+#define SSD1306_GREY_WINDOW_US 300000ULL
+
+enum { I2C_IDLE = 0, I2C_ADDR = 1, I2C_ACK_ADDR = 2, I2C_DATA = 3, I2C_ACK_DATA = 4, I2C_IGNORE = 5 };
+
+typedef struct {
+    uint64_t ts_us;
+    uint8_t contrast;
+    bool valid;
+    uint8_t bits[SSD1306_MAX_H * SSD1306_MAX_W];
+} SsdPlaneSnap;
+
+static bool ssd_enabled = false;
+static int ssd_bus_mode = SSD_BUS_I2C;
+static int ssd_sda_pin = 2, ssd_scl_pin = 12, ssd_w = 128, ssd_h = 64;
+static int ssd_mosi_pin = 13, ssd_sck_pin = 14, ssd_dc_pin = 5, ssd_cs_pin = 15;
+static int ssd_color_mode = SSD_COLOR_YELLOW_BLUE, ssd_rot = 0;
+static int ssd_bb_prev_sck = 0, ssd_bb_bits = 0;
+static uint8_t ssd_bb_shift = 0;
+static uint8_t ssd_addr = 0x3C;
+static int i2c_prev_sda = 1, i2c_prev_scl = 1;
+static int i2c_state = I2C_IDLE, i2c_bits = 0;
+static uint8_t i2c_shift = 0;
+static bool ssd_ctrl_next = true, ssd_co = false, ssd_dc = false;
+static uint8_t ssd_mem_mode = 2; // 0=horiz, 1=vert, 2=page (Rev 1.5 reset = page)
+static uint8_t ssd_col = 0, ssd_page = 0;
+static uint8_t ssd_col_start = 0, ssd_col_end = 127;
+static uint8_t ssd_page_start = 0, ssd_page_end = 7;
+static uint8_t ssd_cmd_pending = 0, ssd_cmd_args_left = 0, ssd_cmd_arg_idx = 0;
+static uint8_t ssd_cmd_args[8];
+// SSD1306 Rev 1.5 display control registers (reset defaults per Section 8.5 / Table 9-1)
+static uint8_t ssd_start_line = 0;     // 40h..7Fh (0..63)
+static uint8_t ssd_disp_offset = 0;    // D3h (0..63)
+static uint8_t ssd_mux_ratio = 64;     // A8h (N+1, reset = 64)
+static uint8_t ssd_contrast = 0x7Fu;   // 81h (0..255, reset = 7Fh)
+static bool ssd_seg_remap = false;     // A0h/A1h
+static bool ssd_com_flip = false;      // C0h/C8h
+static bool ssd_invert = false;        // A6h/A7h
+static bool ssd_entire_on = false;     // A4h/A5h
+static bool ssd_display_on = false;    // AEh/AFh
+static bool ssd_zoom = false;          // D6h bit 0
+static uint8_t ssd_gddram[SSD1306_PAGES * SSD1306_MAX_W];
+static uint64_t ssd_i2c_bytes = 0, ssd_data_bytes = 0;
+static SsdPlaneSnap ssd_hist[SSD1306_PLANE_HIST];
+static int ssd_hist_head = 0;
+static bool ssd_dirty_since_cap = false;
+
+static int soc_fdual_ssd_map(void)
+{
+    if (!ssd_enabled || ssd_bus_mode != SSD_BUS_I2C) return 0;
+    if (ssd_sda_pin == 13 && ssd_scl_pin == 12) return 1; // Normal: MOSI(13)=SDA, MISO(12)=SCL
+    if (ssd_sda_pin == 12 && ssd_scl_pin == 13) return 2; // Swapped: MISO(12)=SDA, MOSI(13)=SCL
+    return 0;
+}
+
+bool ssd_hspi_active_check(int *dc_out)
+{
+    if (!ssd_enabled || ssd_bus_mode != SSD_BUS_HSPI) return false;
+    if (ssd_cs_pin >= 0 && ((gpio_out >> ssd_cs_pin) & 1u)) return false;
+    if (dc_out) *dc_out = (ssd_dc_pin >= 0) ? (int)((gpio_out >> ssd_dc_pin) & 1u) : 1;
+    return true;
+}
+
+void soc_ssd1306_clear(void)
+{
+    memset(ssd_gddram, 0, sizeof(ssd_gddram));
+    memset(ssd_hist, 0, sizeof(ssd_hist));
+    ssd_hist_head = 0;
+    ssd_dirty_since_cap = false;
+    ssd_bb_bits = 0; ssd_bb_shift = 0;
+}
+
+void soc_ssd1306_config_ex(const ssd1306_cfg_t *cfg)
+{
+    if (!cfg) return;
+    ssd_enabled = cfg->enabled;
+    ssd_bus_mode = (cfg->bus_mode >= 0 && cfg->bus_mode <= SSD_BUS_BITBANG_SPI) ? cfg->bus_mode : SSD_BUS_I2C;
+    ssd_sda_pin = cfg->sda_pin;
+    ssd_scl_pin = cfg->scl_pin;
+    ssd_addr = cfg->addr & 0x7Fu;
+    ssd_mosi_pin = cfg->mosi_pin;
+    ssd_sck_pin = cfg->sck_pin;
+    ssd_dc_pin = cfg->dc_pin;
+    ssd_cs_pin = cfg->cs_pin;
+    if (cfg->w > 0 && cfg->w <= SSD1306_MAX_W) ssd_w = cfg->w;
+    if (cfg->h > 0 && cfg->h <= SSD1306_MAX_H) ssd_h = cfg->h;
+    ssd_color_mode = (cfg->color_mode >= 0 && cfg->color_mode <= SSD_COLOR_YELLOW) ? cfg->color_mode : SSD_COLOR_YELLOW_BLUE;
+    ssd_rot = cfg->rotation & 3;
+    ssd_col_end = (uint8_t)(ssd_w - 1);
+    ssd_page_end = (uint8_t)((ssd_h / 8) - 1);
+    memset(ssd_hist, 0, sizeof(ssd_hist));
+    ssd_hist_head = 0;
+    ssd_dirty_since_cap = false;
+    ssd_bb_bits = 0; ssd_bb_shift = 0;
+}
+
+void soc_ssd1306_get_config(ssd1306_cfg_t *out)
+{
+    if (!out) return;
+    out->enabled = ssd_enabled;
+    out->bus_mode = ssd_bus_mode;
+    out->sda_pin = ssd_sda_pin;
+    out->scl_pin = ssd_scl_pin;
+    out->addr = ssd_addr;
+    out->mosi_pin = ssd_mosi_pin;
+    out->sck_pin = ssd_sck_pin;
+    out->dc_pin = ssd_dc_pin;
+    out->cs_pin = ssd_cs_pin;
+    out->w = ssd_w;
+    out->h = ssd_h;
+    out->color_mode = ssd_color_mode;
+    out->rotation = ssd_rot;
+}
+
+void soc_ssd1306_config(bool enabled, int sda_pin, int scl_pin, uint8_t addr, int w, int h)
+{
+    ssd_enabled = enabled;
+    ssd_sda_pin = sda_pin;
+    ssd_scl_pin = scl_pin;
+    ssd_addr = addr & 0x7Fu;
+    if (w > 0 && w <= SSD1306_MAX_W) ssd_w = w;
+    if (h > 0 && h <= SSD1306_MAX_H) ssd_h = h;
+    ssd_col_end = (uint8_t)(ssd_w - 1);
+    ssd_page_end = (uint8_t)((ssd_h / 8) - 1);
+    memset(ssd_hist, 0, sizeof(ssd_hist));
+    ssd_hist_head = 0;
+    ssd_dirty_since_cap = false;
+}
+
+void soc_ssd1306_stats(uint64_t *i2c_bytes, uint64_t *data_bytes)
+{
+    if (i2c_bytes) *i2c_bytes = ssd_i2c_bytes;
+    if (data_bytes) *data_bytes = ssd_data_bytes;
+}
+
+// SSD1306 Rev 1.5 Table 10-1 (C0h) & Table 10-2 (C8h) COM/Offset/StartLine/Mux mapping.
+// On a standard rotated-180 128x64 OLED module (matching LovyanGFX setRotation(2)),
+// COM63 is at top (y=0), COM0 is at bottom (y=63), SEG127 is at left (x=0), SEG0 at right (x=127).
+static inline bool ssd1306_eval_pixel(int x, int y)
+{
+    if (!ssd_display_on) return false;
+    int c = (ssd_h - 1) - y;
+    int j = ssd_com_flip ? ((c - (int)ssd_disp_offset) & 63)
+                         : ((c + (int)ssd_disp_offset) & 63);
+    if (j >= (int)ssd_mux_ratio) return false;
+    int row = ssd_com_flip ? (((int)ssd_mux_ratio - 1) - j) : j;
+    if (ssd_zoom) row >>= 1;
+    int gy = (row + (int)ssd_start_line) & 63;
+    int col_off = (ssd_w == 64 && ssd_col_start >= 32) ? 32 : 0;
+    int gx = col_off + (ssd_seg_remap ? x : (ssd_w - 1 - x));
+    bool on = ssd_entire_on ? true
+                            : (((ssd_gddram[(gy >> 3) * SSD1306_MAX_W + gx] >> (gy & 7)) & 1u) != 0);
+    if (ssd_invert) on = !on;
+    return on;
+}
+
+static void ssd1306_capture_plane(void)
+{
+    if (!ssd_display_on || ssd_mux_ratio < 32) return;
+    SsdPlaneSnap *sp = &ssd_hist[ssd_hist_head];
+    sp->ts_us = now_us();
+    sp->contrast = ssd_contrast;
+    sp->valid = true;
+    for (int y = 0; y < ssd_h; y++) {
+        uint8_t *dst = &sp->bits[y * SSD1306_MAX_W];
+        for (int x = 0; x < ssd_w; x++) {
+            dst[x] = ssd1306_eval_pixel(x, y) ? 1u : 0u;
+        }
+    }
+    ssd_hist_head = (ssd_hist_head + 1) % SSD1306_PLANE_HIST;
+    ssd_dirty_since_cap = false;
+}
+
+static void ssd1306_exec_cmd(uint8_t b)
+{
+    if (ssd_cmd_args_left > 0) {
+        if (ssd_cmd_arg_idx < sizeof(ssd_cmd_args)) ssd_cmd_args[ssd_cmd_arg_idx++] = b;
+        ssd_cmd_args_left--;
+        if (ssd_cmd_args_left == 0) {
+            if (ssd_cmd_pending == 0x20) {
+                ssd_mem_mode = ssd_cmd_args[0] & 3u;
+            } else if (ssd_cmd_pending == 0x21) {
+                ssd_col_start = ssd_cmd_args[0] & 0x7Fu;
+                ssd_col_end = ssd_cmd_args[1] & 0x7Fu;
+                ssd_col = ssd_col_start;
+            } else if (ssd_cmd_pending == 0x22) {
+                ssd_page_start = ssd_cmd_args[0] & 7u;
+                ssd_page_end = ssd_cmd_args[1] & 7u;
+                ssd_page = ssd_page_start;
+            } else if (ssd_cmd_pending == 0x81) {
+                uint8_t nc = ssd_cmd_args[0];
+                if (nc != ssd_contrast && ssd_mux_ratio >= 32 && ssd_dirty_since_cap) {
+                    ssd1306_capture_plane();
+                }
+                ssd_contrast = nc;
+            } else if (ssd_cmd_pending == 0xA8) {
+                uint8_t nm = (uint8_t)((ssd_cmd_args[0] & 0x3Fu) + 1u);
+                if (ssd_mux_ratio >= 32 && nm < 32 && ssd_dirty_since_cap) {
+                    ssd1306_capture_plane();
+                }
+                ssd_mux_ratio = nm;
+            } else if (ssd_cmd_pending == 0xD3) {
+                ssd_disp_offset = ssd_cmd_args[0] & 0x3Fu;
+            } else if (ssd_cmd_pending == 0xD6) {
+                ssd_zoom = (ssd_cmd_args[0] & 1u) != 0;
+            }
+        }
+        return;
+    }
+    if (b <= 0x0Fu) {
+        ssd_col = (uint8_t)((ssd_col & 0xF0u) | (b & 0x0Fu));
+    } else if (b >= 0x10u && b <= 0x1Fu) {
+        ssd_col = (uint8_t)((ssd_col & 0x0Fu) | ((b & 0x0Fu) << 4));
+    } else if (b >= 0x40u && b <= 0x7Fu) {
+        ssd_start_line = b & 0x3Fu;
+    } else if (b >= 0xB0u && b <= 0xB7u) {
+        ssd_page = b & 7u;
+    } else if (b == 0xA0u || b == 0xA1u) {
+        ssd_seg_remap = (b == 0xA1u);
+    } else if (b == 0xC0u || b == 0xC8u) {
+        ssd_com_flip = (b == 0xC8u);
+    } else if (b == 0xA4u || b == 0xA5u) {
+        ssd_entire_on = (b == 0xA5u);
+    } else if (b == 0xA6u || b == 0xA7u) {
+        ssd_invert = (b == 0xA7u);
+    } else if (b == 0xAEu || b == 0xAFu) {
+        ssd_display_on = (b == 0xAFu);
+    } else if (b == 0x20u || b == 0x23u || b == 0x81u || b == 0x8Du || b == 0xA8u ||
+               b == 0xD3u || b == 0xD5u || b == 0xD6u || b == 0xD9u || b == 0xDAu || b == 0xDBu) {
+        ssd_cmd_pending = b;
+        ssd_cmd_args_left = 1;
+        ssd_cmd_arg_idx = 0;
+    } else if (b == 0x21u || b == 0x22u || b == 0xA3u) {
+        ssd_cmd_pending = b;
+        ssd_cmd_args_left = 2;
+        ssd_cmd_arg_idx = 0;
+    } else if (b == 0x29u || b == 0x2Au) {
+        ssd_cmd_pending = b;
+        ssd_cmd_args_left = 5;
+        ssd_cmd_arg_idx = 0;
+    } else if (b == 0x26u || b == 0x27u) {
+        ssd_cmd_pending = b;
+        ssd_cmd_args_left = 6;
+        ssd_cmd_arg_idx = 0;
+    }
+}
+
+static void ssd1306_write_data(uint8_t b)
+{
+    if (ssd_page < SSD1306_PAGES && ssd_col < SSD1306_MAX_W) {
+        ssd_gddram[ssd_page * SSD1306_MAX_W + ssd_col] = b;
+        ssd_dirty_since_cap = true;
+    }
+    ssd_data_bytes++;
+    if (ssd_mem_mode == 0) { // Horizontal
+        if (ssd_col >= ssd_col_end) {
+            ssd_col = ssd_col_start;
+            ssd_page = (ssd_page >= ssd_page_end) ? ssd_page_start : (uint8_t)(ssd_page + 1);
+        } else {
+            ssd_col++;
+        }
+    } else if (ssd_mem_mode == 1) { // Vertical
+        if (ssd_page >= ssd_page_end) {
+            ssd_page = ssd_page_start;
+            ssd_col = (ssd_col >= ssd_col_end) ? ssd_col_start : (uint8_t)(ssd_col + 1);
+        } else {
+            ssd_page++;
+        }
+    } else { // Page addressing
+        ssd_col = (uint8_t)((ssd_col + 1) & 0x7Fu);
+    }
+}
+
+static void ssd1306_i2c_byte(uint8_t b)
+{
+    if (ssd_ctrl_next) {
+        ssd_co = (b & 0x80u) != 0;
+        ssd_dc = (b & 0x40u) != 0;
+        ssd_ctrl_next = false;
+        return;
+    }
+    if (ssd_dc) ssd1306_write_data(b);
+    else ssd1306_exec_cmd(b);
+    if (ssd_co) ssd_ctrl_next = true;
+}
+
+static int i2c_master_level(int pin)
+{
+    if (pin < 0 || pin > 15) return 1;
+    if (pin_func(pin) == gpio_func_of(pin) && ((gpio_en >> pin) & 1u)) {
+        if (!((gpio_out >> pin) & 1u)) return 0;
+    }
+    return 1;
+}
+
+static void ssd_set_ack(int low)
+{
+    if (ssd_sda_pin < 0 || ssd_sda_pin > 15) return;
+    ext_level[ssd_sda_pin] = low ? 0 : -1;
+    if (low) level_now &= ~(1u << ssd_sda_pin);
+    else if (pin_level(ssd_sda_pin)) level_now |= (1u << ssd_sda_pin);
+    else level_now &= ~(1u << ssd_sda_pin);
+}
+
+static void ssd1306_spi_byte(uint8_t b, int dc)
+{
+    ssd_i2c_bytes++;
+    if (dc) ssd1306_write_data(b);
+    else ssd1306_exec_cmd(b);
+}
+
+static void soc_bitbang_spi_step(void)
+{
+    if (st_enabled && st_bus_mode == ST_BUS_BITBANG && st_mosi_pin >= 0 && st_sck_pin >= 0) {
+        bool cs_active = (st_cs_pin < 0) || (pin_level(st_cs_pin) == 0);
+        int sck = pin_level(st_sck_pin);
+        if (!cs_active) {
+            st_bb_bits = 0;
+            st_bb_shift = 0;
+        } else if (st_bb_prev_sck == 0 && sck == 1) {
+            st_bb_shift = (uint8_t)((st_bb_shift << 1) | (uint8_t)(pin_level(st_mosi_pin) & 1));
+            st_bb_bits++;
+            if (st_bb_bits == 8) {
+                int dc = (st_dc_pin >= 0) ? (pin_level(st_dc_pin) & 1) : 1;
+                hspi_tx_bytes++;
+                st7735_feed_byte(st_bb_shift, dc);
+                st_bb_bits = 0;
+                st_bb_shift = 0;
+            }
+        }
+        st_bb_prev_sck = sck;
+    }
+    if (ssd_enabled && ssd_bus_mode == SSD_BUS_BITBANG_SPI && ssd_mosi_pin >= 0 && ssd_sck_pin >= 0) {
+        bool cs_active = (ssd_cs_pin < 0) || (pin_level(ssd_cs_pin) == 0);
+        int sck = pin_level(ssd_sck_pin);
+        if (!cs_active) {
+            ssd_bb_bits = 0;
+            ssd_bb_shift = 0;
+        } else if (ssd_bb_prev_sck == 0 && sck == 1) {
+            ssd_bb_shift = (uint8_t)((ssd_bb_shift << 1) | (uint8_t)(pin_level(ssd_mosi_pin) & 1));
+            ssd_bb_bits++;
+            if (ssd_bb_bits == 8) {
+                int dc = (ssd_dc_pin >= 0) ? (pin_level(ssd_dc_pin) & 1) : 1;
+                ssd1306_spi_byte(ssd_bb_shift, dc);
+                ssd_bb_bits = 0;
+                ssd_bb_shift = 0;
+            }
+        }
+        ssd_bb_prev_sck = sck;
+    }
+}
+
+static void soc_i2c_feed(int sda, int scl)
+{
+    if (!ssd_enabled || ssd_bus_mode != SSD_BUS_I2C) return;
+    if (sda == i2c_prev_sda && scl == i2c_prev_scl) return;
+
+    if (scl == 1 && i2c_prev_scl == 1 && i2c_prev_sda == 1 && sda == 0) {
+        // START / Repeated START
+        i2c_state = I2C_ADDR;
+        i2c_bits = 0;
+        i2c_shift = 0;
+        ssd_ctrl_next = true;
+        ssd_co = false;
+        ssd_dc = false;
+        ssd_set_ack(0);
+    } else if (scl == 1 && i2c_prev_scl == 1 && i2c_prev_sda == 0 && sda == 1) {
+        // STOP
+        i2c_state = I2C_IDLE;
+        i2c_bits = 0;
+        ssd_set_ack(0);
+    } else if (i2c_prev_scl == 0 && scl == 1) {
+        // SCL rising: sample bit
+        if (i2c_state == I2C_ADDR || i2c_state == I2C_DATA) {
+            i2c_shift = (uint8_t)((i2c_shift << 1) | (uint8_t)sda);
+            i2c_bits++;
+        }
+    } else if (i2c_prev_scl == 1 && scl == 0) {
+        // SCL falling: drive or release ACK
+        if ((i2c_state == I2C_ADDR || i2c_state == I2C_DATA) && i2c_bits == 8) {
+            if (i2c_state == I2C_ADDR) {
+                if (((i2c_shift >> 1) == ssd_addr) && ((i2c_shift & 1u) == 0)) {
+                    ssd_set_ack(1);
+                    i2c_state = I2C_ACK_ADDR;
+                } else {
+                    ssd_set_ack(0);
+                    i2c_state = I2C_IGNORE;
+                }
+            } else {
+                ssd_i2c_bytes++;
+                ssd1306_i2c_byte(i2c_shift);
+                ssd_set_ack(1);
+                i2c_state = I2C_ACK_DATA;
+            }
+            i2c_bits = 0;
+            i2c_shift = 0;
+        } else if (i2c_state == I2C_ACK_ADDR || i2c_state == I2C_ACK_DATA) {
+            ssd_set_ack(0);
+            i2c_state = I2C_DATA;
+        }
+    }
+    i2c_prev_sda = sda;
+    i2c_prev_scl = scl;
+}
+
+static void soc_i2c_step(void)
+{
+    if (!ssd_enabled || ssd_bus_mode != SSD_BUS_I2C || ssd_sda_pin < 0 || ssd_scl_pin < 0) return;
+    soc_i2c_feed(i2c_master_level(ssd_sda_pin), i2c_master_level(ssd_scl_pin));
+}
+
+static inline float ssd_srgb_to_linear(float c)
+{
+    return c <= 0.04045f ? c / 12.92f : powf((c + 0.055f) / 1.055f, 2.4f);
+}
+
+static inline float ssd_linear_to_srgb(float l)
+{
+    if (l <= 0.0f) return 0.0f;
+    if (l >= 1.0f) return 1.0f;
+    return l <= 0.0031308f ? l * 12.92f : 1.055f * powf(l, 1.0f / 2.4f) - 0.055f;
+}
+
+static inline void ssd_lit_rgb(uint32_t base_rgb, float level, uint8_t out[3])
+{
+    if (level <= 0.0f) {
+        out[0] = 0; out[1] = 0; out[2] = 0;
+        return;
+    }
+    if (level >= 1.0f) {
+        out[0] = (uint8_t)((base_rgb >> 16) & 0xFFu);
+        out[1] = (uint8_t)((base_rgb >> 8) & 0xFFu);
+        out[2] = (uint8_t)(base_rgb & 0xFFu);
+        return;
+    }
+    for (int ch = 0; ch < 3; ch++) {
+        int sh = 16 - 8 * ch;
+        float lin = ssd_srgb_to_linear((float)((base_rgb >> sh) & 0xFFu) / 255.0f) * level;
+        float srgb = ssd_linear_to_srgb(lin);
+        int v = (int)(srgb * 255.0f + 0.5f);
+        out[ch] = (uint8_t)(v < 0 ? 0 : (v > 255 ? 255 : v));
+    }
+}
+
+bool soc_ssd1306_is_enabled(void)
+{
+    return ssd_enabled;
+}
+
+void soc_ssd1306_render_argb(uint32_t *dst, int *out_w, int *out_h)
+{
+    int ow = (ssd_rot & 1) ? ssd_h : ssd_w;
+    int oh = (ssd_rot & 1) ? ssd_w : ssd_h;
+    if (out_w) *out_w = ow;
+    if (out_h) *out_h = oh;
+    if (!dst) return;
+    if (ssd_display_on && ssd_mux_ratio >= 32 && ssd_dirty_since_cap) {
+        ssd1306_capture_plane();
+    }
+    // Collect most recent snapshot per distinct contrast within the recent window (matches desktop/device_host.h)
+    uint64_t tnow = now_us();
+    const SsdPlaneSnap *planes[4];
+    int n_planes = 0;
+    for (int step = 0; step < SSD1306_PLANE_HIST && n_planes < 4; step++) {
+        int idx = (ssd_hist_head - 1 - step + SSD1306_PLANE_HIST) % SSD1306_PLANE_HIST;
+        const SsdPlaneSnap *sp = &ssd_hist[idx];
+        if (!sp->valid) continue;
+        if (tnow >= sp->ts_us && (tnow - sp->ts_us) > SSD1306_GREY_WINDOW_US) continue;
+        bool dup = false;
+        for (int k = 0; k < n_planes; k++) {
+            if (planes[k]->contrast == sp->contrast) { dup = true; break; }
+        }
+        if (!dup) planes[n_planes++] = sp;
+    }
+    for (int y = 0; y < ssd_h; y++) {
+        uint32_t base_rgb = 0x5AC8FFu;
+        if (ssd_color_mode == SSD_COLOR_YELLOW_BLUE) base_rgb = (y < 16) ? 0xFFD23Cu : 0x5AC8FFu;
+        else if (ssd_color_mode == SSD_COLOR_WHITE)  base_rgb = 0xF2F6FFu;
+        else if (ssd_color_mode == SSD_COLOR_BLUE)   base_rgb = 0x4CC3FFu;
+        else                                         base_rgb = 0xFFD23Cu;
+        for (int x = 0; x < ssd_w; x++) {
+            float level = 0.0f;
+            if (n_planes >= 2) {
+                float sum = 0.0f;
+                for (int k = 0; k < n_planes; k++) {
+                    if (planes[k]->bits[y * SSD1306_MAX_W + x]) {
+                        sum += (float)planes[k]->contrast / 255.0f;
+                    }
+                }
+                level = sum / (float)n_planes;
+            } else {
+                level = ssd1306_eval_pixel(x, y) ? ((float)ssd_contrast / 255.0f) : 0.0f;
+            }
+            uint8_t rgb[3];
+            ssd_lit_rgb(base_rgb, level, rgb);
+            int dx = x, dy = y;
+            if (ssd_rot == 1)      { dx = ssd_h - 1 - y; dy = x; }
+            else if (ssd_rot == 2) { dx = ssd_w - 1 - x; dy = ssd_h - 1 - y; }
+            else if (ssd_rot == 3) { dx = y;             dy = ssd_w - 1 - x; }
+            dst[dy * ow + dx] = 0xFF000000u | ((uint32_t)rgb[0] << 16) | ((uint32_t)rgb[1] << 8) | (uint32_t)rgb[2];
+        }
+    }
+}
+
+
+// ---- Zero-dependency RGB24 PNG writer (uncompressed zlib stored DEFLATE blocks) ----
+static uint32_t png_crc32_update(uint32_t crc, const uint8_t *buf, size_t len)
+{
+    for (size_t i = 0; i < len; i++) {
+        crc ^= buf[i];
+        for (int b = 0; b < 8; b++)
+            crc = (crc & 1u) ? (0xEDB88320u ^ (crc >> 1)) : (crc >> 1);
+    }
+    return crc;
+}
+
+static void png_be32(uint8_t *p, uint32_t v)
+{
+    p[0] = (uint8_t)(v >> 24); p[1] = (uint8_t)(v >> 16);
+    p[2] = (uint8_t)(v >> 8);  p[3] = (uint8_t)(v);
+}
+
+static void png_write_chunk(FILE *f, const char type[4], const uint8_t *data, uint32_t len)
+{
+    uint8_t hdr[8];
+    png_be32(hdr, len);
+    memcpy(hdr + 4, type, 4);
+    fwrite(hdr, 1, 8, f);
+    if (len > 0) fwrite(data, 1, len, f);
+    uint32_t crc = 0xFFFFFFFFu;
+    crc = png_crc32_update(crc, (const uint8_t *)type, 4);
+    if (len > 0) crc = png_crc32_update(crc, data, len);
+    uint8_t cbuf[4];
+    png_be32(cbuf, crc ^ 0xFFFFFFFFu);
+    fwrite(cbuf, 1, 4, f);
+}
+
+static bool save_argb_as_png(const char *path, const uint32_t *argb, int w, int h)
+{
+    if (!path || !*path || !argb || w <= 0 || h <= 0) return false;
+    size_t row_bytes = 1u + (size_t)w * 3u;
+    size_t raw_len = row_bytes * (size_t)h;
+    uint8_t *raw = (uint8_t *)malloc(raw_len);
+    if (!raw) return false;
+
+    uint32_t a = 1u, b = 0u;
+    for (int y = 0; y < h; y++) {
+        uint8_t *row = raw + (size_t)y * row_bytes;
+        row[0] = 0; // PNG filter type 0 (None)
+        for (int x = 0; x < w; x++) {
+            uint32_t px = argb[y * w + x];
+            row[1 + x * 3 + 0] = (uint8_t)((px >> 16) & 0xFFu);
+            row[1 + x * 3 + 1] = (uint8_t)((px >> 8)  & 0xFFu);
+            row[1 + x * 3 + 2] = (uint8_t)(px & 0xFFu);
+        }
+        for (size_t i = 0; i < row_bytes; i++) {
+            a = (a + row[i]) % 65521u;
+            b = (b + a) % 65521u;
+        }
+    }
+
+    size_t max_blk = 65535u;
+    size_t nblks = (raw_len + max_blk - 1u) / max_blk;
+    size_t zlen = 2u + raw_len + nblks * 5u + 4u;
+    uint8_t *zbuf = (uint8_t *)malloc(zlen);
+    if (!zbuf) { free(raw); return false; }
+
+    size_t zpos = 0;
+    zbuf[zpos++] = 0x78u; // CMF: deflate, 32K window
+    zbuf[zpos++] = 0x01u; // FLG: no dict, check bits valid (0x7801 % 31 == 0)
+    size_t rem = raw_len, off = 0;
+    while (rem > 0) {
+        size_t chunk = (rem > max_blk) ? max_blk : rem;
+        uint8_t bfinal = (rem <= max_blk) ? 1u : 0u;
+        zbuf[zpos++] = bfinal; // BTYPE = 00 (stored)
+        zbuf[zpos++] = (uint8_t)(chunk & 0xFFu);
+        zbuf[zpos++] = (uint8_t)((chunk >> 8) & 0xFFu);
+        uint16_t nlen = (uint16_t)(~chunk);
+        zbuf[zpos++] = (uint8_t)(nlen & 0xFFu);
+        zbuf[zpos++] = (uint8_t)((nlen >> 8) & 0xFFu);
+        memcpy(zbuf + zpos, raw + off, chunk);
+        zpos += chunk;
+        off += chunk;
+        rem -= chunk;
+    }
+    png_be32(zbuf + zpos, (b << 16) | a);
+    zpos += 4;
+    free(raw);
+
+    FILE *f = fopen(path, "wb");
+    if (!f) { free(zbuf); return false; }
+    static const uint8_t sig[8] = { 137, 80, 78, 71, 13, 10, 26, 10 };
+    fwrite(sig, 1, 8, f);
+    uint8_t ihdr[13];
+    png_be32(ihdr + 0, (uint32_t)w);
+    png_be32(ihdr + 4, (uint32_t)h);
+    ihdr[8] = 8;  // 8-bit
+    ihdr[9] = 2;  // Truecolor RGB
+    ihdr[10] = 0; ihdr[11] = 0; ihdr[12] = 0;
+    png_write_chunk(f, "IHDR", ihdr, 13);
+    png_write_chunk(f, "IDAT", zbuf, (uint32_t)zpos);
+    png_write_chunk(f, "IEND", NULL, 0);
+    fclose(f);
+    free(zbuf);
+    return true;
+}
+
+bool soc_st7735_save_png(const char *path)
+{
+    static uint32_t argb[ST7735_MAX_W * ST7735_MAX_H];
+    int w = 0, h = 0;
+    soc_st7735_render_argb(argb, &w, &h);
+    return save_argb_as_png(path, argb, w, h);
+}
+
+bool soc_ssd1306_save_png(const char *path)
+{
+    static uint32_t argb[SSD1306_MAX_W * SSD1306_MAX_H];
+    int w = 0, h = 0;
+    soc_ssd1306_render_argb(argb, &w, &h);
+    return save_argb_as_png(path, argb, w, h);
+}
+
+bool soc_ssd1306_save_ppm(const char *path)
+{
+    if (!path || !*path) return false;
+    static uint32_t argb[SSD1306_MAX_W * SSD1306_MAX_H];
+    int w = 0, h = 0;
+    soc_ssd1306_render_argb(argb, &w, &h);
+    FILE *f = fopen(path, "wb");
+    if (!f) return false;
+    fprintf(f, "P6\n%d %d\n255\n", w, h);
+    for (int i = 0; i < w * h; i++) {
+        uint32_t p = argb[i];
+        uint8_t rgb[3] = { (uint8_t)((p >> 16) & 0xFFu), (uint8_t)((p >> 8) & 0xFFu), (uint8_t)(p & 0xFFu) };
+        fwrite(rgb, 1, 3, f);
+    }
+    fclose(f);
+    return true;
+}
+
 // ---------------------------------------------------------------- DPORT / eFuse / WDEV
 static uint32_t efuse[4];
 // SDK 2.2.2-dev wDev_EnableTransmit writes these eight queue-control registers.
@@ -570,6 +1459,7 @@ static void peri_write(uint32_t off, uint32_t v)
     if (off >= 0x600 && off < 0x700) { timer_write(off - 0x600, v); return; }
     peri[off / 4] = v;
     switch (off) {
+    case 0x100: soc_hspi_command(v); break;                   // SPI1 (HSPI) CMD
     case 0x200: soc_flash_command(v); break;                  // SPI0 CMD
     case 0x768: gp16_out = v; gpio_eval(); break;
     case 0x774: gp16_en = v; pins_dirty = 1; gpio_eval(); break;
@@ -846,4 +1736,565 @@ void soc_power_on(void)
 {
     for (int i = 0; i <= 16; i++) ext_level[i] = -1;
     soc_reset(false);
+}
+
+// ---- Side-effect-free memory peek & pixel-canvas access watcher ----
+dbg_mem_watch_t g_mem_watch;
+
+bool emu_peek_byte(uint32_t a, uint8_t *out)
+{
+    if (a - DRAM_BASE < DRAM_SIZE) { *out = mem_dram[a - DRAM_BASE]; return true; }
+    if (a - IRAM_BASE < IRAM_SIZE) { *out = mem_iram[a - IRAM_BASE]; return true; }
+    if (a - FLASHMAP_BASE < FLASHMAP_SIZE) {
+        uint32_t fo = E.flash_map_off + (a - FLASHMAP_BASE);
+        if (E.flash && fo < E.flash_size) { *out = E.flash[fo]; return true; }
+        *out = 0xFF; return true;
+    }
+    if (a - ROM_BASE < ROM_SIZE) { *out = mem_rom[a - ROM_BASE]; return true; }
+    if (a - RTCMEM_BASE < RTCMEM_SIZE) { *out = mem_rtc[a - RTCMEM_BASE]; return true; }
+    if (a - PERI_BASE < PERI_SIZE) {
+        uint32_t off = a - PERI_BASE;
+        uint32_t w = (off / 4 < PERI_SIZE / 4) ? peri[off / 4] : 0;
+        *out = (uint8_t)((w >> ((off & 3) * 8)) & 0xFFu);
+        return true;
+    }
+    if (a - DPORT_BASE < DPORT_SIZE) {
+        uint32_t off = a - DPORT_BASE;
+        uint32_t w = (off / 4 < DPORT_SIZE / 4) ? dport[off / 4] : 0;
+        *out = (uint8_t)((w >> ((off & 3) * 8)) & 0xFFu);
+        return true;
+    }
+    *out = 0;
+    return false;
+}
+
+bool emu_peek_u32(uint32_t a, uint32_t *out)
+{
+    uint8_t b0, b1, b2, b3;
+    if (!emu_peek_byte(a, &b0) || !emu_peek_byte(a + 1, &b1) ||
+        !emu_peek_byte(a + 2, &b2) || !emu_peek_byte(a + 3, &b3)) {
+        *out = 0;
+        return false;
+    }
+    *out = (uint32_t)b0 | ((uint32_t)b1 << 8) | ((uint32_t)b2 << 16) | ((uint32_t)b3 << 24);
+    return true;
+}
+
+dbg_prof_t g_prof;
+
+bool emu_poke_byte(uint32_t a, uint8_t v)
+{
+    if (a - DRAM_BASE < DRAM_SIZE) { mem_dram[a - DRAM_BASE] = v; return true; }
+    if (a - IRAM_BASE < IRAM_SIZE) { mem_iram[a - IRAM_BASE] = v; return true; }
+    if (a - RTCMEM_BASE < RTCMEM_SIZE) { mem_rtc[a - RTCMEM_BASE] = v; return true; }
+    if (a - FLASHMAP_BASE < FLASHMAP_SIZE) {
+        uint32_t fo = E.flash_map_off + (a - FLASHMAP_BASE);
+        if (E.flash && fo < E.flash_size) { E.flash[fo] = v; E.flash_dirty = true; return true; }
+        return false;
+    }
+    if (a - PERI_BASE < PERI_SIZE) {
+        uint32_t off = a - PERI_BASE;
+        if (off / 4 < PERI_SIZE / 4) {
+            uint32_t sh = (off & 3u) * 8u;
+            peri[off / 4] = (peri[off / 4] & ~(0xFFu << sh)) | ((uint32_t)v << sh);
+            return true;
+        }
+        return false;
+    }
+    if (a - DPORT_BASE < DPORT_SIZE) {
+        uint32_t off = a - DPORT_BASE;
+        if (off / 4 < DPORT_SIZE / 4) {
+            uint32_t sh = (off & 3u) * 8u;
+            dport[off / 4] = (dport[off / 4] & ~(0xFFu << sh)) | ((uint32_t)v << sh);
+            return true;
+        }
+        return false;
+    }
+    return false;
+}
+
+// ---- Virtual Buzzer Module (Active + Passive, up to 4 concurrent) ----
+typedef struct {
+    buzzer_cfg_t cfg;
+    int          last_lv;
+    uint64_t     last_edge_tick;
+    uint64_t     hi_ticks;
+    uint64_t     lo_ticks;
+    double       meas_freq;
+    double       meas_duty;
+    double       phase;
+    bool         sounding;
+} buzzer_state_t;
+
+static buzzer_state_t g_buzz[MAX_BUZZERS];
+static bool g_buzz_inited = false;
+
+static void buzz_ensure_init(void)
+{
+    if (g_buzz_inited) return;
+    g_buzz_inited = true;
+    static const int DEF_PINS[MAX_BUZZERS] = { 15, 12, 13, 14 };
+    for (int i = 0; i < MAX_BUZZERS; i++) {
+        g_buzz[i].cfg.enabled = false;
+        g_buzz[i].cfg.type = (i == 0) ? BUZZ_ACTIVE : BUZZ_PASSIVE;
+        g_buzz[i].cfg.pin = DEF_PINS[i];
+        g_buzz[i].cfg.active_high = true;
+        g_buzz[i].cfg.active_freq = 2300; // classic active piezo buzzer resonant freq
+        g_buzz[i].meas_duty = 0.5;
+    }
+}
+
+void soc_buzzer_get_config(int idx, buzzer_cfg_t *out)
+{
+    buzz_ensure_init();
+    if (!out) return;
+    if (idx < 0 || idx >= MAX_BUZZERS) idx = 0;
+    *out = g_buzz[idx].cfg;
+}
+
+void soc_buzzer_set_config(int idx, const buzzer_cfg_t *cfg)
+{
+    buzz_ensure_init();
+    if (!cfg || idx < 0 || idx >= MAX_BUZZERS) return;
+    g_buzz[idx].cfg = *cfg;
+    if (g_buzz[idx].cfg.pin < 0) g_buzz[idx].cfg.pin = 0;
+    if (g_buzz[idx].cfg.pin > 16) g_buzz[idx].cfg.pin = 16;
+    if (g_buzz[idx].cfg.active_freq < 100) g_buzz[idx].cfg.active_freq = 100;
+    if (g_buzz[idx].cfg.active_freq > 16000) g_buzz[idx].cfg.active_freq = 16000;
+    g_buzz[idx].last_lv = (int)((level_now >> g_buzz[idx].cfg.pin) & 1u);
+    g_buzz[idx].last_edge_tick = 0;
+    g_buzz[idx].hi_ticks = 0;
+    g_buzz[idx].lo_ticks = 0;
+    g_buzz[idx].meas_freq = 0.0;
+    g_buzz[idx].sounding = false;
+}
+
+static void soc_buzzer_step(uint32_t lv)
+{
+    if (!g_buzz_inited) return;
+    for (int i = 0; i < MAX_BUZZERS; i++) {
+        buzzer_state_t *b = &g_buzz[i];
+        if (!b->cfg.enabled) { b->sounding = false; continue; }
+        int nl = (int)((lv >> b->cfg.pin) & 1u);
+        if (b->cfg.type == BUZZ_ACTIVE) {
+            b->last_lv = nl;
+            b->sounding = ((nl != 0) == b->cfg.active_high);
+        } else {
+            if (nl != b->last_lv) {
+                uint64_t now = E.tick;
+                if (b->last_edge_tick > 0 && now > b->last_edge_tick) {
+                    uint64_t dt = now - b->last_edge_tick;
+                    if (nl == 0) b->hi_ticks = dt;
+                    else         b->lo_ticks = dt;
+                    uint64_t per = b->hi_ticks + b->lo_ticks;
+                    if (per > 0 && b->hi_ticks > 0 && b->lo_ticks > 0) {
+                        double f = 160000000.0 / (double)per;
+                        double d = (double)b->hi_ticks / (double)per;
+                        if (d < 0.05) d = 0.05;
+                        if (d > 0.95) d = 0.95;
+                        b->meas_freq = f;
+                        b->meas_duty = d;
+                    }
+                }
+                b->last_edge_tick = now;
+                b->last_lv = nl;
+            }
+        }
+    }
+}
+
+bool soc_buzzer_any_sounding(void)
+{
+    if (!g_buzz_inited || !emu_is_loaded() || emu_is_paused()) return false;
+    uint64_t now = E.tick;
+    for (int i = 0; i < MAX_BUZZERS; i++) {
+        buzzer_state_t *b = &g_buzz[i];
+        if (!b->cfg.enabled) continue;
+        if (b->cfg.type == BUZZ_ACTIVE) {
+            if (((b->last_lv != 0) == b->cfg.active_high)) return true;
+        } else {
+            if (b->last_edge_tick > 0 && now >= b->last_edge_tick &&
+                (now - b->last_edge_tick) < 8000000ull &&
+                b->meas_freq >= 20.0 && b->meas_freq <= 18000.0)
+                return true;
+        }
+    }
+    return false;
+}
+
+void soc_buzzer_mix_audio(int16_t *dst, int samples, int sample_rate)
+{
+    if (!dst || samples <= 0 || sample_rate <= 0) return;
+    memset(dst, 0, (size_t)samples * sizeof(int16_t));
+    if (!g_buzz_inited || !emu_is_loaded() || emu_is_paused()) return;
+
+    uint64_t now = E.tick;
+    double freqs[MAX_BUZZERS] = { 0 };
+    double dutys[MAX_BUZZERS] = { 0.5, 0.5, 0.5, 0.5 };
+    int active_n = 0;
+
+    for (int i = 0; i < MAX_BUZZERS; i++) {
+        buzzer_state_t *b = &g_buzz[i];
+        if (!b->cfg.enabled) continue;
+        if (b->cfg.type == BUZZ_ACTIVE) {
+            if ((b->last_lv != 0) == b->cfg.active_high) {
+                freqs[i] = (double)b->cfg.active_freq;
+                dutys[i] = 0.5;
+                active_n++;
+            }
+        } else {
+            if (b->last_edge_tick > 0 && now >= b->last_edge_tick &&
+                (now - b->last_edge_tick) < 8000000ull &&
+                b->meas_freq >= 20.0 && b->meas_freq <= 18000.0) {
+                freqs[i] = b->meas_freq;
+                dutys[i] = b->meas_duty;
+                active_n++;
+            }
+        }
+    }
+    if (active_n == 0) return;
+
+    double inv_sr = 1.0 / (double)sample_rate;
+    for (int s = 0; s < samples; s++) {
+        int32_t acc = 0;
+        for (int i = 0; i < MAX_BUZZERS; i++) {
+            if (freqs[i] <= 0.0) continue;
+            buzzer_state_t *b = &g_buzz[i];
+            b->phase += freqs[i] * inv_sr;
+            if (b->phase >= 1.0) b->phase -= floor(b->phase);
+            acc += (b->phase < dutys[i]) ? 4200 : -4200;
+        }
+        if (acc > 32767) acc = 32767;
+        if (acc < -32768) acc = -32768;
+        dst[s] = (int16_t)acc;
+    }
+}
+
+// ---------------------------------------------------------------- 8-Channel Logic Analyzer
+static struct {
+    bool        enabled;
+    uint32_t    div;         // 80 MHz / div (1 = 80 MHz, 2 = 40 MHz, ..., 8192 = 9.77 kHz)
+    int         trig_mode;   // LA_TRIG_FREE .. LA_TRIG_ANY
+    int         trig_pin;    // 0..16
+    bool        armed;
+    bool        triggered;
+    uint64_t    trig_tick;
+    int         post_rem;
+    uint32_t    last_mask;
+    uint64_t    last_sample_tick;
+    int         max_edges;   // <= LA_RING_SIZE (0 => LA_RING_SIZE)
+    uint64_t    max_dur_us;  // rolling duration cap in us (0 => unlimited)
+    int         head;        // next write index
+    int         count;       // valid entries (<= LA_RING_SIZE)
+    la_sample_t ring[LA_RING_SIZE];
+} g_la = { .div = 1, .trig_mode = LA_TRIG_FREE, .trig_pin = 14, .max_edges = LA_RING_SIZE, .max_dur_us = 0 };
+
+static void la_evict(uint64_t now_tick)
+{
+    int cap = (g_la.max_edges > 0 && g_la.max_edges <= LA_RING_SIZE) ? g_la.max_edges : LA_RING_SIZE;
+    if (g_la.count > cap) g_la.count = cap;
+    if (g_la.max_dur_us > 0 && g_la.count > 0) {
+        uint64_t max_ticks = g_la.max_dur_us * 160ull;
+        uint64_t cutoff = (now_tick > max_ticks) ? (now_tick - max_ticks) : 0;
+        while (g_la.count > 1) {
+            int oldest = (g_la.head - g_la.count + LA_RING_SIZE) % LA_RING_SIZE;
+            int next   = (oldest + 1) % LA_RING_SIZE;
+            if (g_la.ring[next].tick <= cutoff) {
+                g_la.count--;
+            } else {
+                break;
+            }
+        }
+        int oldest = (g_la.head - g_la.count + LA_RING_SIZE) % LA_RING_SIZE;
+        if (g_la.ring[oldest].tick < cutoff) {
+            g_la.ring[oldest].tick = cutoff;
+        }
+    }
+}
+
+static void la_push_raw(uint64_t tick, uint32_t mask)
+{
+    uint64_t step = (uint64_t)(g_la.div ? g_la.div : 1u) * 2ull; // 160 MHz ticks per sample
+    uint64_t qtick = (tick / step) * step;
+    if (g_la.count > 0) {
+        int prev_i = (g_la.head - 1 + LA_RING_SIZE) % LA_RING_SIZE;
+        if (g_la.ring[prev_i].tick == qtick) {
+            // Same sample bucket at current capture rate: overwrite with latest sampled state
+            g_la.ring[prev_i].gpio_mask = mask;
+            g_la.last_mask = mask;
+            g_la.last_sample_tick = qtick;
+            la_evict(qtick);
+            return;
+        }
+    }
+    g_la.ring[g_la.head].tick = qtick;
+    g_la.ring[g_la.head].gpio_mask = mask;
+    g_la.head = (g_la.head + 1) % LA_RING_SIZE;
+    if (g_la.count < LA_RING_SIZE) g_la.count++;
+    g_la.last_mask = mask;
+    g_la.last_sample_tick = qtick;
+    la_evict(qtick);
+}
+
+static void soc_la_step(uint32_t gpio_levels, uint32_t changed)
+{
+    if (!g_la.enabled || !changed) return;
+    if (g_la.trig_mode != LA_TRIG_FREE) {
+        if (!g_la.armed && !g_la.triggered) return;
+        if (g_la.armed && !g_la.triggered) {
+            uint32_t bit = 1u << (g_la.trig_pin & 31);
+            if (changed & bit) {
+                bool lv = (gpio_levels & bit) != 0;
+                bool hit = (g_la.trig_mode == LA_TRIG_ANY) ||
+                           (g_la.trig_mode == LA_TRIG_RISE && lv) ||
+                           (g_la.trig_mode == LA_TRIG_FALL && !lv);
+                if (hit) {
+                    g_la.triggered = true;
+                    g_la.armed = false;
+                    uint64_t step = (uint64_t)(g_la.div ? g_la.div : 1u) * 2ull;
+                    g_la.trig_tick = (E.tick / step) * step;
+                    int cap_e = (g_la.max_edges > 0 && g_la.max_edges <= LA_RING_SIZE) ? g_la.max_edges : LA_RING_SIZE; g_la.post_rem = cap_e / 2;
+                }
+            }
+        }
+        la_push_raw(E.tick, gpio_levels);
+        if (g_la.triggered) {
+            if (--g_la.post_rem <= 0) g_la.enabled = false;
+        }
+    } else {
+        la_push_raw(E.tick, gpio_levels);
+    }
+}
+
+void soc_la_set_enabled(bool en)
+{
+    g_la.enabled = en;
+    if (en) {
+        if (g_la.trig_mode != LA_TRIG_FREE && !g_la.triggered) g_la.armed = true;
+        if (g_la.count == 0) la_push_raw(E.tick, level_now);
+    }
+}
+
+bool soc_la_is_enabled(void) { return g_la.enabled; }
+
+void soc_la_set_div(uint32_t div)
+{
+    if (div < 1u) div = 1u;
+    if (div > 8192u) div = 8192u;
+    g_la.div = div;
+}
+
+uint32_t soc_la_get_div(void) { return g_la.div ? g_la.div : 1u; }
+
+void soc_la_set_cap(int max_edges, uint64_t max_dur_us)
+{
+    if (max_edges <= 0 || max_edges > LA_RING_SIZE) max_edges = LA_RING_SIZE;
+    if (max_edges < 16) max_edges = 16;
+    g_la.max_edges = max_edges;
+    g_la.max_dur_us = max_dur_us;
+    la_evict(E.tick);
+}
+
+void soc_la_get_cap(int *max_edges, uint64_t *max_dur_us)
+{
+    int cap = (g_la.max_edges > 0 && g_la.max_edges <= LA_RING_SIZE) ? g_la.max_edges : LA_RING_SIZE;
+    if (max_edges) *max_edges = cap;
+    if (max_dur_us) *max_dur_us = g_la.max_dur_us;
+}
+
+void soc_la_set_trigger(int mode, int pin)
+{
+    if (mode < LA_TRIG_FREE || mode > LA_TRIG_ANY) mode = LA_TRIG_FREE;
+    if (pin < 0 || pin > 16) pin = 14;
+    g_la.trig_mode = mode;
+    g_la.trig_pin = pin;
+    g_la.triggered = false;
+    g_la.trig_tick = 0;
+    g_la.armed = (mode != LA_TRIG_FREE) && g_la.enabled;
+}
+
+void soc_la_get_trigger(int *mode, int *pin, bool *triggered, bool *armed, uint64_t *trig_tick_out)
+{
+    if (mode) *mode = g_la.trig_mode;
+    if (pin) *pin = g_la.trig_pin;
+    if (triggered) *triggered = g_la.triggered;
+    if (armed) *armed = g_la.armed;
+    if (trig_tick_out) *trig_tick_out = g_la.trig_tick;
+}
+
+void soc_la_arm(void)
+{
+    g_la.head = 0;
+    g_la.count = 0;
+    g_la.triggered = false;
+    g_la.trig_tick = 0;
+    g_la.enabled = true;
+    g_la.armed = (g_la.trig_mode != LA_TRIG_FREE);
+    la_push_raw(E.tick, level_now);
+}
+
+void soc_la_clear(void)
+{
+    g_la.head = 0;
+    g_la.count = 0;
+    g_la.triggered = false;
+    g_la.trig_tick = 0;
+    g_la.armed = (g_la.trig_mode != LA_TRIG_FREE) && g_la.enabled;
+    if (g_la.enabled) la_push_raw(E.tick, level_now);
+}
+
+int soc_la_snapshot(la_sample_t *out, int max_n, uint64_t *now_tick_out)
+{
+    if (g_la.enabled && g_la.max_dur_us > 0) la_evict(E.tick);
+    if (now_tick_out) *now_tick_out = E.tick;
+    if (!out || max_n <= 0 || g_la.count <= 0) return 0;
+    int n = g_la.count;
+    if (n > max_n) n = max_n;
+    int start = (g_la.head - n + LA_RING_SIZE) % LA_RING_SIZE;
+    for (int i = 0; i < n; i++) {
+        out[i] = g_la.ring[(start + i) % LA_RING_SIZE];
+    }
+    return n;
+}
+
+uint32_t soc_la_live_mask(void) { return level_now; }
+
+bool soc_la_save_vcd(const char *path, const int ch_pins[LA_CHANNELS], const char *const ch_names[LA_CHANNELS])
+{
+    if (!path || !ch_pins || g_la.count <= 0) return false;
+    FILE *f = fopen(path, "w");
+    if (!f) return false;
+    fprintf(f, "$version esp8266emu Logic Analyzer (80MHz/%u) $end\n", (unsigned)soc_la_get_div());
+    fprintf(f, "$timescale 1ns $end\n");
+    fprintf(f, "$scope module esp8266 $end\n");
+    for (int c = 0; c < LA_CHANNELS; c++) {
+        char id = (char)('!' + c);
+        const char *nm = (ch_names && ch_names[c]) ? ch_names[c] : "CH";
+        fprintf(f, "$var wire 1 %c %s_GPIO%d $end\n", id, nm, ch_pins[c]);
+    }
+    fprintf(f, "$upscope $end\n");
+    fprintf(f, "$enddefinitions $end\n");
+
+    int start = (g_la.head - g_la.count + LA_RING_SIZE) % LA_RING_SIZE;
+    uint64_t t0 = g_la.ring[start].tick;
+    uint32_t prev = 0xFFFFFFFFu;
+    for (int i = 0; i < g_la.count; i++) {
+        la_sample_t s = g_la.ring[(start + i) % LA_RING_SIZE];
+        uint64_t ns = (s.tick >= t0) ? ((s.tick - t0) * 1000ull / 160ull) : 0ull;
+        if (i == 0) {
+            fprintf(f, "#0\n$dumpvars\n");
+            for (int c = 0; c < LA_CHANNELS; c++) {
+                int lv = (s.gpio_mask >> (ch_pins[c] & 31)) & 1;
+                fprintf(f, "%d%c\n", lv, (char)('!' + c));
+            }
+            fprintf(f, "$end\n");
+            prev = s.gpio_mask;
+        } else {
+            bool any = false;
+            for (int c = 0; c < LA_CHANNELS; c++) {
+                int b = ch_pins[c] & 31;
+                if (((s.gpio_mask ^ prev) >> b) & 1u) { any = true; break; }
+            }
+            if (!any) continue;
+            fprintf(f, "#%llu\n", (unsigned long long)ns);
+            for (int c = 0; c < LA_CHANNELS; c++) {
+                int b = ch_pins[c] & 31;
+                if (((s.gpio_mask ^ prev) >> b) & 1u) {
+                    int lv = (s.gpio_mask >> b) & 1;
+                    fprintf(f, "%d%c\n", lv, (char)('!' + c));
+                }
+            }
+            prev = s.gpio_mask;
+        }
+    }
+    fclose(f);
+    return true;
+}
+
+bool soc_la_save_csv(const char *path, const int ch_pins[LA_CHANNELS], const char *const ch_names[LA_CHANNELS], bool with_timestamp)
+{
+    if (!path || !ch_pins || g_la.count <= 0) return false;
+    FILE *f = fopen(path, "w");
+    if (!f) return false;
+
+    if (with_timestamp) fprintf(f, "time_us,");
+    for (int c = 0; c < LA_CHANNELS; c++) {
+        const char *nm = (ch_names && ch_names[c]) ? ch_names[c] : "CH";
+        fprintf(f, "%s_GPIO%d%s", nm, ch_pins[c], (c + 1 < LA_CHANNELS) ? "," : "\n");
+    }
+
+    int start = (g_la.head - g_la.count + LA_RING_SIZE) % LA_RING_SIZE;
+    uint64_t t0 = g_la.ring[start].tick;
+    if (with_timestamp) {
+        // Edge-based CSV with exact microsecond timestamps
+        for (int i = 0; i < g_la.count; i++) {
+            la_sample_t s = g_la.ring[(start + i) % LA_RING_SIZE];
+            double us = (s.tick >= t0) ? ((double)(s.tick - t0) / 160.0) : 0.0;
+            fprintf(f, "%.3f,", us);
+            for (int c = 0; c < LA_CHANNELS; c++) {
+                int lv = (int)((s.gpio_mask >> (ch_pins[c] & 31)) & 1u);
+                fprintf(f, "%d%s", lv, (c + 1 < LA_CHANNELS) ? "," : "\n");
+            }
+        }
+    } else {
+        // Uniform-rate CSV at 80 MHz / div (capped at 1,000,000 rows)
+        uint64_t step = (uint64_t)soc_la_get_div() * 2ull;
+        uint64_t t_end = g_la.ring[(start + g_la.count - 1) % LA_RING_SIZE].tick;
+        uint64_t t_begin = t0;
+        const uint64_t MAX_ROWS = 1000000ull;
+        if (t_end > t_begin && (t_end - t_begin) / step > MAX_ROWS) {
+            t_begin = t_end - MAX_ROWS * step;
+        }
+        int idx = 0;
+        uint32_t cur = g_la.ring[start].gpio_mask;
+        for (uint64_t t = t_begin; t <= t_end; t += step) {
+            while (idx < g_la.count && g_la.ring[(start + idx) % LA_RING_SIZE].tick <= t) {
+                cur = g_la.ring[(start + idx) % LA_RING_SIZE].gpio_mask;
+                idx++;
+            }
+            for (int c = 0; c < LA_CHANNELS; c++) {
+                int lv = (int)((cur >> (ch_pins[c] & 31)) & 1u);
+                fprintf(f, "%d%s", lv, (c + 1 < LA_CHANNELS) ? "," : "\n");
+            }
+        }
+    }
+    fclose(f);
+    return true;
+}
+
+bool soc_la_save_raw(const char *path, const int ch_pins[LA_CHANNELS])
+{
+    if (!path || !ch_pins || g_la.count <= 0) return false;
+    FILE *f = fopen(path, "wb");
+    if (!f) return false;
+
+    int start = (g_la.head - g_la.count + LA_RING_SIZE) % LA_RING_SIZE;
+    uint64_t step = (uint64_t)soc_la_get_div() * 2ull;
+    uint64_t t0 = g_la.ring[start].tick;
+    uint64_t t_end = g_la.ring[(start + g_la.count - 1) % LA_RING_SIZE].tick;
+    uint64_t t_begin = t0;
+    const uint64_t MAX_BYTES = 1000000ull;
+    if (t_end > t_begin && (t_end - t_begin) / step > MAX_BYTES) {
+        t_begin = t_end - MAX_BYTES * step;
+    }
+
+    uint8_t chunk[4096];
+    size_t clen = 0;
+    int idx = 0;
+    uint32_t cur = g_la.ring[start].gpio_mask;
+    for (uint64_t t = t_begin; t <= t_end; t += step) {
+        while (idx < g_la.count && g_la.ring[(start + idx) % LA_RING_SIZE].tick <= t) {
+            cur = g_la.ring[(start + idx) % LA_RING_SIZE].gpio_mask;
+            idx++;
+        }
+        uint8_t byte = 0;
+        for (int c = 0; c < LA_CHANNELS; c++) {
+            if ((cur >> (ch_pins[c] & 31)) & 1u) byte |= (uint8_t)(1u << c);
+        }
+        chunk[clen++] = byte;
+        if (clen == sizeof chunk) { fwrite(chunk, 1, clen, f); clen = 0; }
+    }
+    if (clen > 0) fwrite(chunk, 1, clen, f);
+    fclose(f);
+    return true;
 }

@@ -113,6 +113,7 @@ typedef struct {
     bool trace;
     bool strict;            // stop on unimplemented ROM entry instead of returning 0
     bool (*entry_hook)(uint32_t pc); // optional, checked before each guest instruction
+    bool (*dbg_hook)(uint32_t pc);   // optional debugger breakpoint/step hook (0 overhead when NULL)
     void (*guest_service)(void);    // deferred work at the normal SDK scheduler boundary
 } emu_t;
 
@@ -157,6 +158,89 @@ uint64_t now_us(void);
 void soc_set_input(int pin, int level);   // external drive: 0/1, -1 = released (pull-up)
 void soc_uart_rx(int u, const uint8_t *d, int n);
 void soc_flash_command(uint32_t cmd);
+void soc_hspi_command(uint32_t cmd);
+enum { ST_BUS_HSPI = 0, ST_BUS_BITBANG = 1 };
+enum { SSD_BUS_I2C = 0, SSD_BUS_HSPI = 1, SSD_BUS_BITBANG_SPI = 2 };
+enum { SSD_COLOR_YELLOW_BLUE = 0, SSD_COLOR_WHITE = 1, SSD_COLOR_BLUE = 2, SSD_COLOR_YELLOW = 3 };
+
+typedef struct {
+    bool enabled;
+    int  bus_mode;      // ST_BUS_HSPI or ST_BUS_BITBANG
+    int  dc_pin;        // default 5
+    int  cs_pin;        // default 4 (-1 = always active)
+    int  mosi_pin;      // default 13 (bit-banged SPI)
+    int  sck_pin;       // default 14 (bit-banged SPI)
+    int  w, h;          // default 128x128
+    int  rotation;      // 0=0, 1=90, 2=180, 3=270 deg CW
+} st7735_cfg_t;
+
+typedef struct {
+    bool    enabled;
+    int     bus_mode;   // SSD_BUS_I2C, SSD_BUS_HSPI, SSD_BUS_BITBANG_SPI
+    int     sda_pin;    // I2C SDA (default 2)
+    int     scl_pin;    // I2C SCL (default 12)
+    uint8_t addr;       // I2C 7-bit address (default 0x3C)
+    int     mosi_pin;   // SPI MOSI (default 13)
+    int     sck_pin;    // SPI SCK  (default 14)
+    int     dc_pin;     // SPI D/C  (default 5)
+    int     cs_pin;     // SPI CS   (default 15, -1 = always active)
+    int     w, h;       // 128x64, 128x32, 64x48
+    int     color_mode; // SSD_COLOR_*
+    int     rotation;   // 0=0, 1=90, 2=180, 3=270 deg CW
+} ssd1306_cfg_t;
+
+void soc_st7735_config(int dc_pin, int cs_pin, int w, int h);
+void soc_st7735_config_ex(const st7735_cfg_t *cfg);
+void soc_st7735_get_config(st7735_cfg_t *out);
+void soc_st7735_clear(void);
+bool soc_st7735_is_enabled(void);
+bool soc_st7735_save_ppm(const char *path);
+bool soc_st7735_save_png(const char *path);
+void soc_hspi_stats(uint64_t *tx_bytes, uint64_t *pixels);
+void soc_ssd1306_config(bool enabled, int sda_pin, int scl_pin, uint8_t addr, int w, int h);
+void soc_ssd1306_config_ex(const ssd1306_cfg_t *cfg);
+void soc_ssd1306_get_config(ssd1306_cfg_t *out);
+void soc_ssd1306_clear(void);
+bool soc_ssd1306_save_ppm(const char *path);
+bool soc_ssd1306_save_png(const char *path);
+void soc_ssd1306_stats(uint64_t *i2c_bytes, uint64_t *data_bytes);
+bool soc_ssd1306_is_enabled(void);
+void soc_st7735_render_argb(uint32_t *dst, int *out_w, int *out_h);
+void soc_ssd1306_render_argb(uint32_t *dst, int *out_w, int *out_h);
+
+// Optional SDL2 interactive display window (built with -DHAVE_SDL2)
+enum { GUI_MODE_AUTO = 0, GUI_MODE_TFT = 1, GUI_MODE_OLED = 2, GUI_MODE_DUAL = 3 };
+enum {
+    GUI_ACT_NONE = 0,
+    GUI_ACT_QUIT = 1,
+    GUI_ACT_RESET = 2,
+    GUI_ACT_HARD_RESET = 3,
+    GUI_ACT_SNAPSHOT = 4,
+    GUI_ACT_REBOOT_FIRMWARE = 5,
+    GUI_ACT_CLOSE_FIRMWARE = 6,
+    GUI_ACT_SNAPSHOT_PNG = 7
+};
+#ifdef HAVE_SDL2
+bool gui_init(int mode, int scale, int fps, const char *title);
+int  gui_poll_and_render(uint64_t wall_now_ns);
+void gui_shutdown(void);
+#endif
+
+// Runtime firmware & emulation controls (host / main.c)
+bool        emu_is_loaded(void);
+const char *emu_get_firmware_name(void);
+bool        emu_load_firmware(const char *path, uint32_t offset, bool keep_existing, char *err, size_t err_cap);
+void        emu_close_firmware(void);
+bool        emu_save_flash_to(const char *path, char *err, size_t err_cap);
+double      emu_get_speed(void);
+void        emu_set_speed(double s);
+uint32_t    emu_get_insns_per_frame(void);
+void        emu_set_insns_per_frame(uint32_t n);
+bool        emu_is_paused(void);
+void        emu_set_paused(bool p);
+uint32_t    emu_get_cpu_mhz(void);
+void        emu_set_cpu_mhz(uint32_t mhz);
+void        emu_get_stats(uint64_t *cycles_out, uint64_t *virt_us_out, int *stage_out);
 uint32_t spi_flash_read(uint32_t addr, void *dst, uint32_t n);
 uint32_t spi_flash_write(uint32_t addr, const void *src, uint32_t n);
 uint32_t spi_flash_erase(uint32_t addr, uint32_t n);
@@ -183,3 +267,99 @@ void ev_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 void emu_halt(const char *fmt, ...) __attribute__((format(printf, 1, 2), noreturn));
 
 void emu_watchdog_reset(void) __attribute__((noreturn));
+
+// Debugger & Xtensa LX106 disassembler API
+#define EMU_MAX_BPS 16
+void     emu_dbg_step(uint32_t count);
+bool     emu_dbg_bp_add(uint32_t addr);
+bool     emu_dbg_bp_remove(uint32_t addr);
+bool     emu_dbg_bp_toggle(uint32_t addr);
+bool     emu_dbg_bp_has(uint32_t addr);
+void     emu_dbg_bp_clear(void);
+int      emu_dbg_bp_list(uint32_t *out, int cap);
+uint32_t emu_dbg_last_hit(void);
+int      emu_disasm_at(uint32_t pc, char *out, size_t cap);
+void     emu_dbg_dump_regs(void);
+
+// Live memory inspector & pixel-canvas access heatmap watcher
+#define DBG_MEM_MAX_SIZE 16384u
+typedef struct {
+    bool     active;
+    uint32_t base;
+    uint32_t size;
+    uint32_t r_cnt[DBG_MEM_MAX_SIZE];
+    uint32_t w_cnt[DBG_MEM_MAX_SIZE];
+} dbg_mem_watch_t;
+extern dbg_mem_watch_t g_mem_watch;
+
+bool emu_peek_byte(uint32_t addr, uint8_t *out);
+bool emu_peek_u32(uint32_t addr, uint32_t *out);
+bool emu_poke_byte(uint32_t addr, uint8_t val);
+
+// CPU Hotspot Profiler & Symbol Map (.map / .elf) API
+#define PROF_SLOTS 32768u
+typedef struct {
+    bool     active;
+    uint64_t total_hits;
+    uint32_t pc[PROF_SLOTS];
+    uint64_t hits[PROF_SLOTS];
+} dbg_prof_t;
+extern dbg_prof_t g_prof;
+
+typedef struct {
+    uint32_t addr;
+    uint64_t hits;
+    char     name[48];
+} prof_entry_t;
+
+void emu_prof_set_active(bool on);
+bool emu_prof_is_active(void);
+void emu_prof_reset(void);
+int  emu_prof_top(prof_entry_t *out, int max_out, uint64_t *total_out);
+
+int         emu_sym_load_map(const char *path, char *err, size_t err_cap);
+void        emu_sym_clear(void);
+int         emu_sym_count(void);
+const char *emu_sym_lookup(uint32_t addr, uint32_t *sym_addr_out);
+
+// Virtual Buzzer Module (Active + Passive, up to 4 concurrent)
+#define MAX_BUZZERS 4
+enum buzzer_type { BUZZ_ACTIVE = 0, BUZZ_PASSIVE = 1 };
+
+typedef struct {
+    bool enabled;
+    int  type;         // BUZZ_ACTIVE or BUZZ_PASSIVE
+    int  pin;          // 0..16
+    bool active_high;  // for BUZZ_ACTIVE: true = HIGH sounds, false = LOW sounds
+    int  active_freq;  // for BUZZ_ACTIVE: Hz (default 2300 Hz)
+} buzzer_cfg_t;
+
+void soc_buzzer_get_config(int idx, buzzer_cfg_t *out);
+void soc_buzzer_set_config(int idx, const buzzer_cfg_t *cfg);
+bool soc_buzzer_any_sounding(void);
+void soc_buzzer_mix_audio(int16_t *dst, int samples, int sample_rate);
+
+// 8-Channel Logic Analyzer Module (80 MHz / 2^n capture, trigger align, VCD/CSV/RAW export)
+#define LA_CHANNELS   8
+#define LA_RING_SIZE  16384
+typedef struct {
+    uint64_t tick;       // E.tick (1/160 us resolution)
+    uint32_t gpio_mask;  // bits 0..16 = live pin levels
+} la_sample_t;
+enum { LA_TRIG_FREE = 0, LA_TRIG_RISE = 1, LA_TRIG_FALL = 2, LA_TRIG_ANY = 3 };
+
+void     soc_la_set_enabled(bool en);
+bool     soc_la_is_enabled(void);
+void     soc_la_set_div(uint32_t div);  // 80 MHz / div (1, 2, 4, 8, ..., 8192)
+uint32_t soc_la_get_div(void);
+void     soc_la_set_cap(int max_edges, uint64_t max_dur_us); // 0 = default/unlimited
+void     soc_la_get_cap(int *max_edges, uint64_t *max_dur_us);
+void     soc_la_set_trigger(int mode, int pin);
+void     soc_la_get_trigger(int *mode, int *pin, bool *triggered, bool *armed, uint64_t *trig_tick_out);
+void     soc_la_arm(void);
+void     soc_la_clear(void);
+int      soc_la_snapshot(la_sample_t *out, int max_n, uint64_t *now_tick_out);
+uint32_t soc_la_live_mask(void);
+bool     soc_la_save_vcd(const char *path, const int ch_pins[LA_CHANNELS], const char *const ch_names[LA_CHANNELS]);
+bool     soc_la_save_csv(const char *path, const int ch_pins[LA_CHANNELS], const char *const ch_names[LA_CHANNELS], bool with_timestamp);
+bool     soc_la_save_raw(const char *path, const int ch_pins[LA_CHANNELS]);

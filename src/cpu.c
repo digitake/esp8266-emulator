@@ -180,36 +180,83 @@ static inline uint32_t nsa(uint32_t x)
     return y ? (uint32_t)__builtin_clz(y) - 1 : 31;
 }
 
+// Optional memory access watcher (zero overhead when inactive)
+static inline void dbg_watch_r(uint32_t a, uint32_t n)
+{
+    if (__builtin_expect(g_mem_watch.active, 0)) {
+        uint32_t off = a - g_mem_watch.base;
+        if (off < g_mem_watch.size) {
+            uint32_t end = off + n;
+            if (end > g_mem_watch.size) end = g_mem_watch.size;
+            for (uint32_t i = off; i < end; i++) g_mem_watch.r_cnt[i]++;
+        }
+    }
+}
+static inline void dbg_watch_w(uint32_t a, uint32_t n)
+{
+    if (__builtin_expect(g_mem_watch.active, 0)) {
+        uint32_t off = a - g_mem_watch.base;
+        if (off < g_mem_watch.size) {
+            uint32_t end = off + n;
+            if (end > g_mem_watch.size) end = g_mem_watch.size;
+            for (uint32_t i = off; i < end; i++) g_mem_watch.w_cnt[i]++;
+        }
+    }
+}
+
+static inline void dbg_prof_hit(uint32_t pc)
+{
+    if (__builtin_expect(g_prof.active, 0)) {
+        g_prof.total_hits++;
+        uint32_t key = pc & ~3u;
+        uint32_t h = (key * 2654435761u) >> (32 - 15);
+        for (uint32_t k = 0; k < 8; k++) {
+            uint32_t idx = (h + k) & (PROF_SLOTS - 1u);
+            if (g_prof.pc[idx] == key || g_prof.hits[idx] == 0) {
+                g_prof.pc[idx] = key;
+                g_prof.hits[idx]++;
+                return;
+            }
+        }
+    }
+}
+
 // Fast-path memory for DRAM/IRAM, everything else through soc.c.
 static inline uint32_t ld32(uint32_t a)
 {
+    dbg_watch_r(a, 4);
     if (a - DRAM_BASE < DRAM_SIZE) return rd32le(mem_dram + (a - DRAM_BASE));
     if (a - IRAM_BASE < IRAM_SIZE) return rd32le(mem_iram + (a - IRAM_BASE));
     return mem_ld32(a);
 }
 static inline void st32(uint32_t a, uint32_t v)
 {
+    dbg_watch_w(a, 4);
     if (a - DRAM_BASE < DRAM_SIZE) { memcpy(mem_dram + (a - DRAM_BASE), &v, 4); return; }
     if (a - IRAM_BASE < IRAM_SIZE) { memcpy(mem_iram + (a - IRAM_BASE), &v, 4); return; }
     mem_st32(a, v);
 }
 static inline uint32_t ld8(uint32_t a)
 {
+    dbg_watch_r(a, 1);
     if (a - DRAM_BASE < DRAM_SIZE) return mem_dram[a - DRAM_BASE];
     return mem_ld8(a);
 }
 static inline uint32_t ld16(uint32_t a)
 {
+    dbg_watch_r(a, 2);
     if (a - DRAM_BASE < DRAM_SIZE) { uint16_t v; memcpy(&v, mem_dram + (a - DRAM_BASE), 2); return v; }
     return mem_ld16(a);
 }
 static inline void st8(uint32_t a, uint32_t v)
 {
+    dbg_watch_w(a, 1);
     if (a - DRAM_BASE < DRAM_SIZE) { mem_dram[a - DRAM_BASE] = (uint8_t)v; return; }
     mem_st8(a, v);
 }
 static inline void st16(uint32_t a, uint32_t v)
 {
+    dbg_watch_w(a, 2);
     if (a - DRAM_BASE < DRAM_SIZE) { uint16_t h = (uint16_t)v; memcpy(mem_dram + (a - DRAM_BASE), &h, 2); return; }
     mem_st16(a, v);
 }
@@ -744,6 +791,7 @@ static KEEP_DISPATCH_SITES void cpu_block(unsigned budget, int observe)
     };
 #define FETCH() do { \
     pc=C.pc; \
+    if(observe && E.dbg_hook && E.dbg_hook(pc)) return; \
     if(observe && E.entry_hook && E.entry_hook(pc)) { E.cycles+=16; E.tick+=16*E.tpc; return; } \
     if(observe && (pc==E.sym_setup || pc==E.sym_loop || (E.watch_any && watch_test(pc)))) watch_hit(pc); \
     const uint8_t *p=fetch(pc); \
@@ -751,7 +799,8 @@ static KEEP_DISPATCH_SITES void cpu_block(unsigned budget, int observe)
     uint32_t raw=rd32le(p)&0xffffffu; \
     d=&decoded[((pc>>1)^(pc>>16))&(DECODE_SLOTS-1)]; \
     if(d->pc!=pc || (d->raw&0xffffff)!=raw) decode(d,pc,raw); \
-    npc=pc+(d->raw>>24); r=d->r; s=d->s; t=d->t; imm=d->imm; \
+    uint32_t ilen = d->raw>>24; dbg_watch_r(pc, ilen ? ilen : 3); dbg_prof_hit(pc); \
+    npc=pc+ilen; r=d->r; s=d->s; t=d->t; imm=d->imm; \
 } while(0)
 #define NEXT() do { C.pc=npc; E.cycles++; E.tick+=E.tpc; if(!--budget || E.irq_req) return; FETCH(); goto *dispatch[d->op]; } while(0)
 #define END() do { C.pc=npc; E.cycles++; E.tick+=E.tpc; return; } while(0)
@@ -873,7 +922,7 @@ int cpu_run(uint32_t stop_pc)
         uint64_t remaining = E.next_event > E.tick ? E.next_event - E.tick : 0;
         unsigned budget = !remaining ? 1 : remaining >= 64 ? 32 : (unsigned)((remaining + E.tpc - 1) / E.tpc);
         if (budget > 32) budget=32;
-        int observe = E.sym_setup || E.sym_loop || E.watch_any || E.entry_hook;
+        int observe = E.sym_setup || E.sym_loop || E.watch_any || E.entry_hook || E.dbg_hook;
         cpu_block(budget, observe);
     }
 }

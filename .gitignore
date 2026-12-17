@@ -24,3 +24,4 @@ Thumbs.db
 
 # PlatformIO build output
 .pio/
+*.patch

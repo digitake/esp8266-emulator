@@ -7,10 +7,15 @@ CFLAGS ?= -O3 $(LTO) -g -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-sign
 NET_SRC = src/net.c src/net_profile.c src/host_net.c src/host_dns.c
 SRC = src/cpu.c src/soc.c src/rom.c src/crypto.c src/main.c src/chip_profile.c $(NET_SRC)
 HEADERS = $(wildcard src/*.h)
-OUT = build/esp8266emu
+EXE := $(if $(filter Windows_NT,$(OS)),.exe,)
+WIN_GUI_LDFLAGS := $(if $(filter Windows_NT,$(OS)),-mconsole -lcomdlg32,)
+OUT = build/esp8266emu$(EXE)
+GUI_OUT = build/esp8266emu-gui$(EXE)
 TEST_CFLAGS ?= -O1 -g -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare -fsanitize=address,undefined -fno-sanitize-recover=all
 SLIRP_CFLAGS ?= $(shell pkg-config --cflags slirp 2>/dev/null)
 SLIRP_LIBS ?= $(shell pkg-config --libs slirp 2>/dev/null)
+SDL2_CFLAGS ?= $(shell pkg-config --cflags sdl2 2>/dev/null)
+SDL2_LIBS ?= $(shell pkg-config --libs sdl2 2>/dev/null)
 
 $(OUT): $(SRC) $(HEADERS)
 	@mkdir -p build
@@ -22,6 +27,13 @@ build/esp8266emu-net: $(SRC) $(HEADERS)
 	$(CC) $(CFLAGS) -DHAVE_SLIRP $(SLIRP_CFLAGS) -o $@ $(SRC) -lm $(SLIRP_LIBS)
 
 network: build/esp8266emu-net
+
+$(GUI_OUT): $(SRC) src/gui_sdl.c $(HEADERS)
+	@mkdir -p build
+	@test -n "$(SDL2_LIBS)" || { printf '%s\n' 'Install libsdl2-dev (Linux) or mingw-w64-ucrt-x86_64-SDL2 (MSYS2 UCRT64), or set SDL2_CFLAGS and SDL2_LIBS.' >&2; exit 2; }
+	$(CC) $(CFLAGS) -DHAVE_SDL2 $(SDL2_CFLAGS) -o $@ $(SRC) src/gui_sdl.c -lm $(SDL2_LIBS) $(WIN_GUI_LDFLAGS)
+
+gui: $(GUI_OUT)
 
 build/test-host-net: tests/host_net.c src/host_net.c src/host_dns.c $(HEADERS)
 	@mkdir -p build
@@ -90,4 +102,4 @@ test: $(OUT) build/test-peripherals build/test-core build/test-scheduler build/t
 check: $(OUT) test
 	python3 -I scripts/watchdog_check.py --out build/watchdog-check.json
 
-.PHONY: clean test check network check-network-backend
+.PHONY: clean test check network gui check-network-backend
