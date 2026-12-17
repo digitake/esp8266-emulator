@@ -318,13 +318,16 @@ async function handleCmd(c) {
       if (hex) sendCCommand('rx 0 ' + hex);
       break;
     }
-    case 'st7735':
+    case 'st7735': {
+      const ctrlIdx = c.controller === 'st7789' ? 1 : (c.controller === 'ili9341' ? 2 : 0);
       sendCCommand(
         `st7735 ${c.enabled ? 1 : 0} ${c.bus | 0} ${c.dc | 0} ${c.cs | 0} ` +
         `${c.mosi == null ? 13 : (c.mosi | 0)} ${c.sck == null ? 14 : (c.sck | 0)} ` +
-        `${c.w | 0} ${c.h | 0} ${c.rot | 0}`
+        `${c.w | 0} ${c.h | 0} ${c.rot | 0} ` +
+        `${ctrlIdx} ${c.xOff | 0} ${c.yOff | 0} ${c.bgr ? 1 : 0} ${c.inv ? 1 : 0}`
       );
       break;
+    }
     case 'ssd1306': {
       const addr = (c.addr == null ? 0x3c : (c.addr | 0)).toString(16);
       sendCCommand(

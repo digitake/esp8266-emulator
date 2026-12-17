@@ -352,8 +352,8 @@ static void emit_displays(bool force)
     bool ssd_en = soc_ssd1306_is_enabled();
     static uint32_t last_st_h = 0, last_ssd_h = 0;
     static bool last_st_en = false, last_ssd_en = false;
-    static uint32_t argb[160 * 160];
-    static uint8_t  rgb565[160 * 160 * 2];
+    static uint32_t argb[TFT_MAX_W * TFT_MAX_H];
+    static uint8_t  rgb565[TFT_MAX_W * TFT_MAX_H * 2];
 
     int st_w = 0, st_h = 0, ssd_w = 0, ssd_h = 0;
     uint32_t st_hash = 0, ssd_hash = 0;
@@ -362,7 +362,7 @@ static void emit_displays(bool force)
 
     if (st_en) {
         soc_st7735_render_argb(argb, &st_w, &st_h);
-        if (st_w > 0 && st_h > 0 && st_w * st_h <= 160 * 160) {
+        if (st_w > 0 && st_h > 0 && st_w * st_h <= TFT_MAX_W * TFT_MAX_H) {
             st_hash = fnv1a_u32(argb, st_w * st_h) ^ ((uint32_t)st_w << 16) ^ (uint32_t)st_h;
             if (st_hash != last_st_h) st_chg = true;
         }
@@ -380,7 +380,7 @@ static void emit_displays(bool force)
     last_st_h = st_hash; last_ssd_h = ssd_hash;
 
     fputs("{\"t\":\"disp\"", stdout);
-    if (st_en && st_w > 0 && st_h > 0 && st_w * st_h <= 160 * 160) {
+    if (st_en && st_w > 0 && st_h > 0 && st_w * st_h <= TFT_MAX_W * TFT_MAX_H) {
         int np = st_w * st_h;
         for (int i = 0; i < np; i++) {
             uint32_t px = argb[i];
@@ -502,10 +502,21 @@ static void handle_command(char *line)
         longjmp(E.reset_jmp, RJ_SOFT);     // what ESP.restart() does: jump to the ROM reset vector, RTC memory kept
     } else if (!strcmp(cmd, "st7735")) {
         int en, bus, dc, cs, mosi, sck, w, h, rot;
-        if (sscanf(line, "%*s %d %d %d %d %d %d %d %d %d", &en, &bus, &dc, &cs, &mosi, &sck, &w, &h, &rot) == 9) {
+        int ctrl = 0, x_off = 0, y_off = 0, bgr = 0, inv = 0;
+        int n = sscanf(line, "%*s %d %d %d %d %d %d %d %d %d %d %d %d %d %d",
+                       &en, &bus, &dc, &cs, &mosi, &sck, &w, &h, &rot,
+                       &ctrl, &x_off, &y_off, &bgr, &inv);
+        if (n >= 9) {
             st7735_cfg_t cfg; soc_st7735_get_config(&cfg);
             cfg.enabled = (en != 0); cfg.bus_mode = bus; cfg.dc_pin = dc; cfg.cs_pin = cs;
             cfg.mosi_pin = mosi; cfg.sck_pin = sck; cfg.w = w; cfg.h = h; cfg.rotation = rot & 3;
+            if (n >= 14) {
+                cfg.controller = ctrl;
+                cfg.x_off = x_off;
+                cfg.y_off = y_off;
+                cfg.panel_bgr = (bgr != 0);
+                cfg.panel_inv = (inv != 0);
+            }
             soc_st7735_config_ex(&cfg);
             emit_displays(true);
         }
