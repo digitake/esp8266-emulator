@@ -203,6 +203,12 @@ A heartfelt thank you to **[digitake](https://github.com/digitake)** for creatin
 
 ### Feature Showcase
 
+#### Second example: ILI9341 parallax scroller
+
+[`examples/tft_scroller/`](examples/tft_scroller/README.md) boots [tft_multi_layer_scroller](https://github.com/Kouzerumatsukite/tft_multi_layer_scroller) on a virtual ILI9341 320x240 (`--tft-controller ili9341`).
+
+![ILI9341 scroller in the SDL2 GUI](docs/images/showcase/tft-scroller-ili9341.png)
+
 #### Displays (Featuring [Minespclone](https://github.com/Kouzerumatsukite/Minespclone))
 
 | ST7735 128×128 TFT (Real `nonos8266` Capture) | SSD1306 128×64 OLED (Real `nonos8266` 4-Bit Greyscale Capture) |
