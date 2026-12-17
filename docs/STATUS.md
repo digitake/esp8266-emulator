@@ -12,7 +12,7 @@ not establish compatibility with every firmware that uses it.
 | CPU | CALL0 instructions, density instructions, interrupts/exceptions, cycle counter and validated predecode cache |
 | Boot and ROM | E9 image loading, guest callbacks, task scheduling, selected libc/libgcc and crypto services |
 | I/O | GPIO0–16, IO_MUX, edge/level GPIO interrupts, UART TX/RX and FRC timers |
-| Flash | NOR program/erase behavior, SPI0 operations, cache mapping and persistent image state |
+| Flash | NOR program/erase behavior, SPI0 operations, cache mapping, instruction cache (miss stalls, cache-as-IRAM, `Cache_Read_Disable` unmapping flash) and persistent image state |
 | Chip profiles | ESP8266, ESP-12E/F, ESP8285 1 MiB and ESP8285H16 2 MiB identity/capacity settings |
 | Virtual station | Optional libslirp NAT, guest lwIP DHCP/DNS/TCP, station events and OFF/STA reconnects for Arduino 3.1.2/lwIP2 |
 | Minimal MAC | No-ACK completion for queues 0–7 through IRQ0, virtual TSF and one MAC timer |
@@ -54,7 +54,8 @@ network that another device can discover.
 ROM services are source implementations, not a ROM dump. Initial ROM watchdog
 setup and the complete undocumented watchdog mode API are incomplete. Memory
 access is more permissive than hardware, flash operations are instantaneous,
-clocks are ideal, and timing uses one cycle per instruction.
+clocks are ideal, and timing uses one cycle per instruction plus modeled flash
+cache miss stalls.
 
 No physical-board timing or electrical behavior is claimed. The
 [board protocol](BOARD-COMPARISON.md) separates real measurement uncertainty from

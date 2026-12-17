@@ -95,6 +95,9 @@ build/test-mac: tests/mac.c $(SRC) src/emu.h build/test-host.o
 build/test-predecode: tests/predecode.c $(SRC) src/emu.h build/test-host.o
 	$(CC) $(TEST_CFLAGS) -Isrc -o $@ tests/predecode.c src/soc.c src/rom.c src/crypto.c src/chip_profile.c $(COMPONENTS_SRC) $(NET_SRC) build/test-host.o -lm
 
+build/test-icache: tests/icache.c $(SRC) src/emu.h build/test-host.o
+	$(CC) $(TEST_CFLAGS) -Isrc -o $@ tests/icache.c src/cpu.c src/soc.c src/rom.c src/crypto.c src/chip_profile.c $(COMPONENTS_SRC) $(NET_SRC) build/test-host.o -lm
+
 build/test-watchdog: tests/watchdog.c $(SRC) src/emu.h build/test-host.o
 	$(CC) $(TEST_CFLAGS) -Isrc -o $@ tests/watchdog.c src/cpu.c src/soc.c src/rom.c src/crypto.c src/chip_profile.c $(COMPONENTS_SRC) $(NET_SRC) build/test-host.o -lm
 
@@ -110,13 +113,14 @@ build/test-host-dns: tests/host_dns.c src/host_dns.c src/host_dns.h
 	@mkdir -p build
 	$(CC) $(TEST_CFLAGS) -Isrc -o $@ tests/host_dns.c src/host_dns.c
 
-test: $(OUT) build/test-peripherals build/test-core build/test-scheduler build/test-mac build/test-predecode build/test-watchdog build/test-chip-profile build/test-net build/test-host-dns
+test: $(OUT) build/test-peripherals build/test-core build/test-scheduler build/test-mac build/test-predecode build/test-watchdog build/test-icache build/test-chip-profile build/test-net build/test-host-dns
 	ASAN_OPTIONS=detect_leaks=0 build/test-peripherals
 	ASAN_OPTIONS=detect_leaks=0 build/test-core
 	ASAN_OPTIONS=detect_leaks=0 build/test-scheduler
 	ASAN_OPTIONS=detect_leaks=0 build/test-mac
 	ASAN_OPTIONS=detect_leaks=0 build/test-predecode
 	ASAN_OPTIONS=detect_leaks=0 build/test-watchdog
+	ASAN_OPTIONS=detect_leaks=0 build/test-icache
 	ASAN_OPTIONS=detect_leaks=0 build/test-chip-profile
 	ASAN_OPTIONS=detect_leaks=0 build/test-net
 	ASAN_OPTIONS=detect_leaks=0 build/test-host-dns

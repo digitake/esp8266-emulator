@@ -535,8 +535,36 @@ FN(r_spi_erase_sector) { if (A2 > UINT32_MAX / 0x1000u) { RET(1); return; } RET(
 FN(r_spi_erase_block)  { if (A2 > UINT32_MAX / 0x10000u) { RET(1); return; } RET(spi_flash_erase(A2 * 0x10000u, 0x10000)); }
 FN(r_spi_read_status)  { hle_wr32(A3, 0); RET(0); }
 FN(r_spi_ok)           { RET(0); }
-FN(r_cache_read_enable) { E.flash_map_off = ((A2 & 1) ? 0x100000u : 0) + ((A3 & 1) ? 0x200000u : 0); cpu_fetch_invalidate(); RETV(); }
-FN(r_cache_read_disable) { RETV(); }
+// Register sequences of ROM Cache_Read_Enable (0x40004678) / Cache_Read_Disable (0x400047F0) as decompiled in
+// pvvx/esp8266web info/libs/bios/SpiFlash.c. DPORT 0x0C: bit 0 flush, bit 8 read enable, bits 24/25 odd/even 1 MiB,
+// bits 16.. and 26 the other two arguments; DPORT 0x24 bits 3/4: IRAM 0x4010C000 / 0x40108000 blocks become cache.
+#define DPORT_CACHE_CTRL 0x3FF0000Cu
+#define DPORT_CACHE_IRAM 0x3FF00024u
+FN(r_cache_read_enable) {
+    uint32_t r = hle_rd32(DPORT_CACHE_CTRL) & ~0x100u;
+    hle_wr32(DPORT_CACHE_CTRL, r);
+    hle_wr32(DPORT_CACHE_CTRL, r | 1);   // flush
+    r &= 0x7E;
+    if (A2 == 0) r &= ~0x03000000u;
+    else if (A2 == 1) r = (r & ~0x01000000u) | 0x02000000u;
+    else r = (r & ~0x02000000u) | 0x01000000u;
+    r = (r & 0xFBF8FFFFu) | (A4 << 26) | (A3 << 16);
+    hle_wr32(DPORT_CACHE_CTRL, r);
+    hle_wr32(DPORT_CACHE_IRAM, hle_rd32(DPORT_CACHE_IRAM) | (A4 ? 0x18u : 0x08u));
+    E.flash_map_off = ((A2 & 1) ? 0x100000u : 0) + ((A3 & 1) ? 0x200000u : 0);
+    hle_wr32(DPORT_CACHE_CTRL, r | 0x100);
+    cpu_fetch_invalidate();
+    RETV();
+}
+FN(r_cache_read_disable) {
+    uint32_t r = hle_rd32(DPORT_CACHE_CTRL) & 0xEFFu;
+    hle_wr32(DPORT_CACHE_CTRL, r);
+    r &= 0x7E;
+    hle_wr32(DPORT_CACHE_CTRL, r | 1);   // flush
+    hle_wr32(DPORT_CACHE_CTRL, r);
+    cpu_fetch_invalidate();
+    RETV();
+}
 
 // eboot brackets flash copying with this no-argument disable/restore pair.
 FN(r_wdt_disable) {

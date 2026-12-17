@@ -34,7 +34,11 @@ This guide helps future coding agents work safely and productively on this fork 
 5. **Local Web UI JSON Protocol (`src/main.c` ↔ `gui/server.py` ↔ `gui/index.html`)**:
    - `src/main.c` only emits periodic `disp` (50 ms, FNV-1a hash-deduped), `buzz` (25 ms, on Hz change), and `la` (100 ms, when enabled) events when `!quiet && !gui_enable`.
    - Never add external Python or npm dependencies to `gui/server.py` or `gui/index.html` — both must stay 100% stdlib / zero-build.
-6. **Standalone C Unit Testing (`src/soc.c`)**:
+6. **Flash instruction cache (`IC` in `src/soc.c`, fast path in `fetch()` in `src/cpu.c`)**:
+   - Cache state follows DPORT `0x0C` (bit 8 read enable, bit 0 flush) and `0x24` (bits 3/4: IRAM blocks for the cache); the ROM HLE `Cache_Read_Enable/Disable` write those registers like the real ROM (pvvx/esp8266web `info/libs/bios/SpiFlash.c`).
+   - Cached lines are stored in `mem_iram` at `0xC000`/`0x8000`; any refill must clear `IC.last_line` (the fetch fast path points into the store).
+   - A miss adds `IC.miss_ticks` to `E.tick` and `miss_ticks / E.tpc` to `E.cycles`. Tests that write `E.flash` and expect to see it immediately need a flush or `IC.model = 0`.
+7. **Standalone C Unit Testing (`src/soc.c`)**:
    - `emu_halt` is variadic + `noreturn`; `emu_watchdog_reset` is `noreturn`.
    - `spi_flash_*` are defined in `src/soc.c` — do not duplicate them in standalone test harnesses.
    - `mem_dram`, `mem_iram`, `mem_rom`, `mem_rtc` have `+ 8` guard padding in `src/emu.h`.

@@ -1644,6 +1644,11 @@ static void write_report(const char *why)
                 (unsigned long long)hspi_b, (unsigned long long)st_px,
                 (unsigned long long)i2c_b, (unsigned long long)ssd_b);
     }
+    fprintf(f, ",\n  \"icache\": {\"model\": %s, \"enabled\": %s, \"size_kib\": %u, \"misses\": %llu, "
+               "\"data_misses\": %llu, \"miss_ns\": %llu, \"stall_us\": %llu, \"refused\": %llu}",
+            IC.model ? "true" : "false", IC.enabled ? "true" : "false", IC.ways * 16u, (unsigned long long)IC.misses,
+            (unsigned long long)IC.data_misses, (unsigned long long)IC.miss_ticks * 25 / 4,
+            (unsigned long long)(IC.stall_ticks / 160), (unsigned long long)IC.refused);
     fputs("\n}\n", f);
     fclose(f);
 }
@@ -1668,6 +1673,8 @@ static void usage(void)
         "  --until-loops N        stop once loop() has run N times\n"
         "  --uart-log FILE        raw copy of everything the UARTs sent\n"
         "  --report FILE          JSON summary at exit\n"
+        "  --icache on|off        flash cache model: miss stalls, Cache_Read_Disable unmaps flash (default on);\n"
+        "                         off = flash always readable at 1 cycle per instruction\n"
         "  --st7735-out FILE      save virtual HSPI ST7735 framebuffer as PPM\n"
         "  --st7735-dc PIN        ST7735 D/C GPIO pin (default 5)\n"
         "  --st7735-cs PIN        ST7735 CS GPIO pin (default 4, -1 = always active)\n"
@@ -1748,6 +1755,7 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--until-loops") && v) { until_loops = strtoull(v, NULL, 0); i++; }
         else if (!strcmp(a, "--uart-log") && v) { uart_log_path = v; i++; }
         else if (!strcmp(a, "--report") && v) { report_path = v; i++; }
+        else if (!strcmp(a, "--icache") && v) { IC.model = strcmp(v, "off") != 0; i++; }
         else if (!strcmp(a, "--st7735-out") && v) { st7735_out_path = v; i++; }
         else if (!strcmp(a, "--st7735-dc") && v) { st7735_dc = atoi(v); i++; }
         else if (!strcmp(a, "--st7735-cs") && v) { st7735_cs = atoi(v); i++; }

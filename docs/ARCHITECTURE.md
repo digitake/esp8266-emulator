@@ -47,7 +47,25 @@ SPI0 flash, cache mapping, selected DPORT/eFuse registers and the hardware watch
 Flash programming only clears bits and erasing restores them. The GUI persists
 each image's full flash state so SDK configuration survives a restart.
 
-Virtual time assumes one cycle per interpreted instruction. Clock domains are
+Virtual time assumes one cycle per interpreted instruction, plus flash cache
+stalls. The flash instruction cache is modeled from the ROM `Cache_Read_Enable`
+/ `Cache_Read_Disable` register sequences (decompiled in
+[pvvx/esp8266web](https://github.com/pvvx/esp8266web) `info/libs/bios/SpiFlash.c`):
+DPORT `0x3FF0000C` bit 8 enables flash reads at `0x40200000` (bit 0 flushes) and
+DPORT `0x3FF00024` bits 3/4 give IRAM `0x4010C000` / `0x40108000` (16 KiB each)
+to the cache. Each given block is one way of 512 lines of 32 bytes, and the
+lines really live there: cached code shows up in that IRAM, and writing it
+changes what runs, as on the chip. A hit is free; a miss stalls the CPU (CCOUNT
+keeps counting) for one SPI line read at the image header's flash mode and clock,
+for example 2.1 µs for QIO at 40 MHz and 3.8 µs for DIO at 40 MHz. Instruction
+fetches and loads from flash both go through it. With the cache off, a fetch
+from flash raises InstructionFetchError (cause 2) and a load raises
+LoadStoreError (cause 3), with a log line naming the address. The cache is off
+after reset until the firmware calls `Cache_Read_Enable`. Line size, ways and
+replacement (LRU) are the model's assumptions; Espressif does not document them.
+`--icache off` restores the old ideal model.
+
+Clock domains are
 tracked for timers and the watchdog, but flash erase/program is instantaneous
 and peripheral clocks are ideal. Unaligned and byte access to IRAM/flash is more
 permissive than the chip. These are functional models, not cycle-accurate board

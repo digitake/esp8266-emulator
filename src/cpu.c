@@ -24,7 +24,7 @@ static const uint32_t B4CONSTU[16] = { 32768, 65536, 2, 3, 4, 5, 6, 7, 8, 10, 12
 static const uint8_t *fw_base;
 static uint32_t fw_len;
 
-void cpu_fetch_invalidate(void) { fw_len = 0; }
+void cpu_fetch_invalidate(void) { fw_len = 0; IC.last_line = ~0u; }
 
 static const uint8_t *fetch_slow(uint32_t pc)
 {
@@ -42,6 +42,11 @@ static inline const uint8_t *fetch(uint32_t pc)
 {
     if (pc - IRAM_BASE < IRAM_SIZE) return mem_iram + (pc - IRAM_BASE);
     uint32_t off = pc - FLASHMAP_BASE;
+    if (IC.model && off < FLASHMAP_SIZE) {
+        // Same cache line as the last fetch, instruction not crossing its end: a hit with nothing to update.
+        if ((off >> 5) == IC.last_line && (off & (ICACHE_LINE - 1)) <= ICACHE_LINE - 3) return IC.last_ptr + (off & (ICACHE_LINE - 1));
+        return icache_fetch(pc);
+    }
     if (off < fw_len) return fw_base + off;
     return fetch_slow(pc);
 }
@@ -799,7 +804,7 @@ static KEEP_DISPATCH_SITES void cpu_block(unsigned budget, int observe)
         if(pc==E.sym_setup || pc==E.sym_loop || (E.watch_any && watch_test(pc))) watch_hit(pc); \
     } \
     const uint8_t *p=fetch(pc); \
-    if(__builtin_expect(!p, 0)) { cpu_exception(EXC_IFETCH_PROHIB,pc,pc); E.cycles++; E.tick+=E.tpc; return; } \
+    if(__builtin_expect(!p, 0)) { cpu_exception(IC.model && IC.fault && pc-FLASHMAP_BASE<FLASHMAP_SIZE ? EXC_IFETCH_ERR : EXC_IFETCH_PROHIB,pc,pc); E.cycles++; E.tick+=E.tpc; return; } \
     uint32_t raw=rd32le(p)&0xffffffu; \
     d=&decoded[((pc>>1)^(pc>>16))&(DECODE_SLOTS-1)]; \
     if(__builtin_expect(d->pc!=pc || (d->raw&0xffffff)!=raw, 0)) decode(d,pc,raw); \

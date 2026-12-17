@@ -51,8 +51,8 @@ Know the limits before you start:
   firmware a Wi-Fi station connection. Once libslirp is installed, the GUI turns it
   on by itself for a `.bin` dropped with its `.elf`. By default the firmware
   reaches only your own computer.
-- **Idealized timing.** One instruction per cycle, ideal clocks and instant flash
-  writes. It is a functional debugging tool, not a cycle-accurate or electrical
+- **Idealized timing.** One instruction per cycle plus flash cache miss stalls,
+  ideal clocks and instant flash writes. It is a functional debugging tool, not a cycle-accurate or electrical
   board model.
 - **Partial compatibility.** ROM and SDK support was developed around Arduino core
   3.1.2 and the NONOS SDK. Other firmware may call something that is not
@@ -747,7 +747,8 @@ options at the end of this table are accepted as well.
 | `--until-loops N` | none | Stop once `loop()` has run N times in total; needs `--sym-loop` |
 | `--sym-setup ADDR`, `--sym-loop ADDR` | none | Addresses of `setup()`/`loop()`, from `scripts/elfsyms.py` |
 | `--script FILE` | none | Timed commands; see [section 10](#10-scenario-scripts) |
-| `--report FILE` | none | JSON summary written at exit |
+| `--report FILE` | none | JSON summary written at exit, including flash cache misses and stall time |
+| `--icache on\|off` | `on` | Flash instruction cache model. `on`: misses stall the CPU, flash is unreadable after `Cache_Read_Disable` (code missing `IRAM_ATTR` crashes as on the chip), and IRAM 0x40108000–0x4010FFFF holds cache lines once given to the cache. `off`: flash always readable at one cycle per instruction |
 | `--uart-log FILE` | none | Raw copy of all UART output |
 | `--no-stdin` | off | Do not read commands from stdin |
 | `--quiet` | off | No JSON event stream; short summary on stderr |
