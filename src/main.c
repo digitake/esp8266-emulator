@@ -39,8 +39,6 @@ void soc_pin_state(int pin, int *level, char *mode);
 uint32_t soc_uart_baud(int u);
 int soc_uart_on_pad(int u);
 
-enum { RJ_POWER = 1, RJ_EXT = 2, RJ_SOFT = 3, RJ_WDT = 4, RJ_HALT = 9, RJ_QUIT = 10, RJ_IDLE = 11 };
-
 static const char *flash_path, *flash_out, *uart_log_path, *report_path, *profile_path;
 static const char *st7735_out_path;
 static int st7735_dc = 5, st7735_cs = 4, st7735_w = 128, st7735_h = 128;
@@ -1580,6 +1578,47 @@ int emu_disasm_at(uint32_t pc, char *out, size_t cap)
     return 3;
 }
 
+// Deep sleep (RTC_CNTL bit 20, see rtc_enter_sleep() in soc.c). The chip is powered down apart from the RTC domain:
+// RAM, peripherals and pins are gone (soc_reset(true) keeps RTC memory and RTC registers). Virtual time runs on
+// (real time at --speed 1, instantly at --speed 0) until the RTC timer wakes the chip by pulsing GPIO16 into RST, or
+// until a reset command / GUI reset arrives. Without a timer wake (deepSleep(0), or GPIO16 not wired) only a reset helps.
+static void deep_sleep(void)
+{
+    uint64_t wake = E.sleep_wake_tick;
+    uint64_t slept_from = E.tick;
+    soc_reset(true);
+    flush_uart();
+    ev_printf("{\"t\":\"sleep\",\"wake_us\":%lld,\"rtc\":%u}", wake == UINT64_MAX ? -1ll : (long long)((wake - E.tick) / 160), soc_rtc_count());
+    ev_log("deep sleep: %s", wake == UINT64_MAX ? "until reset" : "until the RTC timer fires");
+    if (quiet) fprintf(stderr, "deep sleep: %s\n", wake == UINT64_MAX ? "until reset" : "RTC timer wake");
+    if (wake == UINT64_MAX && !stdin_live && !gui_enable) longjmp(E.reset_jmp, RJ_QUIT);   // nothing could ever wake it
+    uint64_t last_ns = wall_ns();
+    emit_pins(1);
+    for (;;) {
+        uint64_t nowns = wall_ns();
+        if (speed > 0) E.tick += (uint64_t)((double)(nowns - last_ns) * speed * 4.0 / 25.0);
+        else if (wake != UINT64_MAX) E.tick = wake;
+        last_ns = nowns;
+        if (wake != UINT64_MAX && E.tick >= wake) { E.tick = wake; break; }
+        if (max_vsec > 0 && total_us() >= (uint64_t)(max_vsec * 1e6)) longjmp(E.reset_jmp, RJ_QUIT);
+        if (script_i < script_n) run_script();
+#ifdef HAVE_SDL2
+        if (gui_enable) {
+            int act = gui_poll_and_render(nowns);
+            if (act == GUI_ACT_QUIT) longjmp(E.reset_jmp, RJ_QUIT);
+            if (act == GUI_ACT_RESET) longjmp(E.reset_jmp, RJ_EXT);
+            if (act == GUI_ACT_HARD_RESET || act == GUI_ACT_REBOOT_FIRMWARE) longjmp(E.reset_jmp, RJ_POWER);
+            if (act == GUI_ACT_CLOSE_FIRMWARE) longjmp(E.reset_jmp, RJ_IDLE);
+        }
+#endif
+        if (stdin_live) poll_input(gui_enable ? 16 : 20);
+        else host_sleep_ns(16000000ull);
+        flush_uart();
+        if (!quiet) fflush(stdout);
+    }
+    ev_log("deep sleep over after %llu us", (unsigned long long)((E.tick - slept_from) / 160));
+}
+
 static void idle_gui_loop(void)
 {
     emu_close_firmware();
@@ -1673,6 +1712,8 @@ static void usage(void)
         "  --until-loops N        stop once loop() has run N times\n"
         "  --uart-log FILE        raw copy of everything the UARTs sent\n"
         "  --report FILE          JSON summary at exit\n"
+        "  --gpio16-rst on|off    GPIO16 wired to RST (default on): the RTC timer wakes the chip from deep sleep;\n"
+        "                         off: deep sleep lasts until a reset command\n"
         "  --icache on|off        flash cache model: miss stalls, Cache_Read_Disable unmaps flash (default on);\n"
         "                         off = flash always readable at 1 cycle per instruction\n"
         "  --st7735-out FILE      save virtual HSPI ST7735 framebuffer as PPM\n"
@@ -1755,6 +1796,7 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--until-loops") && v) { until_loops = strtoull(v, NULL, 0); i++; }
         else if (!strcmp(a, "--uart-log") && v) { uart_log_path = v; i++; }
         else if (!strcmp(a, "--report") && v) { report_path = v; i++; }
+        else if (!strcmp(a, "--gpio16-rst") && v) { E.rtc_unwired = !strcmp(v, "off"); i++; }
         else if (!strcmp(a, "--icache") && v) { IC.model = strcmp(v, "off") != 0; i++; }
         else if (!strcmp(a, "--st7735-out") && v) { st7735_out_path = v; i++; }
         else if (!strcmp(a, "--st7735-dc") && v) { st7735_dc = atoi(v); i++; }
@@ -1898,6 +1940,10 @@ int main(int argc, char **argv)
         break;
     case RJ_EXT:
         E.reset_reason = 2; soc_reset(true); E.tick_epoch = E.tick; E.cycles = 0; break;
+    case RJ_DEEPSLEEP:
+        deep_sleep();                           // returns when the RTC timer wakes the chip
+        E.reset_reason = 2;                     // GPIO16 -> RST pulse: the ROM reports an external reset
+        soc_reset(true); E.tick_epoch = E.tick; E.cycles = 0; break;
     case RJ_SOFT:
         break;                                  // jump to the reset vector: peripherals and RAM keep their state
     case RJ_WDT:
@@ -2043,6 +2089,12 @@ int wasm_step(int max_slices)
         break;
     case RJ_WDT:
         wasm_do_boot(4);
+        break;
+    case RJ_DEEPSLEEP:
+        soc_reset(true);
+        if (E.sleep_wake_tick == UINT64_MAX) { wasm_halted = 1; return 1; }   // asleep until a reset command
+        E.tick = E.sleep_wake_tick;
+        wasm_do_boot(2);
         break;
     case RJ_HALT:
         ev_stage(STAGE_HALTED);

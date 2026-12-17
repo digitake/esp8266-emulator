@@ -38,7 +38,11 @@ This guide helps future coding agents work safely and productively on this fork 
    - Cache state follows DPORT `0x0C` (bit 8 read enable, bit 0 flush) and `0x24` (bits 3/4: IRAM blocks for the cache); the ROM HLE `Cache_Read_Enable/Disable` write those registers like the real ROM (pvvx/esp8266web `info/libs/bios/SpiFlash.c`).
    - Cached lines are stored in `mem_iram` at `0xC000`/`0x8000`; any refill must clear `IC.last_line` (the fetch fast path points into the store).
    - A miss adds `IC.miss_ticks` to `E.tick` and `miss_ticks / E.tpc` to `E.cycles`. Tests that write `E.flash` and expect to see it immediately need a flush or `IC.model = 0`.
-7. **Standalone C Unit Testing (`src/soc.c`)**:
+7. **RTC and deep sleep (`rtc_*` in `src/soc.c`, `deep_sleep()` in `src/main.c`)**:
+   - The RTC register window 0x60000700..7FF is saved/restored by `soc_reset(true)`; only `soc_power_on()` clears it. The counter is derived from absolute `E.tick` (not `tick_epoch`), so it keeps counting across resets.
+   - Deep sleep = bit 20 of 0x708 while 0x744 bit 5 is set (`system_deep_sleep_instant`); without 0x744 it is the SDK's modem sleep and must stay a no-op (Minespclone's SDK does that every ~8 ms).
+   - Register names: 0x720 INT_ENA, 0x724 INT_CLR, 0x728 INT_ST (read with bit 0 forced for `pm_wait4wakeup`).
+8. **Standalone C Unit Testing (`src/soc.c`)**:
    - `emu_halt` is variadic + `noreturn`; `emu_watchdog_reset` is `noreturn`.
    - `spi_flash_*` are defined in `src/soc.c` — do not duplicate them in standalone test harnesses.
    - `mem_dram`, `mem_iram`, `mem_rom`, `mem_rtc` have `+ 8` guard padding in `src/emu.h`.

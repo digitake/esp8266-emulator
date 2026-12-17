@@ -42,6 +42,7 @@
 #define INUM_WDEV    0
 #define INUM_SLC     1
 #define INUM_SPI     2
+#define INUM_RTC     3
 #define INUM_GPIO    4
 #define INUM_UART    5
 #define INUM_CCOMP   6
@@ -99,6 +100,8 @@ typedef struct {
     int stage;
     int reset_reason;       // ROM rtc_get_reset_reason(): 1 power-on, 2 external, 4 watchdog, ... (see rom.c)
     uint64_t boot_count;
+    uint64_t sleep_wake_tick; // deep sleep request (RTC 0x60000708 bit 20): E.tick of the RTC timer wake, UINT64_MAX = until reset
+    int rtc_unwired;        // 1: GPIO16 is not wired to RST, so the RTC timer cannot wake the chip from deep sleep
     uint64_t boot_cycles;   // E.cycles when the current boot started
     uint64_t tick_epoch;    // E.tick at the last hardware reset (guest-visible time origin)
     uint64_t tick_first;    // E.tick at process start (always 0)
@@ -306,6 +309,13 @@ void ev_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 void emu_halt(const char *fmt, ...) __attribute__((format(printf, 1, 2), noreturn));
 
 void emu_watchdog_reset(void) __attribute__((noreturn));
+
+// setjmp codes on E.reset_jmp (main.c's reset/boot dispatcher)
+enum { RJ_POWER = 1, RJ_EXT = 2, RJ_SOFT = 3, RJ_WDT = 4, RJ_DEEPSLEEP = 5, RJ_HALT = 9, RJ_QUIT = 10, RJ_IDLE = 11 };
+
+// RTC block (soc.c)
+uint32_t soc_rtc_count(void);                 // RTC_COUNTER at 0x6000071C
+uint64_t soc_rtc_ticks(uint32_t rtc_ticks);   // E.tick span of that many RTC clock ticks
 
 // Debugger & Xtensa LX106 disassembler API
 #define EMU_MAX_BPS 16
