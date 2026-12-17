@@ -285,7 +285,7 @@ Minespclone still boots to the same menu after each peripheral model landed:
 - **Code layout**
   - `src/soc.c` keeps only the memory map, dispatch, scheduler and reset; each peripheral lives in `src/components/`. Run `make test` for the unit tests and `make check` for the full suite.
 - **New command-line options**
-  - `--icache`, `--flash-qe`, `--gpio16-rst`, `--i2s-out` / `--i2s-in`, `--ssd1306-*` and `--st7735-*` (pins, size, rotation, PNG/PPM output); see `./build/esp8266emu --help`.
+  - `--icache`, `--flash-qe`, `--gpio16-rst`, `--i2s-out` / `--i2s-in`, `--ssd1306-*` and `--st7735-*` (pins, size, rotation, PNG/PPM output).
 - **WASM, ESP32 and virtual modules**
   - Browser build deployed to GitHub Pages, ESP32 support through `esp-emu`, modular SPI TFT code, and a BGR default for ST7735. See [`CHANGELOG.md`](CHANGELOG.md).
 - **Contributor & Agent Guide (`AGENTS.md`)**
