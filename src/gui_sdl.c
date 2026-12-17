@@ -236,8 +236,11 @@ static int g_open_menu = -1; // -1=none, 0=File, 1=Emulation, 2=Module, 3=Debug,
 static int g_modal = 0;      // 0=none, 1=Controls, 2=Wiring, 3=About
 static bool g_dbg_panel = false;
 static int  g_dbg_tab = 0; // 0=Disasm, 1=Stack, 2=Memory, 3=SysRegs, 4=MemMap
-static int  g_hex_mode = 0; // 0=none, 1=Add BP, 2=Disasm Goto, 3=Memory Goto, 4=MemMap Goto, 5=Byte Edit, 6=MIPS, 7=LA Label, 8=UART0 Send
+static int  g_hex_mode = 0; // 0=none, 1=Add BP, 2=Disasm Goto, 3=Memory Goto, 4=MemMap Goto, 5=Byte Edit, 6=MIPS, 7=LA Label, 8=UART0 Send, 9=Open Firmware Path
 static char g_bp_hex[64] = "";
+static char g_path_input[512] = "";
+static SDL_Rect g_idle_btn_open = {0, 0, 0, 0};
+static SDL_Rect g_idle_btn_path = {0, 0, 0, 0};
 static uint32_t g_dbg_line_addr[18];
 static int  g_dbg_line_y[18];
 static int  g_dbg_line_cnt = 0;
@@ -1609,12 +1612,42 @@ static void gui_draw_menubar_and_overlays(int win_w, int win_h, uint64_t wall_no
     }
 
     // Idle splash when no firmware is loaded
+    g_idle_btn_open = (SDL_Rect){0, 0, 0, 0};
+    g_idle_btn_path = (SDL_Rect){0, 0, 0, 0};
     if (!emu_is_loaded()) {
         const char *l1 = "esp8266emu";
-        const char *l2 = "File > Open (.bin / .elf) or drop a file here";
+        const char *l2 = "Open a firmware (.bin / .elf) or drag-and-drop it here";
         int cy = GUI_MENUBAR_H + (win_h - GUI_MENUBAR_H) / 2;
-        draw_text(g_ren, (win_w - text_width(l1, 2)) / 2, cy - 22, l1, 2, (SDL_Color){147, 197, 253, 255});
-        draw_text(g_ren, (win_w - text_width(l2, 1)) / 2, cy + 8,  l2, 1, dim);
+        draw_text(g_ren, (win_w - text_width(l1, 2)) / 2, cy - 42, l1, 2, (SDL_Color){147, 197, 253, 255});
+        draw_text(g_ren, (win_w - text_width(l2, 1)) / 2, cy - 14, l2, 1, dim);
+
+        const char *b1 = "Browse Firmware...";
+        const char *b2 = "Enter Flash Path...";
+        int b1w = text_width(b1, 1) + 20;
+        int b2w = text_width(b2, 1) + 20;
+        int bh = 24, gap = 10;
+        int totw = b1w + gap + b2w;
+        int bx = (win_w - totw) / 2;
+        int by = cy + 12;
+        g_idle_btn_open = (SDL_Rect){ bx, by, b1w, bh };
+        g_idle_btn_path = (SDL_Rect){ bx + b1w + gap, by, b2w, bh };
+
+        bool h1 = (g_mouse_x >= g_idle_btn_open.x && g_mouse_x < g_idle_btn_open.x + g_idle_btn_open.w &&
+                   g_mouse_y >= g_idle_btn_open.y && g_mouse_y < g_idle_btn_open.y + g_idle_btn_open.h);
+        bool h2 = (g_mouse_x >= g_idle_btn_path.x && g_mouse_x < g_idle_btn_path.x + g_idle_btn_path.w &&
+                   g_mouse_y >= g_idle_btn_path.y && g_mouse_y < g_idle_btn_path.y + g_idle_btn_path.h);
+
+        SDL_SetRenderDrawColor(g_ren, h1 ? 37 : 26, h1 ? 99 : 66, h1 ? 175 : 122, 255);
+        SDL_RenderFillRect(g_ren, &g_idle_btn_open);
+        SDL_SetRenderDrawColor(g_ren, 96, 165, 250, 255);
+        SDL_RenderDrawRect(g_ren, &g_idle_btn_open);
+        draw_text(g_ren, g_idle_btn_open.x + 10, g_idle_btn_open.y + 8, b1, 1, fg);
+
+        SDL_SetRenderDrawColor(g_ren, h2 ? 42 : 28, h2 ? 52 : 35, h2 ? 70 : 48, 255);
+        SDL_RenderFillRect(g_ren, &g_idle_btn_path);
+        SDL_SetRenderDrawColor(g_ren, 100, 116, 139, 255);
+        SDL_RenderDrawRect(g_ren, &g_idle_btn_path);
+        draw_text(g_ren, g_idle_btn_path.x + 10, g_idle_btn_path.y + 8, b2, 1, fg);
     }
 
     // Live CPU Debugger panel (F9) — 5 Tabs: Disasm | Stack | Memory | SysRegs | MemMap
@@ -2593,9 +2626,11 @@ static void gui_draw_menubar_and_overlays(int win_w, int win_h, uint64_t wall_no
         }
     }
 
-    // Inline Hex Input dialog (BP / Disasm Goto / Memory Goto / MemMap Goto)
+    // Inline Input dialog (BP / Goto / Byte Edit / MIPS / LA Label / UART0 / Firmware Path)
     if (g_hex_mode != 0) {
-        int bw = 276, bh = 74;
+        int bw = (g_hex_mode == 9) ? (win_w >= 460 ? 440 : (win_w - 16)) : 276;
+        if (bw < 240) bw = 240;
+        int bh = 74;
         SDL_Rect br = { (win_w - bw) / 2, GUI_MENUBAR_H + (win_h - GUI_MENUBAR_H - bh) / 2, bw, bh };
         SDL_SetRenderDrawColor(g_ren, 18, 24, 34, 252);
         SDL_RenderFillRect(g_ren, &br);
@@ -2608,24 +2643,37 @@ static void gui_draw_menubar_and_overlays(int win_w, int win_h, uint64_t wall_no
             snprintf(htitle_buf, sizeof htitle_buf, "Relabel CH%d (GPIO%d):", g_la_edit_ch, g_la_pins[g_la_edit_ch >= 0 ? g_la_edit_ch : 0]);
         else if (g_hex_mode == 8)
             snprintf(htitle_buf, sizeof htitle_buf, "Send text to UART0 RX (+CRLF):");
+        else if (g_hex_mode == 9)
+            snprintf(htitle_buf, sizeof htitle_buf, "Open Firmware Path (.bin / .elf):");
         const char *htitle = (g_hex_mode == 1) ? "Add Breakpoint (Hex Address):"
                            : (g_hex_mode == 2) ? "Disassembly Goto (Hex Address):"
                            : (g_hex_mode == 3) ? "Memory Viewer Goto (Hex Address):"
                            : (g_hex_mode == 4) ? "MemMap Base Address (Hex):"
-                           : (g_hex_mode == 5 || g_hex_mode == 7 || g_hex_mode == 8) ? htitle_buf
+                           : (g_hex_mode == 5 || g_hex_mode == 7 || g_hex_mode == 8 || g_hex_mode == 9) ? htitle_buf
                                                : "Set Target MIPS (e.g. 80, 10, 0.5):";
         draw_text(g_ren, br.x + 10, br.y + 10, htitle, 1, fg);
-        char hx[72];
+        SDL_Rect inp = { br.x + 10, br.y + 28, bw - 20, 20 };
+        char hx[128];
         if (g_hex_mode == 6)      snprintf(hx, sizeof hx, "%s_ MIPS", g_bp_hex);
         else if (g_hex_mode == 7 || g_hex_mode == 8) snprintf(hx, sizeof hx, "%s_", g_bp_hex);
+        else if (g_hex_mode == 9) {
+            int max_chars = (inp.w - 16) / 6;
+            if (max_chars < 16) max_chars = 16;
+            if (max_chars > 120) max_chars = 120;
+            size_t plen = strlen(g_path_input);
+            const char *disp = g_path_input;
+            if ((int)plen > max_chars - 1) disp = g_path_input + (plen - (size_t)(max_chars - 1));
+            snprintf(hx, sizeof hx, "%s_", disp);
+        }
         else                      snprintf(hx, sizeof hx, "0x%s_", g_bp_hex);
-        SDL_Rect inp = { br.x + 10, br.y + 28, bw - 20, 20 };
         SDL_SetRenderDrawColor(g_ren, 10, 14, 20, 255);
         SDL_RenderFillRect(g_ren, &inp);
         SDL_SetRenderDrawColor(g_ren, 72, 92, 122, 255);
         SDL_RenderDrawRect(g_ren, &inp);
         draw_text(g_ren, inp.x + 6, inp.y + 6, hx, 1, (SDL_Color){250, 204, 21, 255});
-        draw_text(g_ren, br.x + 10, br.y + 54, "Enter = Apply | Esc = Cancel", 1, dim);
+        const char *hint = (g_hex_mode == 9) ? "Enter = Load | Ctrl+V = Paste | Esc = Cancel"
+                                             : "Enter = Apply | Esc = Cancel";
+        draw_text(g_ren, br.x + 10, br.y + 54, hint, 1, dim);
     }
 
     // Keybind capture modal for Pushbuttons or Serial Actions
@@ -2912,6 +2960,23 @@ int gui_poll_and_render(uint64_t wall_now_ns)
                 if (g_modal != 0) {
                     g_modal = 0;
                     continue;
+                }
+                if (!emu_is_loaded() && g_open_menu < 0 && g_hex_mode == 0 && ev.button.button == SDL_BUTTON_LEFT &&
+                    (!g_dbg_panel || !(g_mouse_x >= g_dbg_panel_rect.x && g_mouse_x < g_dbg_panel_rect.x + g_dbg_panel_rect.w &&
+                                       g_mouse_y >= g_dbg_panel_rect.y && g_mouse_y < g_dbg_panel_rect.y + g_dbg_panel_rect.h))) {
+                    if (g_idle_btn_open.w > 0 &&
+                        g_mouse_x >= g_idle_btn_open.x && g_mouse_x < g_idle_btn_open.x + g_idle_btn_open.w &&
+                        g_mouse_y >= g_idle_btn_open.y && g_mouse_y < g_idle_btn_open.y + g_idle_btn_open.h) {
+                        action = handle_menu_click(MI_FILE_OPEN, 1, wall_now_ns);
+                        continue;
+                    }
+                    if (g_idle_btn_path.w > 0 &&
+                        g_mouse_x >= g_idle_btn_path.x && g_mouse_x < g_idle_btn_path.x + g_idle_btn_path.w &&
+                        g_mouse_y >= g_idle_btn_path.y && g_mouse_y < g_idle_btn_path.y + g_idle_btn_path.h) {
+                        g_hex_mode = 9;
+                        g_path_input[0] = 0;
+                        continue;
+                    }
                 }
                 if (g_mouse_y >= 0 && g_mouse_y < GUI_MENUBAR_H) {
                     int hit = -1;
@@ -3340,6 +3405,13 @@ int gui_poll_and_render(uint64_t wall_now_ns)
                             g_bp_hex[l] = (char)ch;
                             g_bp_hex[l + 1] = 0;
                         }
+                    } else if (g_hex_mode == 9) {
+                        unsigned char ch = (unsigned char)*p;
+                        size_t pl = strlen(g_path_input);
+                        if (ch >= 0x20 && ch < 0x7F && pl + 1 < sizeof(g_path_input)) {
+                            g_path_input[pl] = (char)ch;
+                            g_path_input[pl + 1] = 0;
+                        }
                     } else if (isxdigit((unsigned char)*p) && l < (size_t)(g_hex_mode == 5 ? 2 : 8)) {
                         g_bp_hex[l] = (char)toupper((unsigned char)*p);
                         g_bp_hex[l + 1] = 0;
@@ -3434,10 +3506,49 @@ int gui_poll_and_render(uint64_t wall_now_ns)
                 } else if (g_hex_mode != 0) {
                     if (sym == SDLK_ESCAPE) {
                         g_hex_mode = 0;
+                    } else if (g_hex_mode == 9 && (mod & KMOD_CTRL) && sym == SDLK_v) {
+                        char *clip = SDL_GetClipboardText();
+                        if (clip) {
+                            for (const char *p = clip; *p; p++) {
+                                unsigned char ch = (unsigned char)*p;
+                                size_t pl = strlen(g_path_input);
+                                if (ch >= 0x20 && ch < 0x7F && pl + 1 < sizeof(g_path_input)) {
+                                    g_path_input[pl] = (char)ch;
+                                    g_path_input[pl + 1] = 0;
+                                }
+                            }
+                            SDL_free(clip);
+                        }
                     } else if (sym == SDLK_BACKSPACE) {
-                        size_t l = strlen(g_bp_hex);
-                        if (l > 0) g_bp_hex[l - 1] = 0;
+                        if (g_hex_mode == 9) {
+                            size_t pl = strlen(g_path_input);
+                            if (pl > 0) g_path_input[pl - 1] = 0;
+                        } else {
+                            size_t l = strlen(g_bp_hex);
+                            if (l > 0) g_bp_hex[l - 1] = 0;
+                        }
                     } else if (sym == SDLK_RETURN || sym == SDLK_KP_ENTER) {
+                        if (g_hex_mode == 9) {
+                            char *ps = g_path_input;
+                            while (*ps == ' ' || *ps == '\t') ps++;
+                            size_t pl = strlen(ps);
+                            while (pl > 0 && (ps[pl - 1] == ' ' || ps[pl - 1] == '\t')) ps[--pl] = 0;
+                            if (pl >= 2 && ((ps[0] == '"' && ps[pl - 1] == '"') || (ps[0] == '\'' && ps[pl - 1] == '\''))) {
+                                ps[pl - 1] = 0;
+                                ps++;
+                            }
+                            if (ps[0]) {
+                                char err[256] = "";
+                                if (emu_load_firmware(ps, 0, false, err, sizeof err)) {
+                                    gui_toast("Loaded firmware", wall_now_ns);
+                                    action = GUI_ACT_REBOOT_FIRMWARE;
+                                } else {
+                                    gui_toast(err[0] ? err : "Failed to load firmware", wall_now_ns);
+                                }
+                            }
+                            g_hex_mode = 0;
+                            continue;
+                        }
                         if (g_bp_hex[0]) {
                             uint32_t addr = (uint32_t)strtoul(g_bp_hex, NULL, 16);
                             char m[64];

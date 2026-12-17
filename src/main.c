@@ -549,6 +549,8 @@ static void handle_command(char *line)
     }
 }
 
+static int stdin_live = 1;
+
 static void poll_input(int timeout_ms)
 {
     static char buf[8192], line[8192];
@@ -577,7 +579,7 @@ static void poll_input(int timeout_ms)
         if (ftype == FILE_TYPE_PIPE) {
             DWORD avail = 0;
             if (!PeekNamedPipe(h, NULL, 0, NULL, &avail, NULL)) {
-                if (GetLastError() == ERROR_BROKEN_PIPE) longjmp(E.reset_jmp, RJ_QUIT);
+                if (GetLastError() == ERROR_BROKEN_PIPE) { if (gui_enable) { stdin_live = 0; return; } longjmp(E.reset_jmp, RJ_QUIT); }
                 if (timeout_ms > 0) Sleep((DWORD)timeout_ms);
                 return;
             }
@@ -586,7 +588,7 @@ static void poll_input(int timeout_ms)
             DWORD to_read = (DWORD)(sizeof buf - 1 - (size_t)blen);
             if (avail < to_read) to_read = avail;
             DWORD got = 0;
-            if (!ReadFile(h, buf + blen, to_read, &got, NULL) || got == 0) longjmp(E.reset_jmp, RJ_QUIT);
+            if (!ReadFile(h, buf + blen, to_read, &got, NULL) || got == 0) { if (gui_enable) { stdin_live = 0; return; } longjmp(E.reset_jmp, RJ_QUIT); }
             blen += (int)got;
         } else if (ftype == FILE_TYPE_CHAR) {
             if (gui_enable || !_kbhit()) { if (timeout_ms > 0) Sleep((DWORD)timeout_ms); return; }
@@ -597,8 +599,10 @@ static void poll_input(int timeout_ms)
             buf[blen++] = (char)ch;
         } else if (ftype == FILE_TYPE_DISK) {
             DWORD got = 0;
-            if (!ReadFile(h, buf + blen, (DWORD)(sizeof buf - 1 - (size_t)blen), &got, NULL) || got == 0)
+            if (!ReadFile(h, buf + blen, (DWORD)(sizeof buf - 1 - (size_t)blen), &got, NULL) || got == 0) {
+                if (gui_enable) { stdin_live = 0; return; }
                 longjmp(E.reset_jmp, RJ_QUIT);
+            }
             timeout_ms = 0;
             blen += (int)got;
         } else {
@@ -608,15 +612,20 @@ static void poll_input(int timeout_ms)
 #else
         if (poll(&pf, 1, timeout_ms) <= 0) return;
         timeout_ms = 0;
-        if (pf.revents & (POLLHUP | POLLERR) && !(pf.revents & POLLIN)) longjmp(E.reset_jmp, RJ_QUIT);
+        if (pf.revents & (POLLHUP | POLLERR) && !(pf.revents & POLLIN)) {
+            if (gui_enable) { stdin_live = 0; return; }
+            longjmp(E.reset_jmp, RJ_QUIT);
+        }
         ssize_t n = read(0, buf + blen, sizeof buf - 1 - (size_t)blen);
-        if (n <= 0) longjmp(E.reset_jmp, RJ_QUIT);
+        if (n <= 0) {
+            if (gui_enable) { stdin_live = 0; return; }
+            longjmp(E.reset_jmp, RJ_QUIT);
+        }
         blen += (int)n;
 #endif
     }
 }
 
-static int stdin_live = 1;
 
 // --script FILE: lines "<virtual ms> <command>" run when emulated time reaches them (deterministic tests)
 typedef struct { uint64_t at_us; char cmd[2048]; } script_ev_t;
@@ -1764,6 +1773,9 @@ int main(int argc, char **argv)
     }
     g_forced_flash_size = forced_size;
     g_forced_flash_id = forced_id;
+#ifdef HAVE_SDL2
+    if (!flash_path && !gui_enable) { gui_enable = true; stdin_live = 0; }
+#endif
     if (!flash_path && !gui_enable) usage();
     if (flash_path) {
         char lerr[256] = "";

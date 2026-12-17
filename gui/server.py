@@ -879,7 +879,7 @@ def check_net_options(ap, a):
 def build_net_runner(required=True):
     """make build/esp8266emu-net (a no-op when current). Without libslirp: exit with what to install, or None
     when the network is optional."""
-    exe = os.path.join(CHIP, 'build', 'esp8266emu-net')
+    exe = os.path.join(CHIP, 'build', 'esp8266emu-net.exe' if os.name == 'nt' else 'esp8266emu-net')
     try:
         code = subprocess.run(['make', '-s', '-C', CHIP, 'network'],
                               stderr=None if required else subprocess.DEVNULL).returncode
@@ -932,9 +932,15 @@ def main():
         PROFILES[profile['name']] = profile
         DEFAULT_PROFILE = profile['name']
 
-    exe = os.path.join(CHIP, 'build', 'esp8266emu')
+    exe_candidates = (
+        [os.path.join(CHIP, 'build', 'esp8266emu.exe'), os.path.join(CHIP, 'build', 'esp8266emu')]
+        if os.name == 'nt' else
+        [os.path.join(CHIP, 'build', 'esp8266emu'), os.path.join(CHIP, 'build', 'esp8266emu.exe')]
+    )
+    exe = next((p for p in exe_candidates if os.path.exists(p)), exe_candidates[0])
     if not os.path.exists(exe):
-        sys.exit('build the emulator first: make -C %s' % CHIP)
+        hint = 'build-win.bat' if os.name == 'nt' else 'make -C %s' % CHIP
+        sys.exit('build the emulator first: %s' % hint)
     netcfg, offline = None, OFFLINE
     if a.net_profile:
         netcfg = {'exe': build_net_runner(), 'profile': a.net_profile, 'forwards': a.net_forward,

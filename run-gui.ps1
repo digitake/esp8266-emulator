@@ -1,17 +1,17 @@
-# ESP8266 emulator GUI from Windows: builds and runs the emulator inside WSL, opens http://127.0.0.1:8266/.
+# ESP8266 emulator GUI from Windows:
+#   1. Uses native build\esp8266emu.exe (auto-building via build-win.bat if missing).
+#   2. If native build or native Python 3 fails, automatically falls back to WSL (auto-building via run-gui.sh).
+#   3. If both fail, exits with a non-zero error code.
 # Usage:  .\run-gui.ps1 [-Bin path\firmware.bin] [-Elf path\firmware.elf] [-ProfileFile path\gpio.json] [-Port 8266]
-#                       [-Distro Ubuntu] [-Offline | -Internet] [-NetProfile file] [-NetForward 8080:80,...]
+#                       [-Wsl] [-Distro Ubuntu] [-Offline | -Internet] [-NetProfile file] [-NetForward 8080:80,...]
 #                       [-NetHost name=ip,...] [-NetCapture file] [-Workdir dir] [-NoBrowser]
 #         .\run-gui.ps1 -Install     adds the esp8266emu command (runs emulator.cmd from any terminal)
-# Without -Bin the page opens empty: drop a firmware.bin (with its .elf) on it.
-# A .bin dropped with its .elf gets the experimental virtual network when WSL has libslirp: local only, every name
-# leads to this PC. -Internet lets it reach the internet, -Offline turns the network off.
-# -NetProfile instead runs only the images a network profile binds; its paths are WSL paths if they start with /.
 param(
     [string]$Bin,
     [string]$Elf,
     [string]$ProfileFile,
     [ValidateRange(1, 65535)][int]$Port = 8266,
+    [switch]$Wsl,
     [string]$Distro = 'Ubuntu',
     [switch]$Offline,
     [switch]$Internet,
@@ -36,6 +36,21 @@ if ($Install) {
         Write-Host 'Open a new terminal and type esp8266emu to start the emulator.'
     }
     exit 0
+}
+
+function Find-NativePython {
+    foreach ($name in @('python', 'python3')) {
+        $cmd = Get-Command $name -ErrorAction SilentlyContinue
+        if ($cmd -and $cmd.Source -notlike '*\WindowsApps\*') {
+            return @{ Exe = $cmd.Source; Args = @() }
+        }
+    }
+    $py = Get-Command 'py' -ErrorAction SilentlyContinue
+    if ($py) { return @{ Exe = $py.Source; Args = @('-3') } }
+    foreach ($p in @('C:\msys64\ucrt64\bin\python3.exe', 'C:\msys64\mingw64\bin\python3.exe')) {
+        if (Test-Path -LiteralPath $p) { return @{ Exe = $p; Args = @() } }
+    }
+    return $null
 }
 
 function To-Wsl([string]$p) {
@@ -80,21 +95,104 @@ if (Test-PortInUse $Port) {
     exit 1
 }
 
-$here = To-Wsl $PSScriptRoot
-$argv = @("$here/run-gui.sh", '--port', "$Port")
-if ($Bin) { $argv += @('--bin', (To-Wsl $Bin)) }
-if ($Elf) { $argv += @('--elf', (To-Wsl $Elf)) }
-if ($ProfileFile) { $argv += @('--profile-file', (To-Wsl $ProfileFile)) }
-if ($Workdir) { $argv += @('--workdir', (To-WslNet $Workdir -Output)) }
-if ($Offline) { $argv += '--offline' }
-if ($Internet) { $argv += '--internet' }
-if ($NetProfile) { $argv += @('--net-profile', (To-WslNet $NetProfile)) }
-foreach ($f in (Split-List $NetForward '^\d{1,5}:\d{1,5}$' 'HOST_PORT:GUEST_PORT')) { $argv += @('--net-forward', $f) }
-foreach ($h in (Split-List $NetHost '^[^=]+=[0-9.]+$' 'NAME=IP')) { $argv += @('--net-host', $h) }
-if ($NetCapture) { $argv += @('--net-capture', (To-WslNet $NetCapture -Output)) }
+# Step 1: Prefer native Windows build\esp8266emu.exe (auto-build via build-win.bat if missing)
+$nativeExe = Join-Path $PSScriptRoot 'build\esp8266emu.exe'
+$buildBat  = Join-Path $PSScriptRoot 'build-win.bat'
+$nativeReady = $false
 
-Write-Host "Starting the emulator in WSL ($Distro); the GUI opens at $url. Ctrl+C stops it."
-# open the browser once the server answers
+if (-not $Wsl) {
+    if (-not (Test-Path -LiteralPath $nativeExe)) {
+        if (Test-Path -LiteralPath $buildBat) {
+            Write-Host "build\esp8266emu.exe not found; attempting native Windows build via build-win.bat ..."
+            Push-Location $PSScriptRoot
+            try {
+                & cmd.exe /c "`"$buildBat`""
+                if ($LASTEXITCODE -ne 0) {
+                    Write-Host "[WARN] Native Windows build failed (exit $LASTEXITCODE); falling back to WSL ..."
+                }
+            } catch {
+                Write-Host "[WARN] Native Windows build error: $_; falling back to WSL ..."
+            } finally {
+                Pop-Location
+            }
+        } else {
+            Write-Host "[WARN] build\esp8266emu.exe and build-win.bat not found; falling back to WSL ..."
+        }
+    }
+
+    if (Test-Path -LiteralPath $nativeExe) {
+        $pyInfo = Find-NativePython
+        if ($pyInfo) {
+            $nativeReady = $true
+        } else {
+            Write-Host "[WARN] build\esp8266emu.exe is ready, but native Python 3 was not found; falling back to WSL ..."
+        }
+    }
+}
+
+if ($nativeReady) {
+    $serverPy = Join-Path $PSScriptRoot 'gui\server.py'
+    $argv = @() + $pyInfo.Args + @($serverPy, '--port', "$Port")
+    if ($Bin) { $argv += @('--bin', (Resolve-Path -LiteralPath $Bin).Path) }
+    if ($Elf) { $argv += @('--elf', (Resolve-Path -LiteralPath $Elf).Path) }
+    if ($ProfileFile) { $argv += @('--profile-file', (Resolve-Path -LiteralPath $ProfileFile).Path) }
+    if ($Workdir) { $argv += @('--workdir', $Workdir) }
+    if ($Offline) { $argv += '--offline' }
+    if ($Internet) { $argv += '--internet' }
+    if ($NetProfile) { $argv += @('--net-profile', (Resolve-Path -LiteralPath $NetProfile).Path) }
+    foreach ($f in (Split-List $NetForward '^\d{1,5}:\d{1,5}$' 'HOST_PORT:GUEST_PORT')) { $argv += @('--net-forward', $f) }
+    foreach ($h in (Split-List $NetHost '^[^=]+=[0-9.]+$' 'NAME=IP')) { $argv += @('--net-host', $h) }
+    if ($NetCapture) { $argv += @('--net-capture', $NetCapture) }
+
+    Write-Host "Starting the emulator natively on Windows ($nativeExe); the GUI opens at $url. Ctrl+C stops it."
+    $browserJob = $null
+    if (-not $NoBrowser) {
+        $browserJob = Start-Job -ScriptBlock {
+            param($u)
+            for ($i = 0; $i -lt 240; $i++) {
+                try { Invoke-WebRequest -UseBasicParsing -Uri ($u + 'api/state') -TimeoutSec 1 | Out-Null; Start-Process $u; return } catch { Start-Sleep -Milliseconds 300 }
+            }
+        } -ArgumentList $url
+    }
+    $emulatorExitCode = 1
+    try {
+        & $pyInfo.Exe @argv
+        $emulatorExitCode = $LASTEXITCODE
+    } finally {
+        if ($browserJob) {
+            Stop-Job -Job $browserJob -ErrorAction SilentlyContinue
+            Remove-Job -Job $browserJob -Force -ErrorAction SilentlyContinue
+        }
+    }
+    exit $emulatorExitCode
+}
+
+# Step 2: WSL fallback (auto-builds inside WSL via run-gui.sh; exits non-zero if WSL is unavailable or build fails)
+if (-not (Get-Command 'wsl.exe' -ErrorAction SilentlyContinue)) {
+    Write-Host "[ERROR] Native Windows build/launch failed and wsl.exe was not found."
+    Write-Host "Install MSYS2 UCRT64 + Python 3 (and run build-win.bat), or install WSL."
+    exit 1
+}
+
+try {
+    $here = To-Wsl $PSScriptRoot
+    $argv = @("$here/run-gui.sh", '--port', "$Port")
+    if ($Bin) { $argv += @('--bin', (To-Wsl $Bin)) }
+    if ($Elf) { $argv += @('--elf', (To-Wsl $Elf)) }
+    if ($ProfileFile) { $argv += @('--profile-file', (To-Wsl $ProfileFile)) }
+    if ($Workdir) { $argv += @('--workdir', (To-WslNet $Workdir -Output)) }
+    if ($Offline) { $argv += '--offline' }
+    if ($Internet) { $argv += '--internet' }
+    if ($NetProfile) { $argv += @('--net-profile', (To-WslNet $NetProfile)) }
+    foreach ($f in (Split-List $NetForward '^\d{1,5}:\d{1,5}$' 'HOST_PORT:GUEST_PORT')) { $argv += @('--net-forward', $f) }
+    foreach ($h in (Split-List $NetHost '^[^=]+=[0-9.]+$' 'NAME=IP')) { $argv += @('--net-host', $h) }
+    if ($NetCapture) { $argv += @('--net-capture', (To-WslNet $NetCapture -Output)) }
+} catch {
+    Write-Host "[ERROR] WSL fallback failed: $_"
+    exit 1
+}
+
+Write-Host "Starting the emulator in WSL ($Distro) (auto-building if needed); the GUI opens at $url. Ctrl+C stops it."
 $browserJob = $null
 if (-not $NoBrowser) {
     $browserJob = Start-Job -ScriptBlock {
@@ -113,5 +211,8 @@ try {
         Stop-Job -Job $browserJob -ErrorAction SilentlyContinue
         Remove-Job -Job $browserJob -Force -ErrorAction SilentlyContinue
     }
+}
+if ($emulatorExitCode -ne 0) {
+    Write-Host "[ERROR] WSL build/launch failed (exit $emulatorExitCode)."
 }
 exit $emulatorExitCode

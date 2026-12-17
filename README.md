@@ -300,7 +300,7 @@ make gui    # produces build/esp8266emu-gui.exe
 
 #### 1. Native SDL2 GUI
 
-Launch the native desktop window with your firmware binary (and optional display/peripheral flags):
+Launch the native desktop window directly with **no arguments** (double-click `build\esp8266emu-gui.exe` on Windows or run `./build/esp8266emu-gui`), then load a `.bin` / `.elf` via **Browse Firmware...**, **Enter Flash Path...** (`Ctrl+V` paste supported), `File > Open` (`Ctrl+O`), or drag-and-drop — or pass a firmware on the command line:
 
 ```bash
 ./build/esp8266emu-gui --flash firmware.bin --gui
@@ -317,10 +317,12 @@ Launch the native desktop window with your firmware binary (and optional display
 
 #### 2. Local Web UI
 
-Start the local web dashboard (uses the CLI emulator binary + Python 3 standard library):
+Start the local web dashboard on Linux, macOS, or Windows (auto-detects `build/esp8266emu` or `build\esp8266emu.exe`, using Python 3 standard library):
 
 ```bash
-python3 gui/server.py firmware.bin
+python3 gui/server.py --bin firmware.bin
+# or launch empty and drag-and-drop a .bin onto the browser page:
+python3 gui/server.py
 ```
 
 Open the printed `http://127.0.0.1:<port>` URL in your browser to use the live ST7735/SSD1306 screens (with PNG snapshot download), Web Audio buzzers, pushbuttons, pointer-lock mouse & keyboard capture, full 8-Channel Logic Analyzer with browser exports, and UART0 serial console.
