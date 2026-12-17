@@ -14,7 +14,7 @@ This guide helps future coding agents work safely and productively on this fork 
 | `src/main.c` | CLI runner, Win32/POSIX stdin command loop (`handle_command`), JSON event protocol (`emit_pins`, `emit_displays`, `emit_buzzers`, `emit_la_snapshot`), UART0 console ring buffer (`emu_console_*`), and SDL2 host loop (`host_service`). |
 | `src/gui_sdl.c` | Native SDL2 desktop GUI (`make gui`): dual ST7735/SSD1306 viewport, audio callback, menubar, multi-buzzer/pushbutton controls, Serial KB & Mouse Capture (`$K/$L/$A/$B`), and 9-tab side panel (`Dis`, `Stk`, `Mem`, `Reg`, `Map`, `Prf`, `LA`, `Board`, `Ser`). |
 | `gui/server.py` | Local Python stdlib HTTP/SSE server (`http://127.0.0.1:8266/`), spawning `build/esp8266emu` and bridging `/api/cmd` ↔ stdin and stdout JSON ↔ `/events` SSE. |
-| `gui/index.html` | Single-page Local Web UI with ESP-12F board, live ST7735/SSD1306 canvases, Web Audio buzzers, pushbuttons, Serial KB & Pointer-Lock Mouse Capture, 8-Channel Logic Analyzer (with VCD/CSV/RAW browser export), and Serial Console. |
+| `gui/index.html` | Single-page Local Web UI with ESP-12F board, live ST7735/SSD1306 canvases, Web Audio buzzers, pushbuttons, Serial KB & Pointer-Lock Mouse Capture, unified Live/Record Signals view (any GPIO, VCD/CSV/RAW browser export), and Serial Console. |
 | `Makefile` | Linux/macOS/MSYS2 build (`make`, `make gui`, `make check`). |
 | `build-win.bat` | One-click Windows MSYS2 MinGW64 build script (`esp8266emu.exe` + `esp8266emu-gui.exe`). |
 

@@ -162,7 +162,8 @@ the image. The GUI server only listens on 127.0.0.1 and refuses other host names
 | Folder | Contents |
 | --- | --- |
 | `emulator.cmd`, `emulator.command`, `run-gui.sh` | One-command launchers for Windows, macOS and Linux |
-| `src/` | The emulator in C: CPU, ROM services, peripherals, networking adapter |
+| `src/` | The emulator in C: CPU, ROM services, SoC core (`soc.c`), networking adapter |
+| `src/components/` | One file per peripheral (UART, GPIO, RTC, timers, watchdog, SPI0 flash, HSPI, I2S/SLC, icache, TFT, SSD1306, buzzer, logic analyzer, DPORT/MAC) |
 | `gui/` | Local web server (Python standard library) and the single-page GUI |
 | `scripts/` | Reports, regression, OTA, profiling and symbol tools |
 | `tests/` | C and Python tests run by `make check` |
@@ -209,17 +210,17 @@ A heartfelt thank you to **[digitake](https://github.com/digitake)** for creatin
 | :---: | :---: |
 | ![ST7735 128x128 TFT running Minespclone](docs/images/st7735-tft.png) | ![SSD1306 128x64 OLED running Minespclone 4-bit greyscale](docs/images/ssd1306-oled.png) |
 
-#### 8-Channel 80 MHz Logic Analyzer
+#### 80 MHz Logic Analyzer / Signals
 
-![8-Channel 80 MHz Logic Analyzer](docs/images/logic-analyzer.png)
+![80 MHz Logic Analyzer](docs/images/showcase/signals-record.png)
 
 #### Native SDL2 GUI & 9-Tab Debugger
 
-![Native SDL2 GUI and 9-Tab Debugger](docs/images/sdl2-debugger.png)
+![Native SDL2 GUI and 9-Tab Debugger](docs/images/showcase/sdl-debugger.png)
 
 #### Upgraded Local Web UI
 
-![Local Web UI with Displays, Audio, Controls, and Logic Analyzer](docs/images/web-ui-modules.png)
+![Local Web UI with Displays, Audio, Controls, and Logic Analyzer](docs/images/showcase/web-ui-v64p.png)
 
 ---
 
@@ -227,17 +228,17 @@ A heartfelt thank you to **[digitake](https://github.com/digitake)** for creatin
 
 Captured from this fork while building and checking each change (full history in [`CHANGELOG.md`](CHANGELOG.md)).
 
-| Web UI | Native SDL2 GUI |
+| Web UI (Minespclone V64p) | Native SDL2 GUI (Minespclone V64p) |
 | :---: | :---: |
-| ![Web UI](docs/images/showcase/web-ui.png) | ![SDL2 GUI](docs/images/showcase/sdl-gui.png) |
+| ![Web UI](docs/images/showcase/web-ui-v64p.png) | ![SDL2 GUI](docs/images/showcase/sdl-gui-menu.png) |
 
 | Signals: Live | Signals: Record |
 | :---: | :---: |
 | ![Signals Live](docs/images/showcase/signals-live.png) | ![Signals Record](docs/images/showcase/signals-record.png) |
 
-| WASM build in the browser | Minespclone on SDL2 |
+| WASM build in the browser | SDL2 debugger (Dis tab) |
 | :---: | :---: |
-| ![WASM Minespclone](docs/images/showcase/wasm-minespclone.png) | ![SDL2 Minespclone](docs/images/showcase/sdl-minespclone.png) |
+| ![WASM Minespclone](docs/images/showcase/wasm-minespclone.png) | ![SDL2 debugger](docs/images/showcase/sdl-debugger.png) |
 
 | ST7735 colours before (RGB) | ST7735 colours after (BGR default) |
 | :---: | :---: |
@@ -261,12 +262,13 @@ Minespclone still boots to the same menu after each peripheral model landed:
   - **Virtual Pushbuttons** (up to 8 momentary/toggle buttons) wired to configurable GPIOs.
 - **Serial Keyboard & Mouse Capture**
   - Direct keyboard forwarding and pointer-lock mouse capture (`$K`, `$L`, `$A`, `$B` serial protocol used by Minespclone) in both the SDL2 GUI and Local Web UI.
-- **8-Channel 80 MHz Logic Analyzer**
+- **80 MHz Logic Analyzer (Signals view)**
+  - **Channels**: the recorder captures all GPIO0..16 edges, so the web **Signals** view is not limited to 8 channels. The native SDL2 `LA` tab and its VCD/CSV/RAW exports still map 8 labelled channels (`LA_CHANNELS`).
   - **Capture Rate**: `80 MHz` base clock with 14 power-of-2 dividers (`/1` down to `/8192`).
   - **Interactive Navigation**: Toolbar and mouse-wheel zoom (`2 µs`–`500 ms` window), click-and-drag mouse panning, and hover pulse-width measurement.
   - **Flexible Triggering**: Select any GPIO channel with Rising or Falling edge trigger, and slide the trigger alignment freely from **0% to 100%** across the viewport.
   - **Channel Customization**: 12-color per-channel palette picker, hide/show toggles (with `Ch` restore menu), and VCD-safe custom channel labels.
-  - **Web UI**: the recorder is the **Record** mode of the single **Signals** card (next to **Live**, the scrolling edge view). Pins are shown or hidden only with the GPIO chips above the canvas, so a hidden pin takes no row; right-click a chip to rename or recolor it. Exports cover the shown pins (RAW 8-bit: the first 8).
+  - **Web UI**: the recorder is the **Record** mode of the single **Signals** card (next to **Live**, the scrolling edge view). Pins are shown or hidden only with the GPIO chips above the canvas, so a hidden pin takes no row; right-click a chip to rename or recolor it. Web exports cover the shown pins (RAW 8-bit: the first 8 shown).
   - **Live Rolling Capture**: One-click `Clr` buffer reset and configurable `Cap` eviction by rolling duration or edge count so live monitoring never fills memory.
   - **Exports**: Save captures as **VCD**, **CSV (with timestamps)**, **CSV (no timestamps)**, or **RAW 8-bit** binary.
 - **Native SDL2 GUI & 9-Tab Debugger (`src/gui_sdl.c`)**
@@ -278,6 +280,12 @@ Minespclone still boots to the same menu after each peripheral model landed:
   - RTC block: a real ~150 kHz RTC counter with `SLP_VAL` match interrupt, and deep sleep that survives only RTC memory/registers and wakes on the RTC timer (`--gpio16-rst off` for boards without the GPIO16-RST wire). `make test` covers it in `tests/rtc.c`.
 - **Peripheral models**
   - **HSPI** full master (MISO, duplex, addr/dummy phases, dual/quad, clock timing); **SPI0 flash chip** (QIO/QOUT/DIO/DOUT, status/QE/WEL, USR path); **sigma-delta** modulator; **I2S + SLC DMA** (`--i2s-out` / `--i2s-in`); **UART** with TX/RX FIFOs, frame timing, errors, loopback, flow control and autobaud; ROM `_UserExceptionVector` for bare-metal interrupts.
+- **Web flasher (`gui/flasher.html`)**
+  - Browser flasher page with "Load ROM from emulator", which offers the currently booted image (from the local server, or from IndexedDB in the static WASM/Pages build).
+- **Code layout**
+  - `src/soc.c` keeps only the memory map, dispatch, scheduler and reset; each peripheral lives in `src/components/`. Run `make test` for the unit tests and `make check` for the full suite.
+- **New command-line options**
+  - `--icache`, `--flash-qe`, `--gpio16-rst`, `--i2s-out` / `--i2s-in`, `--ssd1306-*` and `--st7735-*` (pins, size, rotation, PNG/PPM output); run the emulator with `--help` for the full list.
 - **WASM, ESP32 and virtual modules**
   - Browser build deployed to GitHub Pages, ESP32 support through `esp-emu`, modular SPI TFT code, and a BGR default for ST7735. See [`CHANGELOG.md`](CHANGELOG.md).
 - **Contributor & Agent Guide (`AGENTS.md`)**
@@ -343,7 +351,7 @@ Launch the native desktop window directly with **no arguments** (double-click `b
 ```
 
 - **Debugger Tabs**: Switch between `Dis`, `Stk`, `Mem`, `Reg`, `Map`, `Prf`, `LA`, `Board`, and `Ser` from the side panel.
-- **Logic Analyzer (`LA` tab)**:
+- **Logic Analyzer (`LA` tab, 8 mapped channels)**:
   - Pick the capture clock divider (`80MHz` `/1` .. `/8192`) and optional rolling `Cap` (duration or edge limit).
   - Click **Rec** to start capturing, **Trig** to arm a Rise/Fall edge trigger on a chosen GPIO, and drag the **0%–100%** alignment slider to position the trigger line anywhere in the window.
   - Scroll the mouse wheel over the waveform to zoom (`2 µs`–`500 ms`), drag horizontally to pan, and click a channel badge to change its color, relabel it, or hide it.
