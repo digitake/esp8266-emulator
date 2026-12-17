@@ -65,14 +65,17 @@ static void tft_write_pixel(uint16_t c565)
         c565 ^= 0xFFFFu;
     }
 
-    // Subtract panel RAM offset (swap X/Y offsets when MADCTL MV bit 0x20 is set)
+    // Subtract panel RAM offset and map using MADCTL MV bit (0x20)
+    // so e.g. a 240x320 panel with MV=1 accepts full 320x240 landscape coordinates.
     bool mv = (tft_madctl & 0x20u) != 0;
+    int log_w = mv ? tft_h : tft_w;
+    int log_h = mv ? tft_w : tft_h;
     int ox = mv ? tft_y_off : tft_x_off;
     int oy = mv ? tft_x_off : tft_y_off;
     int dx = tft_x - ox;
     int dy = tft_y - oy;
-    if (dx >= 0 && dx < tft_w && dy >= 0 && dy < tft_h) {
-        tft_fb[dy * tft_w + dx] = c565;
+    if (dx >= 0 && dx < log_w && dy >= 0 && dy < log_h) {
+        tft_fb[dy * log_w + dx] = c565;
     }
 
     tft_pixels++;
@@ -250,8 +253,11 @@ void tft_spi_bitbang_step(int (*pin_level_fn)(int), uint64_t *tx_bytes)
 
 void soc_st7735_render_argb(uint32_t *dst, int *out_w, int *out_h)
 {
-    int ow = (tft_rot & 1) ? tft_h : tft_w;
-    int oh = (tft_rot & 1) ? tft_w : tft_h;
+    bool mv = (tft_madctl & 0x20u) != 0;
+    int log_w = mv ? tft_h : tft_w;
+    int log_h = mv ? tft_w : tft_h;
+    int ow = (tft_rot & 1) ? log_h : log_w;
+    int oh = (tft_rot & 1) ? log_w : log_h;
     if (out_w) *out_w = ow;
     if (out_h) *out_h = oh;
     if (!dst) return;
@@ -259,16 +265,16 @@ void soc_st7735_render_argb(uint32_t *dst, int *out_w, int *out_h)
         for (int i = 0; i < ow * oh; i++) dst[i] = 0xFF000000u;
         return;
     }
-    for (int sy = 0; sy < tft_h; sy++) {
-        for (int sx = 0; sx < tft_w; sx++) {
-            uint16_t p = tft_fb[sy * tft_w + sx];
+    for (int sy = 0; sy < log_h; sy++) {
+        for (int sx = 0; sx < log_w; sx++) {
+            uint16_t p = tft_fb[sy * log_w + sx];
             uint32_t r = ((p >> 11) & 0x1Fu) * 255u / 31u;
             uint32_t g = ((p >> 5)  & 0x3Fu) * 255u / 63u;
             uint32_t b = (p & 0x1Fu) * 255u / 31u;
             int dx = sx, dy = sy;
-            if (tft_rot == 1)      { dx = tft_h - 1 - sy; dy = sx; }
-            else if (tft_rot == 2) { dx = tft_w - 1 - sx; dy = tft_h - 1 - sy; }
-            else if (tft_rot == 3) { dx = sy;             dy = tft_w - 1 - sx; }
+            if (tft_rot == 1)      { dx = log_h - 1 - sy; dy = sx; }
+            else if (tft_rot == 2) { dx = log_w - 1 - sx; dy = log_h - 1 - sy; }
+            else if (tft_rot == 3) { dx = sy;             dy = log_w - 1 - sx; }
             dst[dy * ow + dx] = 0xFF000000u | (r << 16) | (g << 8) | b;
         }
     }

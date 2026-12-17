@@ -330,14 +330,16 @@ const st = {
     }
     // Apply INVON/INVOFF XOR native IPS panel inversion (ST7789 IPS uses 0x21 for normal colors)
     if (this.inverted !== !!this.panelInv) c565 ^= 0xffff;
-    // Subtract variant RAM offsets (swap xOff/yOff when MADCTL MV bit 0x20 is set)
+    // Subtract variant RAM offsets and apply MADCTL MV bit (0x20)
     const mv = (this.madctl & 0x20) !== 0;
+    const logW = mv ? this.h : this.w;
+    const logH = mv ? this.w : this.h;
     const ox = mv ? this.yOff : this.xOff;
     const oy = mv ? this.xOff : this.yOff;
     const dx = this.px - ox;
     const dy = this.py - oy;
-    if (dx >= 0 && dx < this.w && dy >= 0 && dy < this.h) {
-      this.fb[dy * this.w + dx] = c565;
+    if (dx >= 0 && dx < logW && dy >= 0 && dy < logH) {
+      this.fb[dy * logW + dx] = c565;
     }
     this.px++;
     if (this.px > this.x1) {
@@ -394,8 +396,13 @@ const st = {
     }
   },
 
+  logicalSize() {
+    const mv = (this.madctl & 0x20) !== 0;
+    return mv ? { w: this.h, h: this.w } : { w: this.w, h: this.h };
+  },
+
   renderRgb565Base64() {
-    const w = this.w, h = this.h;
+    const { w, h } = this.logicalSize();
     const out = new Uint8Array(w * h * 2);
     if (this.dispOn) {
       for (let i = 0; i < w * h; i++) {
@@ -585,7 +592,8 @@ function flushDisplay(force) {
   const payload = { t: 'disp' };
   let send = false;
   if (st.enabled && (st.dirty || force)) {
-    payload.st = { en: true, w: st.w, h: st.h, rgb: st.renderRgb565Base64() };
+    const sz = st.logicalSize();
+    payload.st = { en: true, w: sz.w, h: sz.h, rgb: st.renderRgb565Base64() };
     send = true;
   }
   if (ssd.enabled && (ssd.dirty || force)) {
