@@ -54,10 +54,11 @@ $(GUI_OUT): $(SRC) src/gui_sdl.c $(HEADERS)
 
 gui: $(GUI_OUT)
 
-$(WASM_SITE)/esp8266emu.js: $(SRC) $(HEADERS) gui/index.html gui/wasm_worker.js
+$(WASM_SITE)/esp8266emu.js: $(SRC) $(HEADERS) gui/index.html gui/flasher.html gui/wasm_worker.js
 	@mkdir -p $(WASM_SITE)
 	$(EMCC) $(WASM_CFLAGS) $(SRC) -lm $(WASM_LDFLAGS) -o $(WASM_SITE)/esp8266emu.js
 	cp gui/index.html $(WASM_SITE)/index.html
+	cp gui/flasher.html $(WASM_SITE)/flasher.html
 	cp gui/wasm_worker.js $(WASM_SITE)/wasm_worker.js
 	cp gui/esp32_worker.js $(WASM_SITE)/esp32_worker.js
 	@if [ -f examples/minespclone/minespclone_nonos.bin ]; then \

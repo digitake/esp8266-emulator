@@ -1,6 +1,6 @@
 # Minespclone Example Firmware (`nonos8266`)
 
-Prebuilt [Minespclone](https://github.com/Kouzerumatsukite/Minespclone) V63hs firmware (`nonos8266` SDK target) ready to boot in `esp8266-emulator` with zero extra setup.
+Prebuilt [Minespclone](https://github.com/Kouzerumatsukite/Minespclone) V64p firmware (Minespclone commit 799902e) (`nonos8266` SDK target) ready to boot in `esp8266-emulator` with zero extra setup.
 
 ## Default Wiring & Controls
 - **ST7735 128×128 TFT**: HSPI (`DC=GPIO5`, `CS=GPIO4`, `MOSI=GPIO13`, `SCK=GPIO14`)
