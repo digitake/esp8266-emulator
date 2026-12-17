@@ -195,13 +195,35 @@ main { display: flex; flex-direction: row; gap: 0; padding: 10px 14px 14px; flex
 .halt { margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: rgba(255,100,100,.1); color: var(--red);
   font: 12.5px var(--mono); display: none; }
 
-/* signals: logic-analyzer view of pin edges */
+/* signals: one view of pin edges, live (scrolling) or recorded (80 MHz capture with trigger) */
 .pinchips { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 8px; }
 .pc { font: 10.5px var(--mono); padding: 2px 6px; border-radius: 6px; background: #222733; color: var(--dim); border: 1px solid transparent; cursor: pointer; }
 .pc.on { color: var(--text); border-color: var(--c); }
 .pc.on::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 2px; background: var(--c); margin-right: 4px; vertical-align: 0; }
+.pc .g { color: var(--muted); margin-left: 3px; }
+.pc.util { background: transparent; border-color: #2b3242; color: var(--muted); }
+.seg { display: inline-flex; }
+.seg button { border-radius: 0; margin-left: -1px; }
+.seg button:first-child { border-radius: 6px 0 0 6px; margin-left: 0; }
+.seg button:last-child { border-radius: 0 6px 6px 0; }
+.seg button.active { position: relative; z-index: 1; background: #1f3352; }
+.sig-tools { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin-bottom: 6px; font-size: 12px; color: var(--muted); }
+.sig-tools label { display: inline-flex; align-items: center; gap: 4px; }
+.sig-tools select { padding: 2px 6px; font-size: 12px; border-radius: 6px; }
+.sig-lbl { margin-right: 2px; }
+.sig-span { font: 11.5px var(--mono); min-width: 44px; text-align: center; color: var(--text); }
+.la-trig-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font: 11.5px var(--mono); color: var(--muted); }
+.la-trig-bar input[type="range"] { flex: 1; accent-color: var(--red); cursor: ew-resize; }
 #wave { width: 100%; display: none; border-radius: 8px; background: #0b0d11; cursor: crosshair; }
+#wave.rec { cursor: grab; }
+#wave.panning { cursor: grabbing; }
 .sig-empty { font-size: 12px; color: var(--muted); padding: 12px; text-align: center; }
+.la-stat { font: 11px var(--mono); color: var(--muted); margin-top: 4px; display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.la-stat[hidden], #sigRecTools[hidden], .sig-tools[hidden], .sig-edit[hidden] { display: none; }
+.sig-edit { position: fixed; z-index: 50; display: flex; gap: 4px; align-items: center; padding: 6px; border-radius: 8px;
+  background: var(--panel2); border: 1px solid #3a4152; box-shadow: 0 6px 20px rgba(0,0,0,.45); }
+.sig-edit input[type="text"] { width: 96px; background: #0e1015; border: 1px solid var(--line); color: var(--text); font: 11.5px var(--mono); padding: 2px 4px; border-radius: 4px; }
+.sig-edit input[type="color"] { width: 22px; height: 20px; padding: 0; border: 0; background: none; cursor: pointer; }
 
 /* network badges */
 .badges { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -281,25 +303,6 @@ main { display: flex; flex-direction: row; gap: 0; padding: 10px 14px 14px; flex
 .kbd-grid { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
 .kbd-btn { font: 11px var(--mono); padding: 3px 6px; border-radius: 6px; }
 .kbd-btn.binding { border-color: var(--amber); color: var(--amber); }
-/* 8-channel logic analyzer */
-.la-tools { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin-bottom: 6px; font-size: 12px; }
-.la-tools select { padding: 2px 6px; font-size: 12px; border-radius: 6px; }
-.la-trig-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font: 11.5px var(--mono); color: var(--muted); }
-.la-trig-bar input[type="range"] { flex: 1; accent-color: var(--red); cursor: ew-resize; }
-.la-grid { display: grid; grid-template-columns: 186px 1fr; gap: 6px; align-items: stretch; }
-.la-chs { display: flex; flex-direction: column; gap: 3px; }
-.la-ch { display: flex; align-items: center; gap: 3px; height: 24px; padding: 0 4px;
-  background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; font: 11px var(--mono); }
-.la-ch.hid { opacity: .45; }
-.la-ch input[type="color"] { width: 16px; height: 16px; padding: 0; border: 0; background: none; cursor: pointer; }
-.la-ch input[type="text"] { width: 64px; min-width: 0; background: transparent; border: 1px solid transparent;
-  color: var(--text); font: 11px var(--mono); padding: 1px 3px; border-radius: 4px; }
-.la-ch input[type="text"]:focus { border-color: var(--blue); background: #0e1015; outline: none; }
-.la-ch select { padding: 1px 2px; font: 10.5px var(--mono); border-radius: 4px; }
-.la-canvas-wrap { position: relative; background: #0a0d13; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
-#laCanvas { display: block; width: 100%; cursor: grab; }
-#laCanvas.panning { cursor: grabbing; }
-.la-stat { font: 11px var(--mono); color: var(--muted); margin-top: 4px; display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .disp-wrap { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; margin-top: 8px; overflow-x: auto; padding-bottom: 4px; }
 .disp-wrap canvas { image-rendering: pixelated; image-rendering: crisp-edges; }
 .zoom-grp { display: inline-flex; gap: 2px; margin-left: 4px; }
@@ -526,15 +529,64 @@ main { display: flex; flex-direction: row; gap: 0; padding: 10px 14px 14px; flex
     </section>
     <section class="card" id="sigcard">
       <h2>Signals <span class="right">
-        <button data-win="100000" class="win small">100 ms</button>
-        <button data-win="1000000" class="win small active">1 s</button>
-        <button data-win="10000000" class="win small">10 s</button>
-        <button data-win="60000000" class="win small">1 min</button>
+        <span class="seg" role="tablist" aria-label="Signals mode">
+          <button id="sigModeLive" class="small active" title="Watch pin edges scroll by in real time">Live</button>
+          <button id="sigModeRec" class="small" title="Record at up to 80 MHz with trigger, zoom, pan and export">Record</button>
+        </span>
       </span></h2>
       <div class="body">
         <div class="pinchips" id="pinchips"></div>
+        <div class="sig-tools" id="sigLiveTools">
+          <span class="sig-lbl">Window</span>
+          <button data-win="100000" class="win small">100 ms</button>
+          <button data-win="1000000" class="win small active">1 s</button>
+          <button data-win="10000000" class="win small">10 s</button>
+          <button data-win="60000000" class="win small">1 min</button>
+        </div>
+        <div id="sigRecTools" hidden>
+          <div class="sig-tools">
+            <button id="laRun" class="small" title="Start or stop recording">Run</button>
+            <button id="laArm" class="small" title="Wait for the trigger, then capture">Arm</button>
+            <button id="laClr" class="small" title="Throw away the capture">Clear</button>
+            <label>Rate <select id="laRate"></select></label>
+            <button id="laZOut" class="small" title="Zoom out">−</button>
+            <span id="laSpanLbl" class="sig-span">1ms</span>
+            <button id="laZIn" class="small" title="Zoom in">+</button>
+            <label>Trg <select id="laTrgMode"><option value="0">Free</option><option value="1">Rise</option><option value="2">Fall</option><option value="3">Any</option></select></label>
+            <label>Pin <select id="laTrgPin"></select></label>
+            <label>Cap <select id="laCap">
+              <option value="0,0">Max (Full Ring)</option>
+              <option value="0,1000">Live 1 ms</option>
+              <option value="0,10000">Live 10 ms</option>
+              <option value="0,50000">Live 50 ms</option>
+              <option value="0,200000">Live 200 ms</option>
+              <option value="0,1000000">Live 1 s</option>
+              <option value="256,0">Cap 256 edges</option>
+              <option value="1024,0">Cap 1024 edges</option>
+              <option value="4096,0">Cap 4096 edges</option>
+            </select></label>
+            <select id="laExp" class="small" title="Export the shown pins">
+              <option value="">Export…</option>
+              <option value="vcd">VCD Waveform (.vcd)</option>
+              <option value="csv_ts">CSV with timestamp (.csv)</option>
+              <option value="csv_nots">CSV no timestamp (.csv)</option>
+              <option value="raw">RAW 8-bit binary (first 8 shown pins, .bin)</option>
+            </select>
+          </div>
+          <div class="la-trig-bar">
+            <span>Trig Align</span>
+            <input id="laTrigSlider" type="range" min="0" max="100" value="25">
+            <button id="laAlignBtn" class="small">T:25%</button>
+          </div>
+        </div>
         <canvas id="wave" height="0"></canvas>
-        <div class="sig-empty" id="sigempty">A pin appears here when its level changes. Click a GPIO above to show or hide it.</div>
+        <div class="sig-empty" id="sigempty">A pin appears here when its level changes. Click a GPIO above to show or hide it, right-click it to rename or recolor.</div>
+        <div class="la-stat" id="sigStat" hidden><span id="laStatL">Drag = pan · Wheel = zoom · Hover = pulse width</span><span id="laStatR"></span></div>
+        <div class="sig-edit" id="sigEdit" hidden>
+          <input type="text" id="sigEditName" maxlength="12" title="Label">
+          <input type="color" id="sigEditColor" title="Color">
+          <button id="sigEditReset" class="small" title="Back to the GPIO name and default color">Reset</button>
+        </div>
       </div>
     </section>
     <section class="card" id="netcard">
@@ -543,56 +595,6 @@ main { display: flex; flex-direction: row; gap: 0; padding: 10px 14px 14px; flex
     </section>
   </div>
 
-  <div class="rcol">
-    <section class="card" id="lacard">
-      <h2>Logic Analyzer (8-Ch · 80 MHz) <span class="right">
-        <button id="laRun" class="small">Run</button>
-        <button id="laArm" class="small">Arm</button>
-        <button id="laClr" class="small">Clear</button>
-        <select id="laExp" class="small" title="Export capture">
-          <option value="">Export…</option>
-          <option value="vcd">VCD Waveform (.vcd)</option>
-          <option value="csv_ts">CSV with timestamp (.csv)</option>
-          <option value="csv_nots">CSV no timestamp (.csv)</option>
-          <option value="raw">RAW 8-bit binary (.bin)</option>
-        </select>
-      </span></h2>
-      <div class="body">
-        <div class="la-tools">
-          <label>Rate <select id="laRate"></select></label>
-          <button id="laZOut" class="small" title="Zoom out">−</button>
-          <span id="laSpanLbl" style="font:11.5px var(--mono);min-width:44px;text-align:center">1ms</span>
-          <button id="laZIn" class="small" title="Zoom in">+</button>
-          <label>Trg <select id="laTrgMode"><option value="0">Free</option><option value="1">Rise</option><option value="2">Fall</option><option value="3">Any</option></select></label>
-          <label>Pin <select id="laTrgPin"></select></label>
-          <label>Cap <select id="laCap">
-            <option value="0,0">Max (Full Ring)</option>
-            <option value="0,1000">Live 1 ms</option>
-            <option value="0,10000">Live 10 ms</option>
-            <option value="0,50000">Live 50 ms</option>
-            <option value="0,200000">Live 200 ms</option>
-            <option value="0,1000000">Live 1 s</option>
-            <option value="256,0">Cap 256 edges</option>
-            <option value="1024,0">Cap 1024 edges</option>
-            <option value="4096,0">Cap 4096 edges</option>
-          </select></label>
-          <button id="laShowAll" class="small">Show All</button>
-        </div>
-        <div class="la-trig-bar">
-          <span>Trig Align</span>
-          <input id="laTrigSlider" type="range" min="0" max="100" value="25">
-          <button id="laAlignBtn" class="small">T:25%</button>
-        </div>
-        <div class="la-grid">
-          <div class="la-chs" id="laChList"></div>
-          <div class="la-canvas-wrap">
-            <canvas id="laCanvas" height="216"></canvas>
-          </div>
-        </div>
-        <div class="la-stat"><span id="laStatL">HOLD · Drag=Pan · Wheel=Zoom · Hover=Pulse</span><span id="laStatR"></span></div>
-      </div>
-    </section>
-  </div>
   <div class="split-handle" id="splitHandle" role="separator" aria-orientation="vertical" title="Drag to resize split · Double-click to reset"></div>
   <div class="col-right" id="rightCol">
   <section class="card console-card" id="consolecard">
@@ -987,76 +989,241 @@ function renderBoot() {
   const h = $('halt'); h.style.display = S.halt ? 'block' : 'none'; if (S.halt) h.textContent = 'Halted: ' + S.halt;
 }
 
-// ---------------------------------------------------------------- signals: recent pin edges as a logic-analyzer view
-// Every edge arrives timestamped in emulated microseconds (t_us, monotonic across resets): [t, pin, level, mode].
+// ---------------------------------------------------------------- signals: one view of pin edges, Live (scrolling) or Record (80 MHz capture)
+// Live: every edge arrives timestamped in emulated microseconds (t_us, monotonic across resets): [t, pin, level, mode].
+// Record: the emulator's capture ring sends [tick, gpio mask] samples at 80 MHz / div (160 ticks per us).
+// Which pins are drawn is chosen only with the GPIO chips above the canvas; a hidden pin takes no row.
 const HUES = ['#5aa8ff', '#39d98a', '#ffb547', '#b18cff', '#4fd1e0', '#ff7ab6', '#ff8c42', '#b5e853', '#f7d96b', '#7fd8b0', '#d49cff'];
-const hue = p => FLASH_PINS.includes(p) ? '#6b7280' : HUES[p < 6 ? p : p - 6];
-const W = { edges: [], last: [], show: new Set(), auto: 0, win: 1e6, boots: [], hover: null };
 const WAVE_PINS = [...Array(17).keys()].filter(p => !FLASH_PINS.includes(p));   // the flash bus never toggles
-function resetWave() { W.edges = Array.from({ length: 17 }, () => []); W.last = Array(17).fill(null); W.show.clear(); W.auto = 0; W.boots = []; renderPinChips(); }
+const SIG_KEY = 'esp8266-signals-v1';
+const W = { edges: [], last: [], show: new Set(), auto: 0, win: 1e6, boots: [], hover: null, mode: 'live', manual: false, names: {}, colors: {} };
+try {
+  const s = JSON.parse(localStorage.getItem(SIG_KEY) || 'null');
+  if (s) {
+    if (Array.isArray(s.show)) { W.show = new Set(s.show.filter(p => WAVE_PINS.includes(p))); W.manual = true; }
+    if (s.names && typeof s.names === 'object') W.names = s.names;
+    if (s.colors && typeof s.colors === 'object') W.colors = s.colors;
+    if (s.mode === 'rec') W.mode = 'rec';
+  }
+} catch (_) {}
+function saveSig() {
+  try { localStorage.setItem(SIG_KEY, JSON.stringify({ show: W.manual ? [...W.show] : null, names: W.names, colors: W.colors, mode: W.mode })); } catch (_) {}
+}
+const hue = p => W.colors[p] || (FLASH_PINS.includes(p) ? '#6b7280' : HUES[p < 6 ? p : p - 6]);
+const pinName = p => W.names[p] || 'GPIO' + p;
+const shownPins = () => [...W.show].sort((a, b) => a - b);
+function resetWave() {
+  W.edges = Array.from({ length: 17 }, () => []); W.last = Array(17).fill(null); W.boots = [];
+  if (!W.manual) { W.show.clear(); W.auto = 0; }        // a pin set picked by hand survives reboots
+  renderPinChips();
+}
 function feedEdges(list) {
   for (const [t, p, l, m] of list) {
     const a = W.edges[p]; a.push([t, l, m]);
     if (a.length > 6000) a.splice(0, a.length - 6000);
     const prev = W.last[p]; W.last[p] = [t, l, m];
-    // show a pin on its first level change (mode changes at boot touch every pin), never the flash bus, at most six automatically
-    if (!W.show.has(p) && W.auto < 6 && prev && prev[1] !== l && !FLASH_PINS.includes(p)) { W.show.add(p); W.auto++; renderPinChips(); }
+    // until pins are picked by hand: show a pin on its first level change (mode changes at boot touch every pin), at most six
+    if (!W.manual && !W.show.has(p) && W.auto < 6 && prev && prev[1] !== l && !FLASH_PINS.includes(p)) { W.show.add(p); W.auto++; renderPinChips(); }
   }
 }
 function renderPinChips() {
   const box = $('pinchips');
-  if (!box.children.length) for (const p of WAVE_PINS) {
-    const b = document.createElement('button'); b.className = 'pc'; b.id = 'pc' + p; b.style.setProperty('--c', hue(p));
-    b.innerHTML = `GPIO${p} <span class="n">0</span>`; b.title = 'show or hide this pin · the number is its edge count';
-    b.onclick = () => { if (W.show.has(p)) W.show.delete(p); else W.show.add(p); renderPinChips(); };
-    box.appendChild(b);
+  if (!box.children.length) {
+    for (const p of WAVE_PINS) {
+      const b = document.createElement('button'); b.className = 'pc'; b.id = 'pc' + p;
+      b.title = 'click: show or hide · right-click: rename or recolor · the number is its edge count';
+      b.innerHTML = '<span class="nm"></span><span class="g"></span> <span class="n">0</span>';
+      b.onclick = () => { W.manual = true; if (W.show.has(p)) W.show.delete(p); else W.show.add(p); saveSig(); renderPinChips(); drawSig(); };
+      b.oncontextmenu = ev => { ev.preventDefault(); openSigEdit(p, b); };
+      box.appendChild(b);
+    }
+    const all = document.createElement('button'); all.className = 'pc util'; all.textContent = 'all';
+    all.title = 'show every GPIO'; all.onclick = () => { W.manual = true; WAVE_PINS.forEach(p => W.show.add(p)); saveSig(); renderPinChips(); drawSig(); };
+    const none = document.createElement('button'); none.className = 'pc util'; none.textContent = 'none';
+    none.title = 'hide every GPIO'; none.onclick = () => { W.manual = true; W.show.clear(); saveSig(); renderPinChips(); drawSig(); };
+    const auto = document.createElement('button'); auto.className = 'pc util'; auto.id = 'pcAuto'; auto.textContent = 'auto';
+    auto.title = 'show pins automatically as they start toggling';
+    auto.onclick = () => {
+      W.manual = false; W.show.clear(); W.auto = 0;
+      for (const p of WAVE_PINS) if (W.auto < 6 && W.edges[p] && new Set(W.edges[p].map(e => e[1])).size > 1) { W.show.add(p); W.auto++; }
+      saveSig(); renderPinChips(); drawSig();
+    };
+    box.append(all, none, auto);
   }
-  for (const p of WAVE_PINS) $('pc' + p).classList.toggle('on', W.show.has(p));
+  for (const p of WAVE_PINS) {
+    const b = $('pc' + p); b.style.setProperty('--c', hue(p)); b.classList.toggle('on', W.show.has(p));
+    b.querySelector('.nm').textContent = pinName(p);
+    b.querySelector('.g').textContent = W.names[p] ? 'G' + p : '';
+  }
+  $('pcAuto').classList.toggle('active', !W.manual);
+  renderTrigPins();
 }
+// rename / recolor popover (right-click a chip)
+let sigEditPin = null;
+function openSigEdit(p, anchor) {
+  sigEditPin = p;
+  const box = $('sigEdit'), r = anchor.getBoundingClientRect();
+  $('sigEditName').value = W.names[p] || ''; $('sigEditName').placeholder = 'GPIO' + p;
+  $('sigEditColor').value = hue(p);
+  box.hidden = false;
+  box.style.left = Math.min(r.left, innerWidth - box.offsetWidth - 8) + 'px'; box.style.top = (r.bottom + 4) + 'px';
+  $('sigEditName').focus(); $('sigEditName').select();
+}
+function closeSigEdit() { $('sigEdit').hidden = true; sigEditPin = null; }
+$('sigEditName').oninput = ev => {
+  if (sigEditPin == null) return;
+  const v = ev.target.value.replace(/[^A-Za-z0-9_.\-/]/g, '');
+  if (v) W.names[sigEditPin] = v; else delete W.names[sigEditPin];
+  saveSig(); renderPinChips(); drawSig();
+};
+$('sigEditName').onkeydown = ev => { if (ev.key === 'Enter' || ev.key === 'Escape') closeSigEdit(); };
+$('sigEditColor').oninput = ev => { if (sigEditPin == null) return; W.colors[sigEditPin] = ev.target.value; saveSig(); renderPinChips(); drawSig(); };
+$('sigEditReset').onclick = () => {
+  if (sigEditPin == null) return;
+  delete W.names[sigEditPin]; delete W.colors[sigEditPin];
+  saveSig(); renderPinChips(); drawSig(); closeSigEdit();
+};
+document.addEventListener('pointerdown', ev => { if (sigEditPin != null && !ev.target.closest('#sigEdit')) closeSigEdit(); });
+
 function levelAt(a, t) {        // index of the last edge at or before t, or -1
   let lo = 0, hi = a.length;
   while (lo < hi) { const mid = (lo + hi) >> 1; if (a[mid][0] <= t) lo = mid + 1; else hi = mid; }
   return lo - 1;
 }
+
+// ---- recording (80 MHz / 2^n capture ring in the emulator: trigger, zoom, pan, VCD/CSV/RAW export)
+const LA_RATES = [
+  [1,'80 MHz (/1)'],[2,'40 MHz (/2)'],[4,'20 MHz (/4)'],[8,'10 MHz (/8)'],[16,'5 MHz (/16)'],[32,'2.5 MHz (/32)'],
+  [64,'1.25 MHz (/64)'],[128,'625 kHz (/128)'],[256,'312.5 kHz (/256)'],[512,'156.25 kHz (/512)'],
+  [1024,'78.1 kHz (/1024)'],[2048,'39.1 kHz (/2048)'],[4096,'19.5 kHz (/4096)'],[8192,'9.77 kHz (/8192)']
+];
+const LA_SPANS = [2, 5, 10, 25, 50, 200, 1000, 5000, 20000, 100000, 500000];
+const LA_SPAN_LBLS = ['2us','5us','10us','25us','50us','200us','1ms','5ms','20ms','100ms','500ms'];
+const LA = {
+  en: false, div: 1, zoomIdx: 6, trigMode: 0, trigPin: 14, triggered: false, armed: false, trigTick: 0,
+  lastTrigTick: 0, trigPos: 0.25, panTicks: 0, panning: false, panX0: 0, panT0: 0,
+  nowTick: 0, liveMask: 0, samples: [], hover: null
+};
+$('laRate').innerHTML = LA_RATES.map(([d, l]) => `<option value="${d}">${l}</option>`).join('');
+function renderTrigPins() {
+  const sel = $('laTrgPin');
+  sel.innerHTML = WAVE_PINS.map(p => `<option value="${p}" ${p === LA.trigPin ? 'selected' : ''}>${esc(W.names[p] ? W.names[p] + ' (G' + p + ')' : 'GPIO' + p)}</option>`).join('');
+}
+function laBaseEnd() {
+  const n = LA.samples.length;
+  let b = (LA.en || n === 0) ? LA.nowTick : LA.samples[n - 1][0];
+  if (n > 0 && b < LA.samples[n - 1][0]) b = LA.samples[n - 1][0];
+  return b;
+}
+function laAlignToTrigger() {
+  if (LA.triggered && LA.trigTick > 0) {
+    const sp = LA_SPANS[LA.zoomIdx] * 160;
+    LA.panTicks = Math.round(LA.trigTick + sp * (1 - LA.trigPos) - laBaseEnd());
+  } else {
+    LA.panTicks = 0;
+  }
+  drawSig();
+}
+function onLaEvent(e) {
+  LA.en = !!e.en; LA.div = e.div || 1; LA.trigMode = e.tm || 0; LA.trigPin = e.tp != null ? e.tp : 14;
+  LA.triggered = !!e.tr; LA.armed = !!e.ar; LA.trigTick = e.tt || 0; LA.nowTick = e.now || 0;
+  LA.liveMask = e.live || 0; LA.samples = e.s || [];
+  $('laRun').textContent = LA.en ? 'Hold' : 'Run';
+  $('laRun').classList.toggle('active', LA.en);
+  if (LA.triggered && LA.trigTick > 0 && LA.trigTick !== LA.lastTrigTick) {
+    LA.lastTrigTick = LA.trigTick; laAlignToTrigger();
+  }
+  if (!LA.triggered) LA.lastTrigTick = 0;
+  if (W.mode === 'rec') drawSig();
+}
+const setSpan = i => { LA.zoomIdx = Math.max(0, Math.min(LA_SPANS.length - 1, i)); $('laSpanLbl').textContent = LA_SPAN_LBLS[LA.zoomIdx]; drawSig(); };
+$('laRun').onclick = () => { LA.en = !LA.en; cmd({ cmd: 'la_en', enabled: LA.en }); };
+$('laArm').onclick = () => { LA.panTicks = 0; LA.lastTrigTick = 0; cmd({ cmd: 'la_arm' }); };
+$('laClr').onclick = () => { LA.panTicks = 0; LA.lastTrigTick = 0; cmd({ cmd: 'la_clr' }); };
+$('laRate').onchange = () => { LA.div = +$('laRate').value; cmd({ cmd: 'la_div', div: LA.div }); };
+$('laTrgMode').onchange = $('laTrgPin').onchange = () => {
+  LA.trigMode = +$('laTrgMode').value; LA.trigPin = +$('laTrgPin').value;
+  cmd({ cmd: 'la_trig', mode: LA.trigMode, pin: LA.trigPin });
+};
+$('laCap').onchange = () => {
+  const [edges, dur_us] = $('laCap').value.split(',').map(Number);
+  cmd({ cmd: 'la_cap', edges, dur_us });
+};
+$('laZIn').onclick = () => setSpan(LA.zoomIdx - 1);
+$('laZOut').onclick = () => setSpan(LA.zoomIdx + 1);
+$('laTrigSlider').oninput = () => {
+  LA.trigPos = (+$('laTrigSlider').value) / 100;
+  $('laAlignBtn').textContent = `T:${Math.round(LA.trigPos * 100)}%`;
+  if (LA.triggered && LA.trigTick > 0) laAlignToTrigger(); else drawSig();
+};
+$('laAlignBtn').onclick = laAlignToTrigger;
+
+// ---- mode switch
+function setSigMode(m) {
+  W.mode = m === 'rec' ? 'rec' : 'live';
+  const rec = W.mode === 'rec';
+  $('sigModeLive').classList.toggle('active', !rec); $('sigModeRec').classList.toggle('active', rec);
+  $('sigLiveTools').hidden = rec; $('sigRecTools').hidden = !rec; $('sigStat').hidden = !rec;
+  wave.classList.toggle('rec', rec);
+  W.hover = null; LA.hover = null; hideTip();
+  saveSig(); drawSig();
+}
+$('sigModeLive').onclick = () => setSigMode('live');
+$('sigModeRec').onclick = () => setSigMode('rec');
+
+// ---- drawing: one canvas, one fixed-height row per shown pin, labels in the left gutter
 const wave = $('wave'), wctx = wave.getContext('2d');
-function drawWave() {
-  if (document.hidden) return;
-  for (const p of WAVE_PINS) $('pc' + p).querySelector('.n').textContent = S.counts[p];
-  refreshTip();
-  const pins = [...W.show].sort((a, b) => a - b);
-  $('sigempty').style.display = pins.length ? 'none' : 'block';
-  wave.style.display = pins.length ? 'block' : 'none';
-  if (!pins.length) return;
-  const TR = 26, AX = 18, LBL = 54, cssW = wave.clientWidth || 300, cssH = pins.length * TR + AX, dpr = devicePixelRatio || 1;
+const SIG_TR = 26, SIG_AX = 18, SIG_LBL = 64;
+const monoFont = (sz, w) => `${w || ''} ${sz}px ${getComputedStyle(document.body).getPropertyValue('--mono')}`.trim();
+const fmtUs = us => { const a = Math.abs(us); return a >= 1e6 ? (us / 1e6).toFixed(2) + ' s' : a >= 1000 ? (us / 1000).toFixed(a >= 1e4 ? 1 : 2) + ' ms' : us.toFixed(a >= 10 ? 1 : 2) + ' us'; };
+function sigFrame(pins) {
+  const cssW = wave.clientWidth || 300, cssH = pins.length * SIG_TR + SIG_AX, dpr = devicePixelRatio || 1;
   if (wave.width !== Math.round(cssW * dpr) || wave.height !== Math.round(cssH * dpr)) {
     wave.width = Math.round(cssW * dpr); wave.height = Math.round(cssH * dpr); wave.style.height = cssH + 'px';
   }
   wctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   wctx.clearRect(0, 0, cssW, cssH);
+  wctx.textBaseline = 'middle';
+  pins.forEach((p, i) => {
+    const y0 = i * SIG_TR;
+    if (i) { wctx.strokeStyle = '#151922'; wctx.lineWidth = 1; wctx.beginPath(); wctx.moveTo(0, y0 + .5); wctx.lineTo(cssW, y0 + .5); wctx.stroke(); }
+    wctx.fillStyle = hue(p); wctx.textAlign = 'left'; wctx.font = monoFont(11, 600);
+    let nm = pinName(p); while (nm.length > 3 && wctx.measureText(nm).width > SIG_LBL - 8) nm = nm.slice(0, -1);
+    wctx.fillText(nm, 4, y0 + SIG_TR / 2);
+  });
+  wctx.font = monoFont(10);
+  return { cssW, cssH, plotH: cssH - SIG_AX, x0: SIG_LBL, pw: cssW - SIG_LBL - 4 };
+}
+function drawSig() {
+  if (document.hidden) return;
+  for (const p of WAVE_PINS) $('pc' + p).querySelector('.n').textContent = S.counts[p];
+  refreshTip();
+  const pins = shownPins();
+  $('sigempty').style.display = pins.length ? 'none' : 'block';
+  wave.style.display = pins.length ? 'block' : 'none';
+  if (W.mode === 'rec') drawRec(pins); else if (pins.length) drawLive(pins);
+}
+function drawLive(pins) {
+  const F = sigFrame(pins);
   let now = tNow();
   for (const l of W.last) if (l && l[0] > now) now = l[0];
-  const t0 = now - W.win, px = (cssW - LBL - 4) / W.win, X = t => LBL + (t - t0) * px;
-  wctx.font = '10px ' + getComputedStyle(document.body).getPropertyValue('--mono');
-  wctx.textBaseline = 'middle';
+  const t0 = now - W.win, px = F.pw / W.win, X = t => F.x0 + (t - t0) * px;
   // time axis: four divisions, labelled relative to now
   for (let i = 0; i <= 4; i++) {
     const t = t0 + W.win * i / 4, x = X(t);
     wctx.strokeStyle = '#1b1f28'; wctx.lineWidth = 1;
-    wctx.beginPath(); wctx.moveTo(x, 0); wctx.lineTo(x, cssH - AX); wctx.stroke();
+    wctx.beginPath(); wctx.moveTo(x, 0); wctx.lineTo(x, F.plotH); wctx.stroke();
     wctx.fillStyle = '#5d6576'; wctx.textAlign = i === 4 ? 'right' : i === 0 ? 'left' : 'center';
     const back = now - t;
-    wctx.fillText(i === 4 ? 'now' : '-' + (W.win <= 1e6 ? (back / 1000).toFixed(0) + ' ms' : (back / 1e6).toFixed(W.win >= 6e7 ? 0 : 1) + ' s'), x, cssH - AX / 2);
+    wctx.fillText(i === 4 ? 'now' : '-' + (W.win <= 1e6 ? (back / 1000).toFixed(0) + ' ms' : (back / 1e6).toFixed(W.win >= 6e7 ? 0 : 1) + ' s'), x, F.cssH - SIG_AX / 2);
   }
   for (const b of W.boots) if (b.t >= t0 && b.t <= now) {           // reboots
     const x = X(b.t);
-    wctx.strokeStyle = 'rgba(90,168,255,.55)'; wctx.beginPath(); wctx.moveTo(x, 0); wctx.lineTo(x, cssH - AX); wctx.stroke();
+    wctx.strokeStyle = 'rgba(90,168,255,.55)'; wctx.beginPath(); wctx.moveTo(x, 0); wctx.lineTo(x, F.plotH); wctx.stroke();
     wctx.fillStyle = '#5aa8ff'; wctx.textAlign = 'left'; wctx.fillText('boot ' + b.boot, x + 3, 7);
   }
   pins.forEach((p, i) => {
-    const y0 = i * TR, yH = y0 + 5, yL = y0 + TR - 6, Y = l => l ? yH : yL, a = W.edges[p];
-    wctx.fillStyle = hue(p); wctx.textAlign = 'left'; wctx.font = '600 11px ' + getComputedStyle(document.body).getPropertyValue('--mono');
-    wctx.fillText('GPIO' + p, 4, y0 + TR / 2);
-    wctx.font = '10px ' + getComputedStyle(document.body).getPropertyValue('--mono');
+    const y0 = i * SIG_TR, Y = l => l ? y0 + 5 : y0 + SIG_TR - 6, a = W.edges[p];
     let j = levelAt(a, t0), l, tStart = t0;
     if (j < 0) { if (!a.length || a[0][0] > now) return; j = 0; l = a[0][1]; tStart = a[0][0]; } else l = a[j][1];
     wctx.strokeStyle = hue(p); wctx.lineWidth = 1.5; wctx.lineJoin = 'round';
@@ -1065,22 +1232,160 @@ function drawWave() {
     wctx.lineTo(X(now), Y(l)); wctx.stroke();
   });
   if (W.hover) {                                                      // crosshair with the level of every shown pin
-    const t = t0 + (W.hover.x - LBL) / px;
+    const t = t0 + (W.hover.x - F.x0) / px;
     if (t >= t0 && t <= now) {
       wctx.strokeStyle = 'rgba(221,226,234,.5)'; wctx.lineWidth = 1;
-      wctx.beginPath(); wctx.moveTo(W.hover.x, 0); wctx.lineTo(W.hover.x, cssH - AX); wctx.stroke();
+      wctx.beginPath(); wctx.moveTo(W.hover.x, 0); wctx.lineTo(W.hover.x, F.plotH); wctx.stroke();
       const lines = [[`t`, '-' + ((now - t) / 1e6).toFixed(W.win <= 1e6 ? 4 : 2) + ' s · ' + fmtT(t) + ' total']];
-      for (const p of pins) { const j = levelAt(W.edges[p], t); lines.push([`GPIO${p}`, j < 0 ? '?' : (W.edges[p][j][1] ? 'HIGH' : 'LOW') + (W.edges[p][j][2] === 'u' ? ' (FN)' : '')]); }
+      for (const p of pins) { const j = levelAt(W.edges[p], t); lines.push([pinName(p), j < 0 ? '?' : (W.edges[p][j][1] ? 'HIGH' : 'LOW') + (W.edges[p][j][2] === 'u' ? ' (FN)' : '')]); }
       showTip(lines, W.hover.cx, W.hover.cy);
     } else hideTip();
   }
 }
-wave.onmousemove = e => { W.hover = { x: e.offsetX, cx: e.clientX, cy: e.clientY }; };
-wave.onmouseleave = () => { W.hover = null; hideTip(); };
+function drawRec(pins) {
+  const s = LA.samples, n = s.length;
+  let statR = `${LA.triggered ? 'TRIG' : LA.armed ? 'ARM' : LA.en ? 'REC' : 'HOLD'} · Edges:${n}` + (LA.panTicks ? ' [PAN]' : '');
+  if (!LA.en && !n) statR = 'HOLD · press Run to record';
+  if (!pins.length) { $('laStatR').textContent = statR; return; }
+  const F = sigFrame(pins);
+  const span = LA_SPANS[LA.zoomIdx] * 160;
+  let tEnd = laBaseEnd() + LA.panTicks;
+  if (tEnd < span) tEnd = span;
+  const tStart = Math.max(0, tEnd - span), X = tk => F.x0 + ((tk - tStart) / span) * F.pw;
+  const ref = LA.triggered && LA.trigTick > 0 ? LA.trigTick : tEnd;    // axis labels: relative to the trigger, else to the right edge
+  for (let i = 0; i <= 4; i++) {
+    const tk = tStart + span * i / 4, x = X(tk);
+    wctx.strokeStyle = '#1b1f28'; wctx.lineWidth = 1;
+    wctx.beginPath(); wctx.moveTo(x, 0); wctx.lineTo(x, F.plotH); wctx.stroke();
+    wctx.fillStyle = '#5d6576'; wctx.textAlign = i === 4 ? 'right' : i === 0 ? 'left' : 'center';
+    const d = (tk - ref) / 160;
+    wctx.fillText(Math.abs(d) < 1e-9 ? (ref === tEnd ? 'end' : 'T') : (d > 0 ? '+' : '') + fmtUs(d), x, F.cssH - SIG_AX / 2);
+  }
+  const guideX = F.x0 + LA.trigPos * F.pw;                            // trigger position guide (dashed)
+  wctx.save(); wctx.setLineDash([3, 3]); wctx.strokeStyle = 'rgba(255,100,100,0.35)';
+  wctx.beginPath(); wctx.moveTo(guideX, 0); wctx.lineTo(guideX, F.plotH); wctx.stroke(); wctx.restore();
+  pins.forEach((pin, r) => {
+    const ry = r * SIG_TR, yHi = ry + 5, yLo = ry + SIG_TR - 6;
+    let lv = (LA.liveMask >> pin) & 1, idx = 0;
+    if (n > 0) {
+      lv = (s[0][1] >> pin) & 1;
+      while (idx < n && s[idx][0] <= tStart) { lv = (s[idx][1] >> pin) & 1; idx++; }
+    }
+    wctx.strokeStyle = hue(pin); wctx.lineWidth = 1.5; wctx.lineJoin = 'round';
+    wctx.beginPath(); wctx.moveTo(F.x0, lv ? yHi : yLo);
+    for (; idx < n; idx++) {
+      const tk = s[idx][0]; if (tk > tEnd) break;
+      const nl = (s[idx][1] >> pin) & 1; if (nl === lv) continue;
+      const x = X(tk);
+      wctx.lineTo(x, lv ? yHi : yLo); wctx.lineTo(x, nl ? yHi : yLo);
+      lv = nl;
+    }
+    wctx.lineTo(F.x0 + F.pw, lv ? yHi : yLo); wctx.stroke();
+  });
+  if (LA.triggered && LA.trigTick >= tStart && LA.trigTick <= tEnd) {
+    const tx = X(LA.trigTick);
+    wctx.strokeStyle = '#ff6464'; wctx.lineWidth = 1.5;
+    wctx.beginPath(); wctx.moveTo(tx, 0); wctx.lineTo(tx, F.plotH); wctx.stroke();
+    wctx.fillStyle = '#ff6464'; wctx.font = monoFont(10, 'bold'); wctx.textAlign = 'left';
+    wctx.fillText('T', tx + 3, 8);
+  }
+  if (LA.hover && LA.hover.x >= F.x0) {
+    const hx = LA.hover.x, hr = Math.floor(LA.hover.y / SIG_TR);
+    wctx.strokeStyle = 'rgba(250,204,21,0.75)'; wctx.lineWidth = 1;
+    wctx.beginPath(); wctx.moveTo(hx, 0); wctx.lineTo(hx, F.plotH); wctx.stroke();
+    if (hr >= 0 && hr < pins.length) {
+      const pin = pins[hr], nm = pinName(pin), hTick = tStart + ((hx - F.x0) / F.pw) * span;
+      let prevE = 0, nextE = 0, lv = n ? ((s[0][1] >> pin) & 1) : 0;
+      for (let i = 1; i < n; i++) {
+        const nl = (s[i][1] >> pin) & 1; if (nl === lv) continue;
+        lv = nl; if (s[i][0] <= hTick) prevE = s[i][0]; else { nextE = s[i][0]; break; }
+      }
+      if (prevE > 0 && nextE > prevE) {
+        const dt = (nextE - prevE) / 160;
+        statR = `${nm}(G${pin}) pulse:${dt.toFixed(2)}us (~${(500000 / dt).toFixed(1)}Hz)`;
+      } else if (LA.triggered && LA.trigTick > 0) {
+        statR = `${nm}(G${pin}) T${((hTick - LA.trigTick) / 160 >= 0 ? '+' : '')}${((hTick - LA.trigTick) / 160).toFixed(2)}us`;
+      } else {
+        statR = `${nm}(G${pin}) -${((tEnd - hTick) / 160).toFixed(2)}us`;
+      }
+    }
+  }
+  $('laStatR').textContent = statR;
+}
+wave.onmousemove = e => {
+  if (W.mode === 'rec') LA.hover = { x: e.offsetX, y: e.offsetY };
+  else W.hover = { x: e.offsetX, cx: e.clientX, cy: e.clientY };
+};
+wave.onmouseleave = () => { W.hover = null; LA.hover = null; hideTip(); };
+wave.onmousedown = ev => {
+  if (W.mode !== 'rec' || ev.button !== 0) return;
+  LA.panning = true; LA.panX0 = ev.clientX; LA.panT0 = LA.panTicks; wave.classList.add('panning');
+};
+window.addEventListener('mouseup', () => { if (LA.panning) { LA.panning = false; wave.classList.remove('panning'); } });
+window.addEventListener('mousemove', ev => {
+  if (!LA.panning) return;
+  const dx = ev.clientX - LA.panX0, span = LA_SPANS[LA.zoomIdx] * 160, w = (wave.clientWidth || 320) - SIG_LBL - 4;
+  LA.panTicks = Math.round(LA.panT0 - (dx / w) * span);
+  drawSig();
+});
+wave.addEventListener('wheel', ev => {
+  if (W.mode !== 'rec') return;                                       // live mode leaves the wheel to the page
+  ev.preventDefault();
+  setSpan(LA.zoomIdx + (ev.deltaY < 0 ? -1 : 1));
+}, { passive: false });
 document.querySelectorAll('.win').forEach(b => b.onclick = () => {
   document.querySelectorAll('.win').forEach(x => x.classList.remove('active')); b.classList.add('active'); W.win = +b.dataset.win;
 });
-setInterval(drawWave, 50);
+setInterval(drawSig, 50);
+
+// Export the shown pins: VCD / CSV (+ts) / CSV (no-ts, uniform) / RAW 8-bit (first 8 shown pins)
+$('laExp').onchange = () => {
+  const fmt = $('laExp').value; $('laExp').value = '';
+  if (!fmt) return;
+  const s = LA.samples, pins = shownPins();
+  if (!s.length) { toast('No samples recorded yet: press Run first'); return; }
+  if (!pins.length) { toast('No pins shown: click a GPIO above to pick what to export'); return; }
+  const col = p => `${pinName(p)}${W.names[p] ? '_GPIO' + p : ''}`;
+  const dl = (name, blob) => { const a = document.createElement('a'); a.download = name; a.href = URL.createObjectURL(blob); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); };
+  const t0 = s[0][0], tLast = s[s.length - 1][0], step = Math.max(1, LA.div) * 2;
+  if (fmt === 'vcd') {
+    let out = '$timescale 1ns $end\n$scope module esp8266 $end\n';
+    pins.forEach((p, i) => { out += `$var wire 1 ${String.fromCharCode(33 + i)} ${col(p)} $end\n`; });
+    out += '$upscope $end\n$enddefinitions $end\n';
+    for (const [tk, mask] of s) {
+      out += '#' + Math.round((tk - t0) * 6.25) + '\n';
+      pins.forEach((p, i) => { out += ((mask >> p) & 1) + String.fromCharCode(33 + i) + '\n'; });
+    }
+    dl('logic_capture.vcd', new Blob([out], { type: 'text/plain' }));
+  } else if (fmt === 'csv_ts') {
+    let out = 'time_us,' + pins.map(col).join(',') + '\n';
+    for (const [tk, mask] of s) out += ((tk - t0) / 160).toFixed(3) + ',' + pins.map(p => (mask >> p) & 1).join(',') + '\n';
+    dl('logic_capture_ts.csv', new Blob([out], { type: 'text/csv' }));
+  } else if (fmt === 'csv_nots') {
+    let out = pins.map(col).join(',') + '\n';
+    const maxRows = 500000;
+    let idx = 0, mask = s[0][1], rows = 0;
+    for (let tk = t0; tk <= tLast && rows < maxRows; tk += step, rows++) {
+      while (idx + 1 < s.length && s[idx + 1][0] <= tk) { idx++; mask = s[idx][1]; }
+      out += pins.map(p => (mask >> p) & 1).join(',') + '\n';
+    }
+    dl('logic_capture_uniform.csv', new Blob([out], { type: 'text/csv' }));
+  } else if (fmt === 'raw') {
+    const p8 = pins.slice(0, 8);
+    const count = Math.min(1000000, Math.floor((tLast - t0) / step) + 1);
+    const buf = new Uint8Array(count);
+    let idx = 0, mask = s[0][1];
+    for (let r = 0, tk = t0; r < count; r++, tk += step) {
+      while (idx + 1 < s.length && s[idx + 1][0] <= tk) { idx++; mask = s[idx][1]; }
+      let b = 0;
+      p8.forEach((p, c) => { if ((mask >> p) & 1) b |= (1 << c); });
+      buf[r] = b;
+    }
+    dl('logic_capture_8bit.bin', new Blob([buf], { type: 'application/octet-stream' }));
+  }
+  toast('Exported ' + fmt.toUpperCase());
+};
+renderPinChips(); setSigMode(W.mode);
 
 // ---------------------------------------------------------------- network badges (the SDK's UART messages, plus the virtual network runner)
 const LOCAL_URL = /^http:\/\/127\.0\.0\.1:\d{1,5}\/$/;    // forwarded guest ports: loopback only
@@ -1262,7 +1567,7 @@ renderChip();
 renderBoot();
 renderNet();
 initBackend();
-// ================================================================ ADDED MODULES: DISPLAYS, BUZZERS, BUTTONS, SERIAL KB/MOUSE, 8-CH LOGIC ANALYZER
+// ================================================================ ADDED MODULES: DISPLAYS, BUZZERS, BUTTONS, SERIAL KB/MOUSE (the 80 MHz recorder lives in the Signals view)
 const rgb565ToCanvas = (b64, w, h, canvas) => {
   if (!b64 || !w || !h) return;
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
@@ -1642,240 +1947,6 @@ window.addEventListener('blur', () => {
   if (serDown.size) { serDown.clear(); sendSerMask(); }
 });
 
-// ---- 8-Channel Logic Analyzer (80 MHz / 2^n, Zoom, Pan, 0-100% Trigger Align, Color/Hide/Relabel, Cap/Dur, VCD/CSV/RAW) ----
-const LA_RATES = [
-  [1,'80 MHz (/1)'],[2,'40 MHz (/2)'],[4,'20 MHz (/4)'],[8,'10 MHz (/8)'],[16,'5 MHz (/16)'],[32,'2.5 MHz (/32)'],
-  [64,'1.25 MHz (/64)'],[128,'625 kHz (/128)'],[256,'312.5 kHz (/256)'],[512,'156.25 kHz (/512)'],
-  [1024,'78.1 kHz (/1024)'],[2048,'39.1 kHz (/2048)'],[4096,'19.5 kHz (/4096)'],[8192,'9.77 kHz (/8192)']
-];
-const LA_SPANS = [2, 5, 10, 25, 50, 200, 1000, 5000, 20000, 100000, 500000];
-const LA_SPAN_LBLS = ['2us','5us','10us','25us','50us','200us','1ms','5ms','20ms','100ms','500ms'];
-const LA = {
-  en: false, div: 1, zoomIdx: 6, trigMode: 0, trigPin: 14, triggered: false, armed: false, trigTick: 0,
-  lastTrigTick: 0, trigPos: 0.25, panTicks: 0, panning: false, panX0: 0, panT0: 0,
-  nowTick: 0, liveMask: 0, samples: [], hover: null,
-  chs: [
-    { name: 'CH0', pin: 14, color: '#38bdf8', hidden: false },
-    { name: 'CH1', pin: 13, color: '#4ade80', hidden: false },
-    { name: 'CH2', pin: 12, color: '#facc15', hidden: false },
-    { name: 'CH3', pin: 4,  color: '#fb923c', hidden: false },
-    { name: 'CH4', pin: 5,  color: '#e879f9', hidden: false },
-    { name: 'CH5', pin: 2,  color: '#22d3ee', hidden: false },
-    { name: 'CH6', pin: 16, color: '#a3e635', hidden: false },
-    { name: 'CH7', pin: 0,  color: '#f87171', hidden: false }
-  ]
-};
-$('laRate').innerHTML = LA_RATES.map(([d, l]) => `<option value="${d}">${l}</option>`).join('');
-$('laTrgPin').innerHTML = [...Array(17).keys()].map(p => `<option value="${p}" ${p === 14 ? 'selected' : ''}>GPIO${p}</option>`).join('');
-function renderLaChList() {
-  const box = $('laChList'); box.innerHTML = '';
-  LA.chs.forEach((c, i) => {
-    const r = document.createElement('div'); r.className = 'la-ch' + (c.hidden ? ' hid' : '');
-    r.innerHTML = `<input type="checkbox" ${!c.hidden ? 'checked' : ''} title="Show/Hide">` +
-      `<input type="color" value="${c.color}" title="Channel color">` +
-      `<input type="text" value="${esc(c.name)}" maxlength="12" title="Relabel channel">` +
-      `<select title="GPIO pin">${[...Array(17).keys()].map(p => `<option value="${p}" ${c.pin === p ? 'selected' : ''}>G${p}</option>`).join('')}</select>`;
-    r.querySelector('input[type="checkbox"]').onchange = ev => { c.hidden = !ev.target.checked; renderLaChList(); drawLa(); };
-    r.querySelector('input[type="color"]').oninput = ev => { c.color = ev.target.value; drawLa(); };
-    r.querySelector('input[type="text"]').oninput = ev => { c.name = ev.target.value.replace(/[^A-Za-z0-9_.\-/]/g, '') || ('CH' + i); };
-    r.querySelector('select').onchange = ev => { c.pin = +ev.target.value; drawLa(); };
-    box.appendChild(r);
-  });
-}
-function laBaseEnd() {
-  const n = LA.samples.length;
-  let b = (LA.en || n === 0) ? LA.nowTick : LA.samples[n - 1][0];
-  if (n > 0 && b < LA.samples[n - 1][0]) b = LA.samples[n - 1][0];
-  return b;
-}
-function laAlignToTrigger() {
-  if (LA.triggered && LA.trigTick > 0) {
-    const sp = LA_SPANS[LA.zoomIdx] * 160;
-    LA.panTicks = Math.round(LA.trigTick + sp * (1 - LA.trigPos) - laBaseEnd());
-  } else {
-    LA.panTicks = 0;
-  }
-  drawLa();
-}
-function onLaEvent(e) {
-  LA.en = !!e.en; LA.div = e.div || 1; LA.trigMode = e.tm || 0; LA.trigPin = e.tp != null ? e.tp : 14;
-  LA.triggered = !!e.tr; LA.armed = !!e.ar; LA.trigTick = e.tt || 0; LA.nowTick = e.now || 0;
-  LA.liveMask = e.live || 0; LA.samples = e.s || [];
-  $('laRun').textContent = LA.en ? 'Hold' : 'Run';
-  $('laRun').classList.toggle('active', LA.en);
-  if (LA.triggered && LA.trigTick > 0 && LA.trigTick !== LA.lastTrigTick) {
-    LA.lastTrigTick = LA.trigTick; laAlignToTrigger();
-  }
-  if (!LA.triggered) LA.lastTrigTick = 0;
-  drawLa();
-}
-$('laRun').onclick = () => { LA.en = !LA.en; cmd({ cmd: 'la_en', enabled: LA.en }); };
-$('laArm').onclick = () => { LA.panTicks = 0; LA.lastTrigTick = 0; cmd({ cmd: 'la_arm' }); };
-$('laClr').onclick = () => { LA.panTicks = 0; LA.lastTrigTick = 0; cmd({ cmd: 'la_clr' }); };
-$('laRate').onchange = () => { LA.div = +$('laRate').value; cmd({ cmd: 'la_div', div: LA.div }); };
-$('laTrgMode').onchange = $('laTrgPin').onchange = () => {
-  LA.trigMode = +$('laTrgMode').value; LA.trigPin = +$('laTrgPin').value;
-  cmd({ cmd: 'la_trig', mode: LA.trigMode, pin: LA.trigPin });
-};
-$('laCap').onchange = () => {
-  const [edges, dur_us] = $('laCap').value.split(',').map(Number);
-  cmd({ cmd: 'la_cap', edges, dur_us });
-};
-$('laZIn').onclick = () => { if (LA.zoomIdx > 0) { LA.zoomIdx--; $('laSpanLbl').textContent = LA_SPAN_LBLS[LA.zoomIdx]; drawLa(); } };
-$('laZOut').onclick = () => { if (LA.zoomIdx < LA_SPANS.length - 1) { LA.zoomIdx++; $('laSpanLbl').textContent = LA_SPAN_LBLS[LA.zoomIdx]; drawLa(); } };
-$('laShowAll').onclick = () => { LA.chs.forEach(c => c.hidden = false); renderLaChList(); drawLa(); };
-$('laTrigSlider').oninput = () => {
-  LA.trigPos = (+$('laTrigSlider').value) / 100;
-  $('laAlignBtn').textContent = `T:${Math.round(LA.trigPos * 100)}%`;
-  if (LA.triggered && LA.trigTick > 0) laAlignToTrigger(); else drawLa();
-};
-$('laAlignBtn').onclick = laAlignToTrigger;
-
-const laCan = $('laCanvas'), laCtx = laCan.getContext('2d');
-function drawLa() {
-  const vis = LA.chs.filter(c => !c.hidden);
-  const cssW = laCan.parentElement.clientWidth || 320, rowH = vis.length ? Math.max(20, Math.min(32, Math.floor(216 / vis.length))) : 26;
-  const cssH = Math.max(vis.length * rowH, 80), dpr = devicePixelRatio || 1;
-  if (laCan.width !== Math.round(cssW * dpr) || laCan.height !== Math.round(cssH * dpr)) {
-    laCan.width = Math.round(cssW * dpr); laCan.height = Math.round(cssH * dpr); laCan.style.height = cssH + 'px';
-  }
-  laCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  laCtx.fillStyle = '#0a0d13'; laCtx.fillRect(0, 0, cssW, cssH);
-  laCtx.strokeStyle = '#1e2636'; laCtx.lineWidth = 1;
-  for (let g = 1; g < 4; g++) { const gx = cssW * g / 4; laCtx.beginPath(); laCtx.moveTo(gx, 0); laCtx.lineTo(gx, cssH); laCtx.stroke(); }
-
-  const span = LA_SPANS[LA.zoomIdx] * 160;
-  let tEnd = laBaseEnd() + LA.panTicks;
-  if (tEnd < span) tEnd = span;
-  const tStart = Math.max(0, tEnd - span);
-
-  // Trigger position guide (dashed)
-  const guideX = LA.trigPos * cssW;
-  laCtx.save(); laCtx.setLineDash([3, 3]); laCtx.strokeStyle = 'rgba(255,100,100,0.35)';
-  laCtx.beginPath(); laCtx.moveTo(guideX, 0); laCtx.lineTo(guideX, cssH); laCtx.stroke(); laCtx.restore();
-
-  if (!vis.length) {
-    laCtx.fillStyle = '#5d6576'; laCtx.font = '12px ' + getComputedStyle(document.body).getPropertyValue('--mono');
-    laCtx.fillText('All channels hidden — click Show All', 14, cssH / 2);
-  }
-  const s = LA.samples, n = s.length;
-  vis.forEach((c, r) => {
-    const ry = r * rowH, yHi = ry + 4, yLo = ry + rowH - 5, pin = c.pin;
-    laCtx.strokeStyle = '#161c28'; laCtx.beginPath(); laCtx.moveTo(0, ry + rowH); laCtx.lineTo(cssW, ry + rowH); laCtx.stroke();
-    let lv = (LA.liveMask >> pin) & 1, idx = 0;
-    if (n > 0) {
-      lv = (s[0][1] >> pin) & 1;
-      while (idx < n && s[idx][0] <= tStart) { lv = (s[idx][1] >> pin) & 1; idx++; }
-    }
-    laCtx.strokeStyle = c.color; laCtx.lineWidth = 1.6;
-    laCtx.beginPath(); laCtx.moveTo(0, lv ? yHi : yLo);
-    for (; idx < n; idx++) {
-      const tk = s[idx][0]; if (tk > tEnd) break;
-      const nl = (s[idx][1] >> pin) & 1; if (nl === lv) continue;
-      const x = ((tk - tStart) / span) * cssW;
-      laCtx.lineTo(x, lv ? yHi : yLo); laCtx.lineTo(x, nl ? yHi : yLo);
-      lv = nl;
-    }
-    laCtx.lineTo(cssW, lv ? yHi : yLo); laCtx.stroke();
-  });
-
-  if (LA.triggered && LA.trigTick >= tStart && LA.trigTick <= tEnd) {
-    const tx = ((LA.trigTick - tStart) / span) * cssW;
-    laCtx.strokeStyle = '#ff6464'; laCtx.lineWidth = 1.5;
-    laCtx.beginPath(); laCtx.moveTo(tx, 0); laCtx.lineTo(tx, cssH); laCtx.stroke();
-    laCtx.fillStyle = '#ff6464'; laCtx.font = 'bold 10px ' + getComputedStyle(document.body).getPropertyValue('--mono');
-    laCtx.fillText('T', tx + 3, 10);
-  }
-
-  let statR = `${LA.triggered ? 'TRIG' : LA.armed ? 'ARM' : LA.en ? 'RUN' : 'HOLD'} · Edges:${n}` + (LA.panTicks ? ' [PAN]' : '');
-  if (LA.hover && vis.length) {
-    const hx = LA.hover.x, hr = Math.floor(LA.hover.y / rowH);
-    laCtx.strokeStyle = 'rgba(250,204,21,0.75)'; laCtx.lineWidth = 1;
-    laCtx.beginPath(); laCtx.moveTo(hx, 0); laCtx.lineTo(hx, cssH); laCtx.stroke();
-    if (hr >= 0 && hr < vis.length) {
-      const c = vis[hr], hTick = tStart + (hx / cssW) * span;
-      let prevE = 0, nextE = 0, lv = n ? ((s[0][1] >> c.pin) & 1) : 0;
-      for (let i = 1; i < n; i++) {
-        const nl = (s[i][1] >> c.pin) & 1; if (nl === lv) continue;
-        lv = nl; if (s[i][0] <= hTick) prevE = s[i][0]; else { nextE = s[i][0]; break; }
-      }
-      if (prevE > 0 && nextE > prevE) {
-        const dt = (nextE - prevE) / 160;
-        statR = `${c.name}(G${c.pin}) pulse:${dt.toFixed(2)}us (~${(500000 / dt).toFixed(1)}Hz)`;
-      } else if (LA.triggered && LA.trigTick > 0) {
-        statR = `${c.name}(G${c.pin}) T${((hTick - LA.trigTick) / 160 >= 0 ? '+' : '')}${((hTick - LA.trigTick) / 160).toFixed(2)}us`;
-      } else {
-        statR = `${c.name}(G${c.pin}) -${((tEnd - hTick) / 160).toFixed(2)}us`;
-      }
-    }
-  }
-  $('laStatR').textContent = statR;
-}
-laCan.onmousedown = ev => { if (ev.button === 0) { LA.panning = true; LA.panX0 = ev.clientX; LA.panT0 = LA.panTicks; laCan.classList.add('panning'); } };
-window.addEventListener('mouseup', () => { if (LA.panning) { LA.panning = false; laCan.classList.remove('panning'); } });
-window.addEventListener('mousemove', ev => {
-  if (!LA.panning) return;
-  const dx = ev.clientX - LA.panX0, span = LA_SPANS[LA.zoomIdx] * 160, w = laCan.clientWidth || 320;
-  LA.panTicks = Math.round(LA.panT0 - (dx / w) * span);
-  drawLa();
-});
-laCan.onmousemove = ev => { LA.hover = { x: ev.offsetX, y: ev.offsetY }; drawLa(); };
-laCan.onmouseleave = () => { LA.hover = null; drawLa(); };
-laCan.onwheel = ev => {
-  ev.preventDefault();
-  if (ev.deltaY < 0 && LA.zoomIdx > 0) LA.zoomIdx--;
-  else if (ev.deltaY > 0 && LA.zoomIdx < LA_SPANS.length - 1) LA.zoomIdx++;
-  $('laSpanLbl').textContent = LA_SPAN_LBLS[LA.zoomIdx];
-  drawLa();
-};
-
-// Export VCD / CSV (+ts) / CSV (no-ts uniform) / RAW 8-bit
-$('laExp').onchange = () => {
-  const fmt = $('laExp').value; $('laExp').value = '';
-  if (!fmt) return;
-  const s = LA.samples;
-  if (!s.length) { toast('No samples captured yet'); return; }
-  const dl = (name, blob) => { const a = document.createElement('a'); a.download = name; a.href = URL.createObjectURL(blob); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); };
-  const t0 = s[0][0], tLast = s[s.length - 1][0], step = Math.max(1, LA.div) * 2;
-  if (fmt === 'vcd') {
-    let out = '$timescale 1ns $end\n$scope module esp8266 $end\n';
-    LA.chs.forEach((c, i) => { out += `$var wire 1 ${String.fromCharCode(33 + i)} ${c.name}_G${c.pin} $end\n`; });
-    out += '$upscope $end\n$enddefinitions $end\n';
-    for (const [tk, mask] of s) {
-      out += '#' + Math.round((tk - t0) * 6.25) + '\n';
-      LA.chs.forEach((c, i) => { out += ((mask >> c.pin) & 1) + String.fromCharCode(33 + i) + '\n'; });
-    }
-    dl('logic_capture.vcd', new Blob([out], { type: 'text/plain' }));
-  } else if (fmt === 'csv_ts') {
-    let out = 'time_us,' + LA.chs.map(c => `${c.name}_GPIO${c.pin}`).join(',') + '\n';
-    for (const [tk, mask] of s) {
-      out += ((tk - t0) / 160).toFixed(3) + ',' + LA.chs.map(c => (mask >> c.pin) & 1).join(',') + '\n';
-    }
-    dl('logic_capture_ts.csv', new Blob([out], { type: 'text/csv' }));
-  } else if (fmt === 'csv_nots') {
-    let out = LA.chs.map(c => `${c.name}_GPIO${c.pin}`).join(',') + '\n';
-    const maxRows = 500000;
-    let idx = 0, mask = s[0][1], rows = 0;
-    for (let tk = t0; tk <= tLast && rows < maxRows; tk += step, rows++) {
-      while (idx + 1 < s.length && s[idx + 1][0] <= tk) { idx++; mask = s[idx][1]; }
-      out += LA.chs.map(c => (mask >> c.pin) & 1).join(',') + '\n';
-    }
-    dl('logic_capture_uniform.csv', new Blob([out], { type: 'text/csv' }));
-  } else if (fmt === 'raw') {
-    const count = Math.min(1000000, Math.floor((tLast - t0) / step) + 1);
-    const buf = new Uint8Array(count);
-    let idx = 0, mask = s[0][1];
-    for (let r = 0, tk = t0; r < count; r++, tk += step) {
-      while (idx + 1 < s.length && s[idx + 1][0] <= tk) { idx++; mask = s[idx][1]; }
-      let b = 0;
-      for (let c = 0; c < 8; c++) if ((mask >> LA.chs[c].pin) & 1) b |= (1 << c);
-      buf[r] = b;
-    }
-    dl('logic_capture_8bit.bin', new Blob([buf], { type: 'application/octet-stream' }));
-  }
-  toast('Exported ' + fmt.toUpperCase());
-};
-
 function syncAllModulesToEmu() {
   if ($('stEn').checked) syncSt7735();
   if ($('ssdEn').checked) syncSsd1306();
@@ -1890,8 +1961,7 @@ function syncAllModulesToEmu() {
 renderBuzzers();
 renderPBtns();
 renderSerKbd();
-renderLaChList();
-drawLa();
+drawSig();
 
 /* --- Draggable Tiling Workspace: multi-column splits, [▼ Title]/[▶ Title] collapse, tactile section bar --- */
 (function initTilingWorkspace() {
@@ -1903,7 +1973,6 @@ drawLa();
     { id: 'bootcard',    label: 'Boot'           },
     { id: 'sigcard',     label: 'Signals'        },
     { id: 'netcard',     label: 'Network'        },
-    { id: 'lacard',      label: 'Logic Analyzer' },
     { id: 'consolecard', label: 'Serial Console' },
   ];
   const SEC_MAP = Object.fromEntries(SECTIONS.map(s => [s.id, s]));
@@ -1911,7 +1980,7 @@ drawLa();
   function defaultLayout() {
     return {
       cols: [
-        { weight: 1.0, items: ['boardcard', 'dispcard', 'iocard', 'serinCard', 'bootcard', 'sigcard', 'netcard', 'lacard'] },
+        { weight: 1.0, items: ['boardcard', 'dispcard', 'iocard', 'serinCard', 'bootcard', 'sigcard', 'netcard'] },
         { weight: 1.45, items: ['consolecard'] }
       ]
     };
@@ -2010,7 +2079,7 @@ drawLa();
       collapsedMap[s.id] = next;
       updateSectionCollapseUI(sec, next);
       saveAll();
-      if (!next && s.id === 'lacard') requestAnimationFrame(() => drawLa());
+      if (!next && s.id === 'sigcard') requestAnimationFrame(() => drawSig());
     });
 
     // Pointer-based drag to move/tile from the header bar (excluding interactive controls)
@@ -2061,7 +2130,7 @@ drawLa();
 
       entry.vis.forEach(id => {
         const sec = nodeMap[id];
-        if (entry.vis.length === 1 && (id === 'consolecard' || id === 'lacard')) {
+        if (entry.vis.length === 1 && id === 'consolecard') {
           sec.classList.add('solo-grow');
         }
         colEl.appendChild(sec);
@@ -2080,7 +2149,7 @@ drawLa();
       }
     });
 
-    requestAnimationFrame(() => { if (typeof drawLa === 'function') drawLa(); });
+    requestAnimationFrame(() => { if (typeof drawSig === 'function') drawSig(); });
   }
 
   function wireSplitHandle(handle, leftColObj, rightColObj, leftEl) {
@@ -2110,7 +2179,7 @@ drawLa();
       rightColObj.weight = +(totalWeight * (1 - ratio)).toFixed(4);
       leftEl.style.flex = `${leftColObj.weight} 1 0`;
       rightEl.style.flex = `${rightColObj.weight} 1 0`;
-      if (typeof drawLa === 'function') drawLa();
+      if (typeof drawSig === 'function') drawSig();
     });
     function stop(e) {
       if (!dragging) return;
@@ -2119,7 +2188,7 @@ drawLa();
       document.body.style.cursor = '';
       try { handle.releasePointerCapture(e.pointerId); } catch (_) {}
       saveAll();
-      requestAnimationFrame(() => { if (typeof drawLa === 'function') drawLa(); });
+      requestAnimationFrame(() => { if (typeof drawSig === 'function') drawSig(); });
     }
     handle.addEventListener('pointerup', stop);
     handle.addEventListener('pointercancel', stop);
@@ -2333,7 +2402,7 @@ drawLa();
       if (sec) updateSectionCollapseUI(sec, false);
     });
     saveAll();
-    requestAnimationFrame(() => drawLa());
+    requestAnimationFrame(() => drawSig());
   });
 
   $('featCollapseAll').addEventListener('click', () => {
