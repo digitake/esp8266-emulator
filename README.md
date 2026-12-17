@@ -1,3 +1,190 @@
+## Extended Edition: Displays, Audio, Logic Analyzer, Native SDL2 GUI & Web UI Parity
+
+### Thank You
+
+A heartfelt thank you to **[digitake](https://github.com/digitake)** for creating `esp8266-emulator`. Having an accurate, fast, scriptable ESP8266 emulator has massively accelerated firmware development and debugging—making it possible to iterate on graphics, input, audio, and GPIO timing right from the desktop without having to constantly wire, flash, or touch the physical board.
+
+---
+
+### Feature Showcase
+
+#### Second example: ILI9341 parallax scroller
+
+[`examples/tft_scroller/`](examples/tft_scroller/README.md) boots [tft_multi_layer_scroller](https://github.com/Kouzerumatsukite/tft_multi_layer_scroller) on a virtual ILI9341 320x240 (`--tft-controller ili9341`).
+
+![ILI9341 scroller in the SDL2 GUI](docs/images/showcase/tft-scroller-ili9341.png)
+
+#### Displays (Featuring [Minespclone](https://github.com/Kouzerumatsukite/Minespclone))
+
+| ST7735 128×128 TFT (Real `nonos8266` Capture) | SSD1306 128×64 OLED (Real `nonos8266` 4-Bit Greyscale Capture) |
+| :---: | :---: |
+| ![ST7735 128x128 TFT running Minespclone](docs/images/st7735-tft.png) | ![SSD1306 128x64 OLED running Minespclone 4-bit greyscale](docs/images/ssd1306-oled.png) |
+
+#### 80 MHz Logic Analyzer / Signals
+
+![80 MHz Logic Analyzer](docs/images/showcase/signals-record.png)
+
+#### Native SDL2 GUI & 9-Tab Debugger
+
+![Native SDL2 GUI and 9-Tab Debugger](docs/images/showcase/sdl-debugger.png)
+
+#### Upgraded Local Web UI
+
+![Local Web UI with Displays, Audio, Controls, and Logic Analyzer](docs/images/showcase/web-ui-v64p.png)
+
+---
+
+### Screenshot Showcase
+
+Captured from this fork while building and checking each change (full history in [`CHANGELOG.md`](CHANGELOG.md)).
+
+| Web UI (Minespclone V64p) | Native SDL2 GUI (Minespclone V64p) |
+| :---: | :---: |
+| ![Web UI](docs/images/showcase/web-ui-v64p.png) | ![SDL2 GUI](docs/images/showcase/sdl-gui-menu.png) |
+
+| Signals: Live | Signals: Record |
+| :---: | :---: |
+| ![Signals Live](docs/images/showcase/signals-live.png) | ![Signals Record](docs/images/showcase/signals-record.png) |
+
+| WASM build in the browser | SDL2 debugger (Dis tab) |
+| :---: | :---: |
+| ![WASM Minespclone](docs/images/showcase/wasm-minespclone.png) | ![SDL2 debugger](docs/images/showcase/sdl-debugger.png) |
+
+| ST7735 colours before (RGB) | ST7735 colours after (BGR default) |
+| :---: | :---: |
+| ![Before](docs/images/showcase/before-patch-tft-colors.png) | ![After](docs/images/showcase/esp32-patch-tft-fixed.png) |
+
+Minespclone still boots to the same menu after each peripheral model landed:
+
+| HSPI master | I2S + SLC DMA | UART |
+| :---: | :---: | :---: |
+| ![HSPI](docs/images/showcase/hspi-minespclone.png) | ![I2S/SLC](docs/images/showcase/i2s-slc-minespclone.png) | ![UART](docs/images/showcase/uart-minespclone.png) |
+
+---
+
+### What's Added on Top of Upstream
+
+- **Display Emulation (`ST7735` & `SSD1306`)**
+  - **ST7735 160×128 RGB565 TFT** supporting hardware HSPI, `SPI_FWRITE_DUAL`, and bit-banged SPI, with live rendering and PNG screenshot export.
+  - **SSD1306 128×64 Monochrome / Yellow-Blue OLED** supporting I2C, hardware HSPI, and bit-banged SPI, with live rendering and PNG screenshot export.
+- **Audio & Physical Controls**
+  - **Active & Passive Buzzers** (up to 4 channels) driven by GPIO/PWM frequencies with real-time audio synthesis in both the native SDL2 GUI and the Local Web UI (Web Audio API).
+  - **Virtual Pushbuttons** (up to 8 momentary/toggle buttons) wired to configurable GPIOs.
+- **Serial Keyboard & Mouse Capture**
+  - Direct keyboard forwarding and pointer-lock mouse capture (`$K`, `$L`, `$A`, `$B` serial protocol used by Minespclone) in both the SDL2 GUI and Local Web UI.
+- **80 MHz Logic Analyzer (Signals view)**
+  - **Channels**: the recorder captures all GPIO0..16 edges, so the web **Signals** view is not limited to 8 channels. The native SDL2 `LA` tab and its VCD/CSV/RAW exports still map 8 labelled channels (`LA_CHANNELS`).
+  - **Capture Rate**: `80 MHz` base clock with 14 power-of-2 dividers (`/1` down to `/8192`).
+  - **Interactive Navigation**: Toolbar and mouse-wheel zoom (`2 µs`–`500 ms` window), click-and-drag mouse panning, and hover pulse-width measurement.
+  - **Flexible Triggering**: Select any GPIO channel with Rising or Falling edge trigger, and slide the trigger alignment freely from **0% to 100%** across the viewport.
+  - **Channel Customization**: 12-color per-channel palette picker, hide/show toggles (with `Ch` restore menu), and VCD-safe custom channel labels.
+  - **Web UI**: the recorder is the **Record** mode of the single **Signals** card (next to **Live**, the scrolling edge view). Pins are shown or hidden only with the GPIO chips above the canvas, so a hidden pin takes no row; right-click a chip to rename or recolor it. Web exports cover the shown pins (RAW 8-bit: the first 8 shown).
+  - **Live Rolling Capture**: One-click `Clr` buffer reset and configurable `Cap` eviction by rolling duration or edge count so live monitoring never fills memory.
+  - **Exports**: Save captures as **VCD**, **CSV (with timestamps)**, **CSV (no timestamps)**, or **RAW 8-bit** binary.
+- **Native SDL2 GUI & 9-Tab Debugger (`src/gui_sdl.c`)**
+  - Live dual-display viewport alongside a 9-tab debugger: `Dis` (Disassembly), `Stk` (Stack), `Mem` (Memory), `Reg` (Registers), `Map` (Memory Map), `Prf` (Profiler), `LA` (Logic Analyzer), `Board` (interactive ESP-12F GPIO0..16 drive grid, 6-stage boot timeline, virtual Wi-Fi/Network stats), and `Ser` (128-line scrollable UART0 console with TX line input).
+- **Local Web UI Parity (`gui/server.py`, `gui/index.html`)**
+  - Full browser-based access to live ST7735 & SSD1306 canvases (hash-deduplicated RGB565 frames over SSE + Save PNG), Web Audio buzzers, pushbuttons, Serial KB & Pointer-Lock Mouse capture, and the Signals view (Live edges or 80 MHz Record mode) with direct file downloads.
+- **Flash Instruction Cache**
+  - Cache misses stall the CPU for one SPI line read at the image's flash mode and speed, `Cache_Read_Disable` really unmaps flash (code that should be `IRAM_ATTR` crashes like on the chip), and the IRAM blocks given to the cache hold its lines. Details in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md#peripherals-and-time); `--icache off` restores ideal flash timing.
+  - RTC block: a real ~150 kHz RTC counter with `SLP_VAL` match interrupt, and deep sleep that survives only RTC memory/registers and wakes on the RTC timer (`--gpio16-rst off` for boards without the GPIO16-RST wire). `make test` covers it in `tests/rtc.c`.
+- **Peripheral models**
+  - **HSPI** full master (MISO, duplex, addr/dummy phases, dual/quad, clock timing); **SPI0 flash chip** (QIO/QOUT/DIO/DOUT, status/QE/WEL, USR path); **sigma-delta** modulator; **I2S + SLC DMA** (`--i2s-out` / `--i2s-in`); **UART** with TX/RX FIFOs, frame timing, errors, loopback, flow control and autobaud; ROM `_UserExceptionVector` for bare-metal interrupts.
+- **Web flasher (`gui/flasher.html`)**
+  - Browser flasher page with "Load ROM from emulator", which offers the currently booted image (from the local server, or from IndexedDB in the static WASM/Pages build).
+- **Code layout**
+  - `src/soc.c` keeps only the memory map, dispatch, scheduler and reset; each peripheral lives in `src/components/`. Run `make test` for the unit tests and `make check` for the full suite.
+- **New command-line options**
+  - `--icache`, `--flash-qe`, `--gpio16-rst`, `--i2s-out` / `--i2s-in`, `--ssd1306-*` and `--st7735-*` (pins, size, rotation, PNG/PPM output); run the emulator with `--help` for the full list.
+- **WASM, ESP32 and virtual modules**
+  - Browser build deployed to GitHub Pages, ESP32 support through `esp-emu`, modular SPI TFT code, and a BGR default for ST7735. See [`CHANGELOG.md`](CHANGELOG.md).
+- **Contributor & Agent Guide (`AGENTS.md`)**
+  - Added [`AGENTS.md`](AGENTS.md) documenting architecture, build/test commands, threading/synchronization invariants, and coding conventions for future contributors and AI coding agents.
+
+---
+
+### Building for Different Platforms
+
+#### Linux (Debian / Ubuntu)
+
+```bash
+# 1. Core CLI & Local Web UI backend (no SDL2 required)
+make
+
+# 2. Native SDL2 GUI (requires libsdl2-dev)
+sudo apt-get install libsdl2-dev
+make gui
+```
+
+#### macOS (Homebrew)
+
+```bash
+# 1. Core CLI & Local Web UI backend
+make
+
+# 2. Native SDL2 GUI
+brew install sdl2
+make gui
+```
+
+#### Windows (MSYS2 MinGW64)
+
+Install [MSYS2](https://www.msys2.org/) and open the **MSYS2 MinGW 64-bit** shell:
+
+```bash
+pacman -S --needed mingw-w64-x86_64-gcc mingw-w64-x86_64-make mingw-w64-x86_64-SDL2
+```
+
+Then build from Command Prompt / PowerShell using the included helper script:
+
+```bat
+build-win.bat
+```
+
+Or directly inside MSYS2 MinGW64:
+
+```bash
+make        # produces build/esp8266emu.exe
+make gui    # produces build/esp8266emu-gui.exe
+```
+
+---
+
+### Using the New Features
+
+#### 1. Native SDL2 GUI
+
+Launch the native desktop window directly with **no arguments** (double-click `build\esp8266emu-gui.exe` on Windows or run `./build/esp8266emu-gui`), then load a `.bin` / `.elf` via **Browse Firmware...**, **Enter Flash Path...** (`Ctrl+V` paste supported), `File > Open` (`Ctrl+O`), or drag-and-drop — or pass a firmware on the command line:
+
+```bash
+./build/esp8266emu-gui --flash firmware.bin --gui
+```
+
+- **Debugger Tabs**: Switch between `Dis`, `Stk`, `Mem`, `Reg`, `Map`, `Prf`, `LA`, `Board`, and `Ser` from the side panel.
+- **Logic Analyzer (`LA` tab, 8 mapped channels)**:
+  - Pick the capture clock divider (`80MHz` `/1` .. `/8192`) and optional rolling `Cap` (duration or edge limit).
+  - Click **Rec** to start capturing, **Trig** to arm a Rise/Fall edge trigger on a chosen GPIO, and drag the **0%–100%** alignment slider to position the trigger line anywhere in the window.
+  - Scroll the mouse wheel over the waveform to zoom (`2 µs`–`500 ms`), drag horizontally to pan, and click a channel badge to change its color, relabel it, or hide it.
+  - Use **Export** to save `VCD`, `CSV (+ts)`, `CSV (no-ts)`, or `RAW 8-bit` files.
+- **Board & Serial (`Board` / `Ser` tabs)**: Toggle external GPIO0..16 input states directly on the ESP-12F pinout, monitor the 6-stage boot timeline and Wi-Fi status, or send UART0 RX lines from the `Ser` tab.
+- **KB & Mouse Capture**: Toggle Serial KB / Mouse capture to forward keystrokes and relative mouse motion directly to UART0 for interactive firmware such as Minespclone.
+
+#### 2. Local Web UI
+
+Start the local web dashboard on Linux, macOS, or Windows (auto-detects `build/esp8266emu` or `build\esp8266emu.exe`, using Python 3 standard library):
+
+```bash
+python3 gui/server.py --bin firmware.bin
+# or launch empty and drag-and-drop a .bin onto the browser page:
+python3 gui/server.py
+```
+
+Open the printed `http://127.0.0.1:<port>` URL in your browser to use the live ST7735/SSD1306 screens (with PNG snapshot download), Web Audio buzzers, pushbuttons, pointer-lock mouse & keyboard capture, the Signals view (Live, or Record at 80 MHz with browser exports), and UART0 serial console.
+
+---
+# Original README.md section below
+---
+
 # ESP8266 Emulator
 
 [![Build and test](https://github.com/digitake/esp8266-emulator/actions/workflows/ci.yml/badge.svg)](https://github.com/digitake/esp8266-emulator/actions/workflows/ci.yml)
@@ -193,186 +380,3 @@ Keep firmware, flash files and credentials out of issues and commits.
 [MIT](LICENSE). Firmware, SDKs and toolchains you use with the emulator keep
 their own licenses. See [NOTICE.md](NOTICE.md) for reference material.
 
-
-## Extended Edition: Displays, Audio, Logic Analyzer, Native SDL2 GUI & Web UI Parity
-
-### Thank You
-
-A heartfelt thank you to **[digitake](https://github.com/digitake)** for creating `esp8266-emulator`. Having an accurate, fast, scriptable ESP8266 emulator has massively accelerated firmware development and debugging—making it possible to iterate on graphics, input, audio, and GPIO timing right from the desktop without having to constantly wire, flash, or touch the physical board.
-
----
-
-### Feature Showcase
-
-#### Second example: ILI9341 parallax scroller
-
-[`examples/tft_scroller/`](examples/tft_scroller/README.md) boots [tft_multi_layer_scroller](https://github.com/Kouzerumatsukite/tft_multi_layer_scroller) on a virtual ILI9341 320x240 (`--tft-controller ili9341`).
-
-![ILI9341 scroller in the SDL2 GUI](docs/images/showcase/tft-scroller-ili9341.png)
-
-#### Displays (Featuring [Minespclone](https://github.com/Kouzerumatsukite/Minespclone))
-
-| ST7735 128×128 TFT (Real `nonos8266` Capture) | SSD1306 128×64 OLED (Real `nonos8266` 4-Bit Greyscale Capture) |
-| :---: | :---: |
-| ![ST7735 128x128 TFT running Minespclone](docs/images/st7735-tft.png) | ![SSD1306 128x64 OLED running Minespclone 4-bit greyscale](docs/images/ssd1306-oled.png) |
-
-#### 80 MHz Logic Analyzer / Signals
-
-![80 MHz Logic Analyzer](docs/images/showcase/signals-record.png)
-
-#### Native SDL2 GUI & 9-Tab Debugger
-
-![Native SDL2 GUI and 9-Tab Debugger](docs/images/showcase/sdl-debugger.png)
-
-#### Upgraded Local Web UI
-
-![Local Web UI with Displays, Audio, Controls, and Logic Analyzer](docs/images/showcase/web-ui-v64p.png)
-
----
-
-### Screenshot Showcase
-
-Captured from this fork while building and checking each change (full history in [`CHANGELOG.md`](CHANGELOG.md)).
-
-| Web UI (Minespclone V64p) | Native SDL2 GUI (Minespclone V64p) |
-| :---: | :---: |
-| ![Web UI](docs/images/showcase/web-ui-v64p.png) | ![SDL2 GUI](docs/images/showcase/sdl-gui-menu.png) |
-
-| Signals: Live | Signals: Record |
-| :---: | :---: |
-| ![Signals Live](docs/images/showcase/signals-live.png) | ![Signals Record](docs/images/showcase/signals-record.png) |
-
-| WASM build in the browser | SDL2 debugger (Dis tab) |
-| :---: | :---: |
-| ![WASM Minespclone](docs/images/showcase/wasm-minespclone.png) | ![SDL2 debugger](docs/images/showcase/sdl-debugger.png) |
-
-| ST7735 colours before (RGB) | ST7735 colours after (BGR default) |
-| :---: | :---: |
-| ![Before](docs/images/showcase/before-patch-tft-colors.png) | ![After](docs/images/showcase/esp32-patch-tft-fixed.png) |
-
-Minespclone still boots to the same menu after each peripheral model landed:
-
-| HSPI master | I2S + SLC DMA | UART |
-| :---: | :---: | :---: |
-| ![HSPI](docs/images/showcase/hspi-minespclone.png) | ![I2S/SLC](docs/images/showcase/i2s-slc-minespclone.png) | ![UART](docs/images/showcase/uart-minespclone.png) |
-
----
-
-### What's Added on Top of Upstream
-
-- **Display Emulation (`ST7735` & `SSD1306`)**
-  - **ST7735 160×128 RGB565 TFT** supporting hardware HSPI, `SPI_FWRITE_DUAL`, and bit-banged SPI, with live rendering and PNG screenshot export.
-  - **SSD1306 128×64 Monochrome / Yellow-Blue OLED** supporting I2C, hardware HSPI, and bit-banged SPI, with live rendering and PNG screenshot export.
-- **Audio & Physical Controls**
-  - **Active & Passive Buzzers** (up to 4 channels) driven by GPIO/PWM frequencies with real-time audio synthesis in both the native SDL2 GUI and the Local Web UI (Web Audio API).
-  - **Virtual Pushbuttons** (up to 8 momentary/toggle buttons) wired to configurable GPIOs.
-- **Serial Keyboard & Mouse Capture**
-  - Direct keyboard forwarding and pointer-lock mouse capture (`$K`, `$L`, `$A`, `$B` serial protocol used by Minespclone) in both the SDL2 GUI and Local Web UI.
-- **80 MHz Logic Analyzer (Signals view)**
-  - **Channels**: the recorder captures all GPIO0..16 edges, so the web **Signals** view is not limited to 8 channels. The native SDL2 `LA` tab and its VCD/CSV/RAW exports still map 8 labelled channels (`LA_CHANNELS`).
-  - **Capture Rate**: `80 MHz` base clock with 14 power-of-2 dividers (`/1` down to `/8192`).
-  - **Interactive Navigation**: Toolbar and mouse-wheel zoom (`2 µs`–`500 ms` window), click-and-drag mouse panning, and hover pulse-width measurement.
-  - **Flexible Triggering**: Select any GPIO channel with Rising or Falling edge trigger, and slide the trigger alignment freely from **0% to 100%** across the viewport.
-  - **Channel Customization**: 12-color per-channel palette picker, hide/show toggles (with `Ch` restore menu), and VCD-safe custom channel labels.
-  - **Web UI**: the recorder is the **Record** mode of the single **Signals** card (next to **Live**, the scrolling edge view). Pins are shown or hidden only with the GPIO chips above the canvas, so a hidden pin takes no row; right-click a chip to rename or recolor it. Web exports cover the shown pins (RAW 8-bit: the first 8 shown).
-  - **Live Rolling Capture**: One-click `Clr` buffer reset and configurable `Cap` eviction by rolling duration or edge count so live monitoring never fills memory.
-  - **Exports**: Save captures as **VCD**, **CSV (with timestamps)**, **CSV (no timestamps)**, or **RAW 8-bit** binary.
-- **Native SDL2 GUI & 9-Tab Debugger (`src/gui_sdl.c`)**
-  - Live dual-display viewport alongside a 9-tab debugger: `Dis` (Disassembly), `Stk` (Stack), `Mem` (Memory), `Reg` (Registers), `Map` (Memory Map), `Prf` (Profiler), `LA` (Logic Analyzer), `Board` (interactive ESP-12F GPIO0..16 drive grid, 6-stage boot timeline, virtual Wi-Fi/Network stats), and `Ser` (128-line scrollable UART0 console with TX line input).
-- **Local Web UI Parity (`gui/server.py`, `gui/index.html`)**
-  - Full browser-based access to live ST7735 & SSD1306 canvases (hash-deduplicated RGB565 frames over SSE + Save PNG), Web Audio buzzers, pushbuttons, Serial KB & Pointer-Lock Mouse capture, and the Signals view (Live edges or 80 MHz Record mode) with direct file downloads.
-- **Flash Instruction Cache**
-  - Cache misses stall the CPU for one SPI line read at the image's flash mode and speed, `Cache_Read_Disable` really unmaps flash (code that should be `IRAM_ATTR` crashes like on the chip), and the IRAM blocks given to the cache hold its lines. Details in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md#peripherals-and-time); `--icache off` restores ideal flash timing.
-  - RTC block: a real ~150 kHz RTC counter with `SLP_VAL` match interrupt, and deep sleep that survives only RTC memory/registers and wakes on the RTC timer (`--gpio16-rst off` for boards without the GPIO16-RST wire). `make test` covers it in `tests/rtc.c`.
-- **Peripheral models**
-  - **HSPI** full master (MISO, duplex, addr/dummy phases, dual/quad, clock timing); **SPI0 flash chip** (QIO/QOUT/DIO/DOUT, status/QE/WEL, USR path); **sigma-delta** modulator; **I2S + SLC DMA** (`--i2s-out` / `--i2s-in`); **UART** with TX/RX FIFOs, frame timing, errors, loopback, flow control and autobaud; ROM `_UserExceptionVector` for bare-metal interrupts.
-- **Web flasher (`gui/flasher.html`)**
-  - Browser flasher page with "Load ROM from emulator", which offers the currently booted image (from the local server, or from IndexedDB in the static WASM/Pages build).
-- **Code layout**
-  - `src/soc.c` keeps only the memory map, dispatch, scheduler and reset; each peripheral lives in `src/components/`. Run `make test` for the unit tests and `make check` for the full suite.
-- **New command-line options**
-  - `--icache`, `--flash-qe`, `--gpio16-rst`, `--i2s-out` / `--i2s-in`, `--ssd1306-*` and `--st7735-*` (pins, size, rotation, PNG/PPM output); run the emulator with `--help` for the full list.
-- **WASM, ESP32 and virtual modules**
-  - Browser build deployed to GitHub Pages, ESP32 support through `esp-emu`, modular SPI TFT code, and a BGR default for ST7735. See [`CHANGELOG.md`](CHANGELOG.md).
-- **Contributor & Agent Guide (`AGENTS.md`)**
-  - Added [`AGENTS.md`](AGENTS.md) documenting architecture, build/test commands, threading/synchronization invariants, and coding conventions for future contributors and AI coding agents.
-
----
-
-### Building for Different Platforms
-
-#### Linux (Debian / Ubuntu)
-
-```bash
-# 1. Core CLI & Local Web UI backend (no SDL2 required)
-make
-
-# 2. Native SDL2 GUI (requires libsdl2-dev)
-sudo apt-get install libsdl2-dev
-make gui
-```
-
-#### macOS (Homebrew)
-
-```bash
-# 1. Core CLI & Local Web UI backend
-make
-
-# 2. Native SDL2 GUI
-brew install sdl2
-make gui
-```
-
-#### Windows (MSYS2 MinGW64)
-
-Install [MSYS2](https://www.msys2.org/) and open the **MSYS2 MinGW 64-bit** shell:
-
-```bash
-pacman -S --needed mingw-w64-x86_64-gcc mingw-w64-x86_64-make mingw-w64-x86_64-SDL2
-```
-
-Then build from Command Prompt / PowerShell using the included helper script:
-
-```bat
-build-win.bat
-```
-
-Or directly inside MSYS2 MinGW64:
-
-```bash
-make        # produces build/esp8266emu.exe
-make gui    # produces build/esp8266emu-gui.exe
-```
-
----
-
-### Using the New Features
-
-#### 1. Native SDL2 GUI
-
-Launch the native desktop window directly with **no arguments** (double-click `build\esp8266emu-gui.exe` on Windows or run `./build/esp8266emu-gui`), then load a `.bin` / `.elf` via **Browse Firmware...**, **Enter Flash Path...** (`Ctrl+V` paste supported), `File > Open` (`Ctrl+O`), or drag-and-drop — or pass a firmware on the command line:
-
-```bash
-./build/esp8266emu-gui --flash firmware.bin --gui
-```
-
-- **Debugger Tabs**: Switch between `Dis`, `Stk`, `Mem`, `Reg`, `Map`, `Prf`, `LA`, `Board`, and `Ser` from the side panel.
-- **Logic Analyzer (`LA` tab, 8 mapped channels)**:
-  - Pick the capture clock divider (`80MHz` `/1` .. `/8192`) and optional rolling `Cap` (duration or edge limit).
-  - Click **Rec** to start capturing, **Trig** to arm a Rise/Fall edge trigger on a chosen GPIO, and drag the **0%–100%** alignment slider to position the trigger line anywhere in the window.
-  - Scroll the mouse wheel over the waveform to zoom (`2 µs`–`500 ms`), drag horizontally to pan, and click a channel badge to change its color, relabel it, or hide it.
-  - Use **Export** to save `VCD`, `CSV (+ts)`, `CSV (no-ts)`, or `RAW 8-bit` files.
-- **Board & Serial (`Board` / `Ser` tabs)**: Toggle external GPIO0..16 input states directly on the ESP-12F pinout, monitor the 6-stage boot timeline and Wi-Fi status, or send UART0 RX lines from the `Ser` tab.
-- **KB & Mouse Capture**: Toggle Serial KB / Mouse capture to forward keystrokes and relative mouse motion directly to UART0 for interactive firmware such as Minespclone.
-
-#### 2. Local Web UI
-
-Start the local web dashboard on Linux, macOS, or Windows (auto-detects `build/esp8266emu` or `build\esp8266emu.exe`, using Python 3 standard library):
-
-```bash
-python3 gui/server.py --bin firmware.bin
-# or launch empty and drag-and-drop a .bin onto the browser page:
-python3 gui/server.py
-```
-
-Open the printed `http://127.0.0.1:<port>` URL in your browser to use the live ST7735/SSD1306 screens (with PNG snapshot download), Web Audio buzzers, pushbuttons, pointer-lock mouse & keyboard capture, the Signals view (Live, or Record at 80 MHz with browser exports), and UART0 serial console.
