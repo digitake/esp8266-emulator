@@ -77,3 +77,52 @@ git reset --quiet
 ```
 
 When modifying `README.md`, **preserve the entire upstream README intact** and append or update only inside the extended section below the original `## License` block.
+
+## 4. Toolchains & Building Firmware (cloud-session hints)
+
+**Emulator targets** (base image has gcc, make, python3, node):
+
+| Target | Needs |
+| --- | --- |
+| `make`, `make test`, `make check` | nothing extra |
+| `make gui` (SDL2) | `sudo apt-get install libsdl2-dev`; add `xvfb` and run under `xvfb-run` to test headless |
+| `make network`, `make check-network-backend` | `sudo apt-get install libslirp-dev libglib2.0-dev pkg-config` |
+| `make wasm` | emsdk: `git clone https://github.com/emscripten-core/emsdk && ./emsdk install latest && ./emsdk activate latest` (github + storage.googleapis.com are reachable) |
+
+Nothing is preinstalled by a setup script, so reinstall apt packages in every new session. `scripts/fetch_esp_emu.sh` downloads the Espressif `esp-emu` release (ESP32 family) fine.
+
+**Compiling ESP8266 firmware** (Minespclone `nosdk8266`, bare metal, no Wi-Fi, ~11 s):
+
+```bash
+sudo apt-get update && sudo apt-get install -y gcc-xtensa-lx106 picolibc-xtensa-lx106-elf binutils-xtensa-lx106
+pip install esptool
+git clone https://github.com/kouzerumatsukite/Minespclone && cd Minespclone
+OUT_DIR=/tmp/nosdk MAIN_MHZ=160 bash nosdk8266/build-nosdk.sh   # writes *-0x00000.bin and *-0x10000.bin
+# one flash image: pad with 0xFF between the two parts
+python3 - <<'PY'
+import glob
+a = open(glob.glob('/tmp/nosdk/*-0x00000.bin')[0], 'rb').read()
+b = open(glob.glob('/tmp/nosdk/*-0x10000.bin')[0], 'rb').read()
+open('/tmp/nosdk/app.bin', 'wb').write(a + b'\xff' * (0x10000 - len(a)) + b)
+PY
+```
+
+- Do not put Arduino's `xtensa-lx106-elf-gcc` first on `PATH` for `nosdk8266`; it clashes with the Debian picolibc objects.
+- `esptool --chip esp8266 merge-bin` (older: `merge_bin`) does the same join as the Python above.
+- Arduino/`nonos8266` builds need the esp8266 Arduino core 3.1.2; see Minespclone's `AGENTS.md` (clone `esp8266/Arduino` at tag 3.1.2 if `arduino.esp8266.com` is unreachable).
+- **PlatformIO does not work in cloud sessions**: `api.registry.platformio.org` and `collector.platformio.org` are blocked, so `pio run -d examples/hello` fails there. Use the apt toolchain above.
+
+**Boot check**: `examples/minespclone/minespclone_nonos.bin` is the reference image. Run headless (keep stdin open, EOF quits at ~1 ms):
+
+```bash
+(sleep 25) | build/esp8266emu --flash examples/minespclone/minespclone_nonos.bin --flash-size 4194304 \
+  --st7735-size 128x128 --st7735-dc 5 --st7735-cs 4 --speed 0 --max-seconds 8 --st7735-out /tmp/x.ppm
+```
+
+The menu appears after ~8 emulated seconds: cyan title on a navy header. Yellow/brown colours mean R/B are swapped.
+
+**Hardware reference**: [pvvx/esp8266web](https://github.com/pvvx/esp8266web) (`info/` folder, and `include/hw/*.h` register headers such as `spi_register.h`, `i2s_reg.h`, `slc_register.h`). Cite it when a peripheral behaviour is inferred rather than documented.
+
+**Web flasher** (`gui/flasher.html`, copied from Minespclone's `web/flasher.html`): served at `/flasher.html` by `gui/server.py` and linked from the toolbar. Web Serial (Chrome/Edge, not Firefox/Safari) ROM-SLIP flasher for real ESP8266/ESP32 at 115200 baud, with an ELF→BIN converter for `nosdk8266` and a serial monitor. **Load ROM from emulator** pulls the loaded image from `GET /api/rom` (the original `.bin`; `/api/flash` is the full emulated flash including what the firmware stored). Keep it zero-dependency; re-sync from Minespclone when its flasher changes (only the nav and the emulator-ROM block differ).
+
+**Per-peripheral layout**: peripherals are moving out of `src/soc.c` into `src/components/<name>.c` (done: `tft_spi.c`, `spi_flash_chip.c`, `i2s_slc.c`). A component owns its state and register handlers; `soc.c` only dispatches from `peri_read/peri_write/soc_events`. Put new peripherals in `src/components/`, add it to `COMPONENTS_SRC` in the `Makefile`, and add a `tests/` unit test. Rebase before merging, since several threads touch `soc.c`.

@@ -629,6 +629,21 @@ def make_handler(hub, emu, port, workdir):
             if path in ('/', '/index.html'):
                 with open(page, 'rb') as f:
                     self._send(200, f.read(), 'text/html; charset=utf-8')
+            elif path == '/flasher.html':
+                with open(os.path.join(HERE, 'flasher.html'), 'rb') as f:
+                    self._send(200, f.read(), 'text/html; charset=utf-8')
+            elif path == '/api/rom':
+                image = emu.image
+                if not image:
+                    self._json(404, {'error': 'no image loaded'})
+                    return
+                try:
+                    with open(emu.paths(image['sha'])[0], 'rb') as f:
+                        data = f.read()
+                except FileNotFoundError:
+                    self._json(404, {'error': 'image file missing'})
+                    return
+                self._send(200, data, 'application/octet-stream', [('Cross-Origin-Resource-Policy', 'same-origin')])
             elif path == '/events':
                 self.send_response(200)
                 self.send_header('Content-Type', 'text/event-stream')

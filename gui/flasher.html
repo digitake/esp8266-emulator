@@ -1,0 +1,1663 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Minespclone ESP8266 / ESP32 Web Flasher</title>
+<style>
+  :root {
+    --bg: #0f161e;
+    --bg-deep: #0b1219;
+    --surface: #16202a;
+    --surface-2: #1d2a37;
+    --surface-well: #111820;
+    --border: #2b3c4e;
+    --border-hi: #3f5770;
+    --text: #e6edf3;
+    --muted: #8fa3b8;
+    --link: #9dd9ff;
+    --accent: #68b8b2;
+    --accent-hover: #7ecbc5;
+    --accent-bg: rgba(104, 184, 178, 0.14);
+    --warn: #e0a856;
+    --danger: #ff786b;
+    --ok: #68c98a;
+    --radius: 8px;
+    --radius-sm: 6px;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 20px 20px 48px;
+    font: 14px/1.45 system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+  }
+  .app {
+    max-width: 980px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--border);
+  }
+  h1 { margin: 0; font-size: 20px; font-weight: 600; }
+  .subtitle { color: var(--muted); font-size: 13px; margin-top: 2px; }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--muted);
+  }
+  .pill.ok { border-color: rgba(104,201,138,.45); color: var(--ok); background: rgba(104,201,138,.1); }
+  .pill.warn { border-color: rgba(224,168,86,.45); color: var(--warn); background: rgba(224,168,86,.1); }
+  .pill.err { border-color: rgba(255,120,107,.45); color: var(--danger); background: rgba(255,120,107,.1); }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .card h2 {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: .04em;
+    color: var(--muted);
+  }
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+  }
+  button, select, input[type="text"] {
+    font: inherit;
+    color: var(--text);
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 7px 12px;
+  }
+  button {
+    cursor: pointer;
+    font-weight: 500;
+    transition: background .12s, border-color .12s;
+  }
+  button:hover:not(:disabled) { border-color: var(--border-hi); background: #243444; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.primary {
+    background: var(--accent);
+    color: #0b1219;
+    border-color: var(--accent);
+    font-weight: 600;
+  }
+  button.primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+  button.danger { border-color: rgba(255,120,107,.5); color: var(--danger); }
+  .dropzone {
+    border: 2px dashed var(--border-hi);
+    border-radius: var(--radius);
+    background: var(--surface-well);
+    padding: 20px;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color .15s, background .15s;
+  }
+  .dropzone.drag { border-color: var(--accent); background: var(--accent-bg); }
+  .dropzone strong { color: var(--accent); }
+  .dropzone p { margin: 4px 0 0; color: var(--muted); font-size: 12.5px; }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+  th, td {
+    text-align: left;
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--border);
+  }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  td input.addr {
+    width: 110px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    padding: 4px 8px;
+  }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .progress-wrap {
+    width: 100%;
+    height: 10px;
+    background: var(--surface-well);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    overflow: hidden;
+  }
+  .progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width .08s linear;
+  }
+  .log {
+    background: var(--bg-deep);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 10px 12px;
+    height: 240px;
+    overflow-y: auto;
+    font: 12.5px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    white-space: pre-wrap;
+    word-break: break-word;
+    color: #cfdbe6;
+  }
+  .banner {
+    padding: 10px 12px;
+    border-radius: var(--radius-sm);
+    border: 1px solid rgba(224,168,86,.45);
+    background: rgba(224,168,86,.1);
+    color: var(--warn);
+    font-size: 13px;
+    display: none;
+  }
+  .muted { color: var(--muted); font-size: 12.5px; }
+  label.inline { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+  .spacer { flex: 1; }
+  nav.site-nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+  }
+  .nav-link {
+    display: inline-flex;
+    align-items: center;
+    padding: 6px 12px;
+    border-radius: 8px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--link);
+    text-decoration: none;
+    font-size: 13px;
+    font-weight: 500;
+  }
+  .nav-link:hover { border-color: var(--border-hi); background: var(--surface-2); }
+  .nav-link.active {
+    background: rgba(104, 184, 178, 0.14);
+    border-color: var(--accent);
+    color: var(--text);
+  }
+  .prebuilt-panel {
+    display: none;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px 14px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: rgba(104, 184, 178, 0.05);
+  }
+  .prebuilt-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .prebuilt-label {
+    font-size: 11.5px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: .04em;
+    color: var(--muted);
+    min-width: 72px;
+  }
+  .seg-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .seg-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .seg-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 11px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    box-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
+    transition: background .12s, border-color .12s, transform .06s, box-shadow .12s;
+  }
+  .seg-btn:hover:not(:disabled) {
+    border-color: var(--border-hi);
+    background: #243444;
+  }
+  .seg-btn:active:not(:disabled) {
+    transform: translateY(1px);
+    box-shadow: none;
+  }
+  .seg-btn.active {
+    background: var(--accent-bg);
+    border-color: var(--accent);
+    color: var(--text);
+    box-shadow: inset 0 0 0 1px rgba(104, 184, 178, 0.35);
+  }
+  .seg-btn .sub {
+    font-size: 11.5px;
+    color: var(--muted);
+    font-weight: 400;
+  }
+  .seg-btn.active .sub { color: var(--accent-hover); }
+  .seg-btn .tag {
+    font-size: 10.5px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--muted);
+    font-weight: 600;
+  }
+  .seg-btn.active .tag { background: rgba(104, 184, 178, 0.22); color: var(--accent-hover); }
+  .seg-btn .tag.oc { color: var(--warn); background: rgba(224, 168, 86, 0.14); }
+  .prebuilt-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    padding-top: 6px;
+    border-top: 1px solid rgba(43, 60, 78, 0.7);
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div>
+      <h1>Minespclone ESP8266 &amp; ESP32 Standalone Web Flasher</h1>
+      <div class="subtitle">Zero-dependency browser flasher (Web Serial ROM SLIP) + built-in <code>nosdk8266</code> ELF → BIN converter &amp; 115200 serial monitor</div>
+    </div>
+    <div style="display:flex; flex-wrap:wrap; align-items:center; gap:10px;">
+      <nav class="site-nav" aria-label="Primary">
+        <a class="nav-link" href="/">&larr; Emulator</a>
+        <a class="nav-link active" aria-current="page" href="/flasher.html">Flasher</a>
+      </nav>
+      <span id="statusPill" class="pill">Disconnected</span>
+    </div>
+  </header>
+
+  <div id="compatBanner" class="banner"></div>
+
+  <section id="builderCard" class="card" style="display:none">
+    <div class="row">
+      <h2 style="margin-right:auto">0. Local Firmware Builder</h2>
+      <span id="builderEnvPill" class="pill ok">Local bridge connected</span>
+    </div>
+    <div class="row">
+      <label class="inline">Target:
+        <select id="buildTarget">
+          <option value="nosdk8266">nosdk8266 (bare-metal, no Wi-Fi)</option>
+          <option value="nonos8266">nonos8266 (NONOS SDK + lwIP2 Wi-Fi)</option>
+          <option value="arduino_esp8266">arduino_esp8266 (Arduino core 3.1.2)</option>
+        </select>
+      </label>
+      <label class="inline">CPU MHz:
+        <select id="buildMhz">
+          <option value="160" selected>160 MHz (default)</option>
+          <option value="80">80 MHz</option>
+          <option value="52">52 MHz (nosdk)</option>
+          <option value="115">115 MHz (nosdk)</option>
+          <option value="173">173 MHz (nosdk)</option>
+          <option value="231">231 MHz (nosdk)</option>
+          <option value="320">320 MHz (nosdk)</option>
+        </select>
+      </label>
+      <label class="inline"><input id="buildClean" type="checkbox"> Clean rebuild</label>
+      <label class="inline"><input id="autoInstall" type="checkbox" checked> Auto-download toolchain</label>
+      <label class="inline" title="Session token printed by builder_server.py (auto-filled when launched locally)">Token:
+        <input id="builderToken" type="password" placeholder="auto / paste token" style="width:140px;font-family:ui-monospace,monospace">
+      </label>
+      <label class="inline" id="emuDisplayWrap" style="display:none">Emu Display:
+        <select id="emuDisplaySel">
+          <option value="st7735" selected>ST7735 (SPI 128x128)</option>
+          <option value="ssd1306">SSD1306 (I2C 128x64)</option>
+          <option value="dual">Dual (TFT + OLED)</option>
+        </select>
+      </label>
+      <span class="spacer"></span>
+      <button id="installBtn" style="display:none">Install Toolchain</button>
+      <button id="buildBtn" class="primary">Build Firmware</button>
+      <button id="installEmuBtn" style="display:none">Install HSPI+I2C Emulator</button>
+      <button id="emuBtn" style="display:none">Test in Emulator</button>
+    </div>
+    <div id="builderInfo" class="muted"></div>
+    <div class="progress-wrap"><div id="buildProgressBar" class="progress-bar"></div></div>
+    <div id="buildProgressText" class="muted">Idle.</div>
+    <div id="emuScreenWrap" class="row" style="display:none; align-items:flex-start; gap:14px; padding-top:6px; flex-wrap:wrap;">
+      <canvas id="emuCanvas" width="128" height="128" style="display:none;width:256px;height:256px;image-rendering:pixelated;border:1px solid var(--border);border-radius:6px;background:#000"></canvas>
+      <canvas id="emuOledCanvas" width="128" height="64" style="display:none;width:256px;height:128px;image-rendering:pixelated;border:1px solid var(--border);border-radius:6px;background:#060a10"></canvas>
+      <pre id="emuScreenMeta" class="muted" style="margin:0; font-family:inherit; white-space:pre-wrap; line-height:1.6"></pre>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>1. Firmware Image (.bin or nosdk8266 .elf)</h2>
+    <div id="prebuiltRow" class="prebuilt-panel">
+      <div class="prebuilt-head">
+        <span class="prebuilt-label" style="min-width:auto">Prebuilt Firmware (GitHub Actions)</span>
+        <span id="prebuiltMeta" class="pill" style="display:none"></span>
+      </div>
+      <div class="seg-row">
+        <span class="prebuilt-label">Target</span>
+        <div id="prebuiltTargets" class="seg-group" role="group" aria-label="Firmware target"></div>
+      </div>
+      <div class="seg-row">
+        <span class="prebuilt-label">CPU MHz</span>
+        <div id="prebuiltFreqs" class="seg-group" role="group" aria-label="CPU frequency"></div>
+      </div>
+      <div class="prebuilt-footer">
+        <span id="prebuiltSelectedInfo" class="muted mono"></span>
+        <span class="spacer"></span>
+        <button id="loadPrebuiltBtn" class="primary">Load Prebuilt .bin</button>
+      </div>
+    </div>
+    <div id="emuRomRow" class="row" style="display:none">
+      <button id="loadEmuRomBtn" class="primary" title="the .bin currently loaded in the emulator, as you dropped it">Load ROM from emulator</button>
+      <span id="emuRomInfo" class="muted mono"></span>
+    </div>
+    <div id="dropzone" class="dropzone" tabindex="0">
+      <div>Drop <strong>.bin</strong> (merged or split <code>0x00000</code>/<code>0x10000</code>) or <strong>minespclone_nosdk.elf</strong> here, or click to browse</div>
+      <p>Supports Arduino ESP32, Arduino ESP8266, <code>nonos8266</code>, and <code>nosdk8266</code> builds. Dropping a <code>nosdk8266</code> ELF converts it to a single ESP8266 v1 flash image in-browser.</p>
+      <input id="fileInput" type="file" multiple accept=".bin,.elf" style="display:none">
+    </div>
+
+    <div id="segmentsWrap" style="display:none">
+      <table>
+        <thead>
+          <tr><th>Flash Offset</th><th>File</th><th>Size</th><th>Header</th><th></th></tr>
+        </thead>
+        <tbody id="segmentsBody"></tbody>
+      </table>
+    </div>
+
+    <div class="row">
+      <label class="inline">Flash mode (0x00000):
+        <select id="flashMode">
+          <option value="keep">Keep from file</option>
+          <option value="2">DIO (default)</option>
+          <option value="3">DOUT (compatibility)</option>
+          <option value="0">QIO</option>
+          <option value="1">QOUT</option>
+        </select>
+      </label>
+      <label class="inline">Flash size (0x00000):
+        <select id="flashSize">
+          <option value="keep">Keep from file</option>
+          <option value="0x40">4 MB (40 MHz)</option>
+          <option value="0x30">2 MB (40 MHz)</option>
+          <option value="0x20">1 MB (40 MHz)</option>
+        </select>
+      </label>
+      <span class="spacer"></span>
+      <button id="downloadBinBtn" disabled>Download .bin</button>
+      <button id="clearFilesBtn" disabled>Clear</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>2. Connect &amp; Flash (115200 ROM Bootloader)</h2>
+    <div class="row">
+      <button id="connectBtn">Select Serial Port</button>
+      <button id="flashBtn" class="primary" disabled>Flash Board</button>
+      <button id="resetBtn" disabled>Reset Board</button>
+      <button id="disconnectBtn" class="danger" disabled>Disconnect</button>
+      <span class="spacer"></span>
+      <label class="inline"><input id="autoMonitor" type="checkbox" checked> Open serial monitor after flash</label>
+    </div>
+    <div class="progress-wrap"><div id="progressBar" class="progress-bar"></div></div>
+    <div id="progressText" class="muted">Idle.</div>
+  </section>
+
+  <section class="card">
+    <div class="row">
+      <h2 style="margin-right:auto">3. Live Terminal &amp; 115200 Serial Monitor</h2>
+      <span id="termStatePill" class="pill">Idle</span>
+      <label class="inline"><input id="autoScrollLog" type="checkbox" checked> Auto-scroll</label>
+      <button id="monitorBtn" disabled>Start Monitor</button>
+      <button id="clearLogBtn">Clear Terminal</button>
+    </div>
+    <div id="log" class="log"></div>
+    <div class="row">
+      <input id="txInput" type="text" placeholder="Send line to UART0 (when monitor is active)..." style="flex:1" disabled>
+      <button id="txSendBtn" disabled>Send</button>
+    </div>
+  </section>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  // ---- ESP8266 ROM Bootloader Constants (matches esptool.py ESP8266ROM) ----
+  const ESP_FLASH_BEGIN = 0x02;
+  const ESP_FLASH_DATA  = 0x03;
+  const ESP_FLASH_END   = 0x04;
+  const ESP_SYNC        = 0x08;
+  const ESP_READ_REG    = 0x0A;
+  const ESP_SPI_ATTACH  = 0x0D;
+  const CHIP_MAGIC_ESP8266 = 0xFFF0C101;
+  const CHIP_MAGIC_ESP32   = 0x00F01D83;
+  const FLASH_WRITE_SIZE  = 0x400; // 1024 B blocks (ROM bootloader)
+  const FLASH_SECTOR_SIZE = 0x1000;
+  const CHECKSUM_MAGIC    = 0xEF;
+  const SLIP_END     = 0xC0;
+  const SLIP_ESC     = 0xDB;
+  const SLIP_ESC_END = 0xDC;
+  const SLIP_ESC_ESC = 0xDD;
+
+  // ---- DOM ----
+  const $ = id => document.getElementById(id);
+  const statusPill     = $('statusPill');
+  const compatBanner   = $('compatBanner');
+  const dropzone       = $('dropzone');
+  const fileInput      = $('fileInput');
+  const segmentsWrap   = $('segmentsWrap');
+  const segmentsBody   = $('segmentsBody');
+  const flashModeSel   = $('flashMode');
+  const flashSizeSel   = $('flashSize');
+  const downloadBinBtn = $('downloadBinBtn');
+  const clearFilesBtn  = $('clearFilesBtn');
+  const connectBtn     = $('connectBtn');
+  const flashBtn       = $('flashBtn');
+  const resetBtn       = $('resetBtn');
+  const disconnectBtn  = $('disconnectBtn');
+  const autoMonitorChk = $('autoMonitor');
+  const progressBar       = $('progressBar');
+  const progressText      = $('progressText');
+  const buildProgressBar  = $('buildProgressBar');
+  const buildProgressText = $('buildProgressText');
+  const termStatePill     = $('termStatePill');
+  const autoScrollLogChk  = $('autoScrollLog');
+  const logEl             = $('log');
+  const monitorBtn     = $('monitorBtn');
+  const clearLogBtn    = $('clearLogBtn');
+  const txInput        = $('txInput');
+  const txSendBtn      = $('txSendBtn');
+
+  // ---- State ----
+  let port = null;
+  let reader = null;
+  let writer = null;
+  let monitoring = false;
+  let busy = false;
+  let rxQueue = [];
+  let rxWaiters = [];
+  let segments = []; // { offset: number, name: string, data: Uint8Array, source: string, chip?: string }
+  let detectedChip = 'esp8266';
+
+  if (!('serial' in navigator)) {
+    compatBanner.style.display = 'block';
+    compatBanner.textContent = 'Web Serial API is not available in this browser. Use desktop Chrome, Edge, Opera, or Brave over HTTPS or localhost (the ELF -> BIN converter still works offline here).';
+    connectBtn.disabled = true;
+  }
+
+  function log(msg, raw = false) {
+    logEl.textContent += raw ? msg : (msg + '\n');
+    if (autoScrollLogChk.checked) logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  function setStatus(text, cls = '') {
+    statusPill.textContent = text;
+    statusPill.className = 'pill' + (cls ? ' ' + cls : '');
+  }
+
+  function setTermState(text, cls = '') {
+    termStatePill.textContent = text;
+    termStatePill.className = 'pill' + (cls ? ' ' + cls : '');
+  }
+
+  function setBuildProgress(pct, text) {
+    const clamped = Math.max(0, Math.min(100, pct));
+    buildProgressBar.style.width = clamped.toFixed(1) + '%';
+    buildProgressText.textContent = `${clamped.toFixed(0)}% — ${text}`;
+  }
+
+  function setProgress(pct, text) {
+    const clamped = Math.max(0, Math.min(100, pct));
+    progressBar.style.width = clamped.toFixed(1) + '%';
+    progressText.textContent = `${clamped.toFixed(0)}% — ${text}`;
+  }
+
+  function updateButtons() {
+    const hasPort = !!port;
+    const hasSegs = segments.length > 0;
+    connectBtn.disabled = !('serial' in navigator) || busy || hasPort;
+    disconnectBtn.disabled = !hasPort || busy;
+    flashBtn.disabled = !hasPort || !hasSegs || busy;
+    const activeChip = hasSegs && segments[0].chip ? segments[0].chip.toUpperCase() : '';
+    flashBtn.textContent = activeChip ? `Flash ${activeChip}` : 'Flash Board';
+    resetBtn.disabled = !hasPort || busy;
+    monitorBtn.disabled = !hasPort || busy;
+    monitorBtn.textContent = monitoring ? 'Stop Monitor' : 'Start Monitor';
+    txInput.disabled = !hasPort || !monitoring || busy;
+    txSendBtn.disabled = !hasPort || !monitoring || busy;
+    downloadBinBtn.disabled = !hasSegs;
+    clearFilesBtn.disabled = !hasSegs || busy;
+  }
+
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+  // ---- ELF32 (Xtensa LX106) -> ESP8266 v1 Flash Image Converter ----
+  function isElf(bytes) {
+    return bytes.length >= 52 && bytes[0] === 0x7F && bytes[1] === 0x45 && bytes[2] === 0x4C && bytes[3] === 0x46;
+  }
+
+  function convertNosdkElfToBin(bytes) {
+    const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    if (bytes[4] !== 1 || bytes[5] !== 1) {
+      throw new Error('Only 32-bit little-endian Xtensa ELF files are supported.');
+    }
+    const entry     = dv.getUint32(24, true);
+    const shoff     = dv.getUint32(32, true);
+    const shentsize = dv.getUint16(46, true);
+    const shnum     = dv.getUint16(48, true);
+    const shstrndx  = dv.getUint16(50, true);
+    if (!shoff || !shnum || shstrndx >= shnum) {
+      throw new Error('ELF is missing section headers.');
+    }
+    const strSecOff = dv.getUint32(shoff + shstrndx * shentsize + 16, true);
+    const readStr = (off) => {
+      let s = '';
+      for (let i = strSecOff + off; i < bytes.length && bytes[i] !== 0; ++i) {
+        s += String.fromCharCode(bytes[i]);
+      }
+      return s;
+    };
+
+    const ramSegs = [];
+    const iromSegs = [];
+    for (let i = 0; i < shnum; ++i) {
+      const base  = shoff + i * shentsize;
+      const name  = readStr(dv.getUint32(base, true));
+      const type  = dv.getUint32(base + 4, true);  // 1 = SHT_PROGBITS
+      const flags = dv.getUint32(base + 8, true);  // 2 = SHF_ALLOC
+      const addr  = dv.getUint32(base + 12, true);
+      const off   = dv.getUint32(base + 16, true);
+      const size  = dv.getUint32(base + 20, true);
+      if (type !== 1 || !(flags & 2) || size === 0 || addr < 0x3FFE0000) continue;
+      let secData = bytes.slice(off, off + size);
+      if (addr >= 0x40200000) {
+        iromSegs.push({ name, flashOff: addr - 0x40200000, data: secData });
+      } else {
+        if (secData.length % 4) {
+          const padded = new Uint8Array(secData.length + (4 - (secData.length % 4)));
+          padded.set(secData);
+          secData = padded;
+        }
+        ramSegs.push({ name, addr, data: secData });
+      }
+    }
+    if (!ramSegs.length) {
+      throw new Error('No IRAM/DRAM loadable segments found in ELF.');
+    }
+    // Reject eboot-dependent SDK ELFs whose .irom0.text starts at 0x40201010 (needs eboot.elf)
+    if (iromSegs.some(s => s.flashOff < 0x4000)) {
+      throw new Error('This ELF uses an eboot layout (irom0 < 0x10000); convert it with elf2bin.py / Arduino IDE first and drop the .bin here.');
+    }
+
+    // Build ESP8266 v1 boot header at 0x00000: magic 0xE9, DIO (2), 4MB@40MHz (0x40)
+    let hdrLen = 8;
+    for (const s of ramSegs) hdrLen += 8 + s.data.length;
+    const pad = (15 - (hdrLen % 16)) % 16;
+    const hdr = new Uint8Array(hdrLen + pad + 1);
+    const hdv = new DataView(hdr.buffer);
+    hdr[0] = 0xE9;
+    hdr[1] = ramSegs.length;
+    hdr[2] = 0x02; // DIO
+    hdr[3] = 0x40; // 4MB, 40MHz
+    hdv.setUint32(4, entry, true);
+
+    let pos = 8;
+    let csum = CHECKSUM_MAGIC;
+    for (const s of ramSegs) {
+      hdv.setUint32(pos, s.addr, true); pos += 4;
+      hdv.setUint32(pos, s.data.length, true); pos += 4;
+      hdr.set(s.data, pos);
+      for (let i = 0; i < s.data.length; ++i) csum ^= s.data[i];
+      pos += s.data.length;
+    }
+    hdr[hdr.length - 1] = csum;
+
+    let maxEnd = hdr.length;
+    for (const s of iromSegs) {
+      if (s.flashOff < hdr.length) throw new Error('IROM segment overlaps boot header.');
+      maxEnd = Math.max(maxEnd, s.flashOff + s.data.length);
+    }
+    const merged = new Uint8Array(maxEnd);
+    merged.fill(0xFF);
+    merged.set(hdr, 0);
+    for (const s of iromSegs) merged.set(s.data, s.flashOff);
+
+    const summary = ramSegs.map(s => `${s.name}:${s.data.length}B`).concat(
+      iromSegs.map(s => `${s.name}@0x${s.flashOff.toString(16)}:${s.data.length}B`)
+    ).join(', ');
+    return { data: merged, summary };
+  }
+
+  function parseHeaderInfo(data, offset) {
+    if (offset !== 0 || data.length < 4 || data[0] !== 0xE9) return 'raw data';
+    const modes = ['QIO', 'QOUT', 'DIO', 'DOUT'];
+    const mode = modes[data[2]] || `mode 0x${data[2].toString(16)}`;
+    const sizeCode = data[3] & 0xF0;
+    const sizes = { 0x00: '512KB', 0x10: '256KB', 0x20: '1MB', 0x30: '2MB', 0x40: '4MB', 0x80: '8MB', 0x90: '16MB' };
+    const sz = sizes[sizeCode] || `0x${data[3].toString(16)}`;
+    return `0xE9 ${mode} ${sz} (${data[1]} segs)`;
+  }
+
+  function guessOffset(filename) {
+    const m = filename.match(/0x([0-9a-fA-F]{4,8})/);
+    if (m) return parseInt(m[1], 16);
+    return 0x00000;
+  }
+
+  function renderSegments() {
+    segmentsBody.innerHTML = '';
+    segmentsWrap.style.display = segments.length ? 'block' : 'none';
+    segments.forEach((seg, idx) => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td><input class="addr" type="text" value="0x${seg.offset.toString(16).padStart(5, '0')}" data-idx="${idx}"></td>
+        <td class="mono">${seg.name}</td>
+        <td>${(seg.data.length / 1024).toFixed(1)} KiB (${seg.data.length} B)</td>
+        <td class="muted">${parseHeaderInfo(seg.data, seg.offset)}</td>
+        <td><button data-del="${idx}" style="padding:3px 8px">×</button></td>
+      `;
+      segmentsBody.appendChild(tr);
+    });
+    segmentsBody.querySelectorAll('input.addr').forEach(inp => {
+      inp.addEventListener('change', () => {
+        const v = parseInt(inp.value.trim(), 16);
+        if (!Number.isNaN(v) && v >= 0) {
+          segments[Number(inp.dataset.idx)].offset = v;
+          renderSegments();
+        }
+      });
+    });
+    segmentsBody.querySelectorAll('button[data-del]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        segments.splice(Number(btn.dataset.del), 1);
+        renderSegments();
+        updateButtons();
+      });
+    });
+    updateButtons();
+  }
+
+  async function handleFiles(fileList) {
+    for (const file of fileList) {
+      try {
+        const raw = new Uint8Array(await file.arrayBuffer());
+        if (isElf(raw)) {
+          const conv = convertNosdkElfToBin(raw);
+          const outName = file.name.replace(/\.elf$/i, '.bin');
+          segments = [{ offset: 0, name: outName, data: conv.data, source: 'elf' }];
+          log(`[ELF] Converted ${file.name} -> ${outName} (${conv.data.length} B; ${conv.summary})`);
+        } else {
+          const off = guessOffset(file.name);
+          const existing = segments.findIndex(s => s.offset === off);
+          const entry = { offset: off, name: file.name, data: raw, source: 'bin' };
+          if (existing >= 0) segments[existing] = entry;
+          else segments.push(entry);
+          segments.sort((a, b) => a.offset - b.offset);
+          log(`[BIN] Loaded ${file.name} (${raw.length} B) at 0x${off.toString(16)}`);
+        }
+      } catch (e) {
+        log(`[ERR] ${file.name}: ${e.message}`);
+      }
+    }
+    renderSegments();
+  }
+
+  function getPatchedData(seg) {
+    const out = new Uint8Array(seg.data);
+    if (seg.chip !== 'esp32' && seg.offset === 0 && out.length >= 4 && out[0] === 0xE9) {
+      if (flashModeSel.value !== 'keep') out[2] = Number(flashModeSel.value);
+      if (flashSizeSel.value !== 'keep') out[3] = parseInt(flashSizeSel.value, 16);
+    }
+    return out;
+  }
+
+  // ---- Web Serial I/O + SLIP Framing ----
+  function pushRx(chunk) {
+    for (let i = 0; i < chunk.length; ++i) rxQueue.push(chunk[i]);
+    while (rxWaiters.length && rxQueue.length) {
+      rxWaiters.shift()();
+    }
+  }
+
+  async function startReadLoop() {
+    reader = port.readable.getReader();
+    const decoder = new TextDecoder();
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        if (value && value.length) {
+          if (monitoring) {
+            log(decoder.decode(value, { stream: true }), true);
+          } else {
+            pushRx(value);
+          }
+        }
+      }
+    } catch (_) {
+      // Cancelled on disconnect
+    } finally {
+      try { reader.releaseLock(); } catch (_) {}
+      reader = null;
+    }
+  }
+
+  async function readByte(timeoutMs) {
+    if (rxQueue.length) return rxQueue.shift();
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        const idx = rxWaiters.indexOf(wake);
+        if (idx >= 0) rxWaiters.splice(idx, 1);
+        reject(new Error('Timeout waiting for ESP8266 response'));
+      }, timeoutMs);
+      function wake() {
+        clearTimeout(timer);
+        resolve(rxQueue.shift());
+      }
+      rxWaiters.push(wake);
+    });
+  }
+
+  async function readSlipPacket(timeoutMs = 3000) {
+    const deadline = performance.now() + timeoutMs;
+    const rem = () => Math.max(10, deadline - performance.now());
+    while (true) {
+      const b = await readByte(rem());
+      if (b === SLIP_END) break;
+    }
+    const pkt = [];
+    while (true) {
+      let b = await readByte(rem());
+      if (b === SLIP_END) {
+        if (pkt.length === 0) continue; // leading duplicate 0xC0
+        return new Uint8Array(pkt);
+      }
+      if (b === SLIP_ESC) {
+        const esc = await readByte(rem());
+        if (esc === SLIP_ESC_END) b = SLIP_END;
+        else if (esc === SLIP_ESC_ESC) b = SLIP_ESC;
+        else throw new Error(`Invalid SLIP escape 0x${esc.toString(16)}`);
+      }
+      pkt.push(b);
+    }
+  }
+
+  function slipEncode(payload) {
+    const out = [SLIP_END];
+    for (let i = 0; i < payload.length; ++i) {
+      const b = payload[i];
+      if (b === SLIP_END) out.push(SLIP_ESC, SLIP_ESC_END);
+      else if (b === SLIP_ESC) out.push(SLIP_ESC, SLIP_ESC_ESC);
+      else out.push(b);
+    }
+    out.push(SLIP_END);
+    return new Uint8Array(out);
+  }
+
+  function espChecksum(data) {
+    let c = CHECKSUM_MAGIC;
+    for (let i = 0; i < data.length; ++i) c ^= data[i];
+    return c;
+  }
+
+  async function sendCommand(op, data = new Uint8Array(0), chk = 0, timeoutMs = 3000) {
+    const pkt = new Uint8Array(8 + data.length);
+    const dv = new DataView(pkt.buffer);
+    pkt[0] = 0x00; // request
+    pkt[1] = op;
+    dv.setUint16(2, data.length, true);
+    dv.setUint32(4, chk >>> 0, true);
+    pkt.set(data, 8);
+    await writer.write(slipEncode(pkt));
+
+    // Read response matching op
+    const deadline = performance.now() + timeoutMs;
+    while (true) {
+      const rem = Math.max(50, deadline - performance.now());
+      const resp = await readSlipPacket(rem);
+      if (resp.length < 8) continue;
+      if (resp[0] !== 0x01 || resp[1] !== op) continue;
+      const rdv = new DataView(resp.buffer, resp.byteOffset, resp.byteLength);
+      const val = rdv.getUint32(4, true);
+      const body = resp.slice(8);
+      const statusLen = (detectedChip === 'esp32' && body.length >= 4) ? 4 : 2;
+      if (body.length >= statusLen && body[body.length - statusLen] !== 0) {
+        const err = body[body.length - statusLen + 1];
+        throw new Error(`ROM command 0x${op.toString(16)} failed (status=0x${err.toString(16)})`);
+      }
+      return { val, body };
+    }
+  }
+
+  // Exact ESP8266ROM.get_erase_size() workaround from esptool.py
+  function getEsp8266EraseSize(offset, size) {
+    const sectorsPerBlock = 16;
+    const numSectors = Math.ceil(size / FLASH_SECTOR_SIZE);
+    const startSector = Math.floor(offset / FLASH_SECTOR_SIZE);
+    let headSectors = sectorsPerBlock - (startSector % sectorsPerBlock);
+    if (numSectors < headSectors) headSectors = numSectors;
+    if (numSectors < 2 * headSectors) {
+      return Math.floor((numSectors + 1) / 2) * FLASH_SECTOR_SIZE;
+    }
+    return (numSectors - headSectors) * FLASH_SECTOR_SIZE;
+  }
+
+  async function resetToBootloader() {
+    // NodeMCU / Wemos D1 Mini auto-reset sequence (DTR=GPIO0, RTS=RST)
+    await port.setSignals({ dataTerminalReady: false, requestToSend: true });
+    await sleep(100);
+    await port.setSignals({ dataTerminalReady: true, requestToSend: false });
+    await sleep(50);
+    await port.setSignals({ dataTerminalReady: false, requestToSend: false });
+    await sleep(50);
+  }
+
+  async function hardReset() {
+    await port.setSignals({ dataTerminalReady: false, requestToSend: true });
+    await sleep(100);
+    await port.setSignals({ dataTerminalReady: false, requestToSend: false });
+  }
+
+  async function syncBootloader() {
+    const syncPayload = new Uint8Array(36);
+    syncPayload[0] = 0x07; syncPayload[1] = 0x07; syncPayload[2] = 0x12; syncPayload[3] = 0x20;
+    syncPayload.fill(0x55, 4);
+
+    for (let attempt = 1; attempt <= 6; ++attempt) {
+      log(`[ROM] Sync attempt ${attempt}/6 (resetting into bootloader)...`);
+      await resetToBootloader();
+      rxQueue = [];
+      for (let tries = 0; tries < 4; ++tries) {
+        try {
+          await sendCommand(ESP_SYNC, syncPayload, 0, 250);
+          // Drain the 7 extra sync responses from ESP8266 ROM
+          for (let k = 0; k < 7; ++k) {
+            try { await readSlipPacket(80); } catch (_) { break; }
+          }
+          rxQueue = [];
+          return true;
+        } catch (_) {}
+      }
+    }
+    throw new Error('Could not sync with ESP8266 ROM bootloader. Hold FLASH/GPIO0 while tapping RST, then retry.');
+  }
+
+  async function readReg(addr) {
+    const buf = new Uint8Array(4);
+    new DataView(buf.buffer).setUint32(0, addr >>> 0, true);
+    const r = await sendCommand(ESP_READ_REG, buf, 0, 1000);
+    return r.val >>> 0;
+  }
+
+  async function flashSegment(seg, basePct, spanPct) {
+    const data = getPatchedData(seg);
+    const numBlocks = Math.ceil(data.length / FLASH_WRITE_SIZE);
+    const eraseSize = (detectedChip === 'esp32') ? data.length : getEsp8266EraseSize(seg.offset, data.length);
+    log(`[FLASH] Erasing & writing ${seg.name} (${data.length} B, ${numBlocks} blocks) @ 0x${seg.offset.toString(16)}...`);
+
+    const beginPkt = new Uint8Array(16);
+    const bdv = new DataView(beginPkt.buffer);
+    bdv.setUint32(0, eraseSize, true);
+    bdv.setUint32(4, numBlocks, true);
+    bdv.setUint32(8, FLASH_WRITE_SIZE, true);
+    bdv.setUint32(12, seg.offset, true);
+    const eraseTimeout = Math.max(8000, Math.ceil(data.length / 65536) * 2000);
+    await sendCommand(ESP_FLASH_BEGIN, beginPkt, 0, eraseTimeout);
+
+    const t0 = performance.now();
+    const block = new Uint8Array(FLASH_WRITE_SIZE);
+    const pkt = new Uint8Array(16 + FLASH_WRITE_SIZE);
+    const pdv = new DataView(pkt.buffer);
+
+    for (let seq = 0; seq < numBlocks; ++seq) {
+      block.fill(0xFF);
+      const start = seq * FLASH_WRITE_SIZE;
+      const slice = data.subarray(start, Math.min(start + FLASH_WRITE_SIZE, data.length));
+      block.set(slice, 0);
+
+      pdv.setUint32(0, FLASH_WRITE_SIZE, true);
+      pdv.setUint32(4, seq, true);
+      pdv.setUint32(8, 0, true);
+      pdv.setUint32(12, 0, true);
+      pkt.set(block, 16);
+
+      await sendCommand(ESP_FLASH_DATA, pkt, espChecksum(block), 3000);
+
+      if ((seq & 7) === 0 || seq + 1 === numBlocks) {
+        const frac = (seq + 1) / numBlocks;
+        const elapsed = Math.max(0.05, (performance.now() - t0) / 1000);
+        const kbps = ((seq + 1) * FLASH_WRITE_SIZE / 1024 / elapsed).toFixed(1);
+        setProgress(basePct + frac * spanPct, `Writing ${seg.name}: ${seq + 1}/${numBlocks} blocks (${kbps} KiB/s)`);
+      }
+    }
+  }
+
+  // ---- UI Actions ----
+  dropzone.addEventListener('click', () => fileInput.click());
+  dropzone.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') fileInput.click(); });
+  dropzone.addEventListener('dragover', e => { e.preventDefault(); dropzone.classList.add('drag'); });
+  dropzone.addEventListener('dragleave', () => dropzone.classList.remove('drag'));
+  dropzone.addEventListener('drop', e => {
+    e.preventDefault();
+    dropzone.classList.remove('drag');
+    if (e.dataTransfer.files.length) handleFiles(e.dataTransfer.files);
+  });
+  fileInput.addEventListener('change', () => {
+    if (fileInput.files.length) handleFiles(fileInput.files);
+    fileInput.value = '';
+  });
+
+  clearFilesBtn.addEventListener('click', () => {
+    segments = [];
+    renderSegments();
+    setProgress(0, 'Idle.');
+  });
+
+  downloadBinBtn.addEventListener('click', () => {
+    if (!segments.length) return;
+    // Merge all loaded segments into a single flashable .bin starting at 0x00000
+    let maxEnd = 0;
+    const patched = segments.map(s => ({ offset: s.offset, data: getPatchedData(s) }));
+    for (const s of patched) maxEnd = Math.max(maxEnd, s.offset + s.data.length);
+    const merged = new Uint8Array(maxEnd);
+    merged.fill(0xFF);
+    for (const s of patched) merged.set(s.data, s.offset);
+    const name = segments.length === 1 ? segments[0].name.replace(/\.elf$/i, '.bin') : 'minespclone_merged.bin';
+    const url = URL.createObjectURL(new Blob([merged], { type: 'application/octet-stream' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    log(`[SAVE] Downloaded ${name} (${merged.length} B)`);
+  });
+
+  connectBtn.addEventListener('click', async () => {
+    try {
+      port = await navigator.serial.requestPort();
+      await port.open({ baudRate: 115200, bufferSize: 65536 });
+      writer = port.writable.getWriter();
+      startReadLoop();
+      setStatus('Connected (115200)', 'ok');
+      log('[SERIAL] Port opened at 115200 baud.');
+    } catch (e) {
+      port = null;
+      log(`[ERR] ${e.message}`);
+      setStatus('Disconnected');
+    }
+    updateButtons();
+  });
+
+  disconnectBtn.addEventListener('click', async () => {
+    monitoring = false;
+    try { if (reader) await reader.cancel(); } catch (_) {}
+    try { if (writer) writer.releaseLock(); } catch (_) {}
+    try { if (port) await port.close(); } catch (_) {}
+    port = null; writer = null; reader = null; rxQueue = [];
+    setStatus('Disconnected');
+    log('[SERIAL] Disconnected.');
+    updateButtons();
+  });
+
+  resetBtn.addEventListener('click', async () => {
+    if (!port || busy) return;
+    log('[SERIAL] Pulsing RST...');
+    await hardReset();
+  });
+
+  monitorBtn.addEventListener('click', () => {
+    if (!port || busy) return;
+    monitoring = !monitoring;
+    rxQueue = [];
+    setTermState(monitoring ? 'Monitor ON' : 'Idle', monitoring ? 'ok' : '');
+    log(monitoring ? '--- Serial Monitor ON (115200) ---' : '--- Serial Monitor OFF ---');
+    updateButtons();
+  });
+
+  clearLogBtn.addEventListener('click', () => { logEl.textContent = ''; });
+
+  async function sendLine() {
+    if (!writer || !monitoring) return;
+    const text = txInput.value + '\r\n';
+    txInput.value = '';
+    await writer.write(new TextEncoder().encode(text));
+  }
+  txSendBtn.addEventListener('click', sendLine);
+  txInput.addEventListener('keydown', e => { if (e.key === 'Enter') sendLine(); });
+
+  flashBtn.addEventListener('click', async () => {
+    if (!port || !segments.length || busy) return;
+    busy = true;
+    monitoring = false;
+    rxQueue = [];
+    setStatus('Flashing...', 'warn');
+    setTermState('Flashing', 'warn');
+    setProgress(0, 'Syncing with ESP8266 ROM bootloader...');
+    updateButtons();
+
+    try {
+      for (const seg of segments) {
+        if (seg.expectedSha256) {
+          const actual = await sha256Hex(seg.data);
+          if (actual && actual !== seg.expectedSha256.toLowerCase()) {
+            throw new Error(`SHA-256 mismatch for ${seg.name} (expected ${seg.expectedSha256.slice(0, 12)}…, got ${actual.slice(0, 12)}…)`);
+          }
+          if (actual) log(`[VERIFY] SHA-256 OK for ${seg.name}: ${actual.slice(0, 16)}…`);
+        }
+      }
+      detectedChip = 'esp8266';
+      await syncBootloader();
+      const magic = await readReg(0x40001000);
+      if (magic === CHIP_MAGIC_ESP32) {
+        detectedChip = 'esp32';
+        log('[ROM] Synced: Classic ESP32 (0x00f01d83). Attaching SPI flash...');
+        await sendCommand(ESP_SPI_ATTACH, new Uint8Array(8), 0, 2000);
+      } else if (magic === CHIP_MAGIC_ESP8266) {
+        detectedChip = 'esp8266';
+        const mac0 = await readReg(0x3FF00050);
+        const mac1 = await readReg(0x3FF00054);
+        const mac3 = await readReg(0x3FF0005C);
+        const oui = (mac3 !== 0)
+          ? [(mac3 >> 16) & 0xFF, (mac3 >> 8) & 0xFF, mac3 & 0xFF]
+          : (((mac1 >> 16) & 0xFF) === 0 ? [0x18, 0xFE, 0x34] : [0xAC, 0xD0, 0x74]);
+        const mac = [...oui, (mac1 >> 8) & 0xFF, mac1 & 0xFF, (mac0 >> 24) & 0xFF]
+          .map(b => b.toString(16).padStart(2, '0')).join(':');
+        log(`[ROM] Synced: ESP8266 (MAC ${mac})`);
+      } else {
+        log(`[WARN] Unexpected chip magic 0x${magic.toString(16)} (expected ESP8266 0xfff0c101 or ESP32 0x00f01d83)`);
+      }
+      const mismatchSeg = segments.find(seg => seg.chip && seg.chip !== detectedChip);
+      if (mismatchSeg) {
+        throw new Error(`Chip mismatch: connected ${detectedChip.toUpperCase()}, but ${mismatchSeg.name} was built for ${mismatchSeg.chip.toUpperCase()}.`);
+      }
+
+      const totalBytes = segments.reduce((a, s) => a + s.data.length, 0);
+      let doneBytes = 0;
+      const tStart = performance.now();
+      for (const seg of segments) {
+        const span = (seg.data.length / totalBytes) * 100;
+        await flashSegment(seg, (doneBytes / totalBytes) * 100, span);
+        doneBytes += seg.data.length;
+      }
+
+      // Leave flash mode & hard reset into user app
+      const endPkt = new Uint8Array(4);
+      new DataView(endPkt.buffer).setUint32(0, 1, true); // stay in bootloader, then hard-reset via RTS
+      try { await sendCommand(ESP_FLASH_END, endPkt, 0, 1000); } catch (_) {}
+
+      const secs = ((performance.now() - tStart) / 1000).toFixed(1);
+      setProgress(100, `Done! Flashed ${(totalBytes / 1024).toFixed(1)} KiB in ${secs}s.`);
+      log(`[DONE] Flashed ${(totalBytes / 1024).toFixed(1)} KiB in ${secs}s. Rebooting board...`);
+      setStatus('Flashed OK', 'ok');
+      setTermState(autoMonitorChk.checked ? 'Monitor ON' : 'Flashed OK', 'ok');
+
+      if (autoMonitorChk.checked) {
+        monitoring = true;
+        log('--- Serial Monitor ON (115200) ---');
+      }
+      await hardReset();
+    } catch (e) {
+      log(`[ERR] ${e.message}`);
+      setStatus('Flash failed', 'err');
+      setTermState('Flash failed', 'err');
+      setProgress(0, 'Failed: ' + e.message);
+    } finally {
+      busy = false;
+      updateButtons();
+    }
+  });
+
+
+  // ---- Optional Local Web Builder Bridge (tools/builder_server.py) ----
+  const builderCard    = $('builderCard');
+  const builderEnvPill = $('builderEnvPill');
+  const buildTargetSel = $('buildTarget');
+  const buildMhzSel    = $('buildMhz');
+  const buildCleanChk  = $('buildClean');
+  const autoInstallChk = $('autoInstall');
+  const installBtn     = $('installBtn');
+  const buildBtn       = $('buildBtn');
+  const installEmuBtn  = $('installEmuBtn');
+  const emuBtn         = $('emuBtn');
+  const builderInfo    = $('builderInfo');
+  let envData = null;
+  let apiBase = '';
+  const prebuiltRow          = $('prebuiltRow');
+  const prebuiltTargets      = $('prebuiltTargets');
+  const prebuiltFreqs        = $('prebuiltFreqs');
+  const prebuiltSelectedInfo = $('prebuiltSelectedInfo');
+  const prebuiltMeta         = $('prebuiltMeta');
+  const loadPrebuiltBtn      = $('loadPrebuiltBtn');
+  let prebuiltManifest       = null;
+  let prebuiltGroups         = new Map();
+  let selectedPrebuiltTarget = '';
+  let selectedPrebuiltEntry  = null;
+
+  function updateBuilderUi() {
+    if (!envData) return;
+    const t = buildTargetSel.value;
+    const info = envData.targets && envData.targets[t];
+    const ok = !!(info && info.available);
+    builderInfo.textContent = info ? `${t}: ${ok ? 'ready' : 'not installed (will auto-download)'} (${info.detail})` : '';
+    installBtn.style.display = ok ? 'none' : 'inline-block';
+    installBtn.disabled = busy;
+    buildBtn.disabled = busy || (!ok && !autoInstallChk.checked);
+    buildBtn.textContent = ok ? 'Build Firmware' : 'Download Toolchain & Build';
+    const hasEmu = !!(envData.emulator && envData.emulator.available);
+    const hasHspi = !!(envData.emulator && envData.emulator.hspi);
+    if (hasEmu) {
+      emuBtn.style.display = 'inline-block';
+      emuBtn.textContent = hasHspi ? 'Test in Emulator (HSPI+TFT)' : 'Test in Emulator (UART only)';
+      installEmuBtn.style.display = hasHspi ? 'none' : 'inline-block';
+      installEmuBtn.textContent = 'Build HSPI Emulator';
+    } else {
+      emuBtn.style.display = 'none';
+      installEmuBtn.style.display = 'inline-block';
+      installEmuBtn.textContent = 'Install HSPI Emulator';
+    }
+    installEmuBtn.disabled = busy;
+    // Restrict MHz options cleanly for non-nosdk targets
+    Array.from(buildMhzSel.options).forEach(opt => {
+      const v = Number(opt.value);
+      opt.disabled = (t !== 'nosdk8266' && v !== 160 && v !== 80);
+    });
+    if (t !== 'nosdk8266' && Number(buildMhzSel.value) !== 160 && Number(buildMhzSel.value) !== 80) {
+      buildMhzSel.value = '160';
+    }
+  }
+
+  const PREBUILT_TARGET_META = {
+    nosdk8266:           { title: 'nosdk8266',           sub: 'ESP8266 · Bare-Metal', defMhz: 160 },
+    nonos8266:           { title: 'nonos8266',           sub: 'ESP8266 · NONOS Wi-Fi', defMhz: 160 },
+    arduino_esp8266:     { title: 'arduino_esp8266',     sub: 'ESP8266 · Arduino', defMhz: 160 },
+    arduino_esp32:       { title: 'arduino_esp32',       sub: 'ESP32 · Arduino 3.x', defMhz: 240 },
+    arduino_esp32_core2: { title: 'arduino_esp32 (2.x)', sub: 'ESP32 · Arduino 2.0.17', defMhz: 240 },
+    nosdk32:             { title: 'nosdk32',             sub: 'ESP32 · Bare-Metal', defMhz: 240 },
+    nosdk32_emu:         { title: 'nosdk32 (merged)',    sub: 'ESP32 · 4MB Emulator', defMhz: 240 },
+  };
+
+  function renderPrebuiltFreqs() {
+    prebuiltFreqs.innerHTML = '';
+    const list = (prebuiltGroups.get(selectedPrebuiltTarget) || []).slice().sort((a, b) => (a.mhz || 0) - (b.mhz || 0));
+    const meta = PREBUILT_TARGET_META[selectedPrebuiltTarget] || {};
+    if (!selectedPrebuiltEntry || !list.includes(selectedPrebuiltEntry)) {
+      selectedPrebuiltEntry = list.find(b => b.mhz === meta.defMhz) || list[0] || null;
+    }
+    for (const b of list) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      const active = b === selectedPrebuiltEntry;
+      btn.className = 'seg-btn' + (active ? ' active' : '');
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      const mhzText = b.mhz ? `${b.mhz} MHz` : b.file;
+      let tagHtml = '';
+      if (b.mhz && b.mhz === meta.defMhz) tagHtml = '<span class="tag">default</span>';
+      else if (selectedPrebuiltTarget === 'nosdk8266' && b.mhz > 160) tagHtml = '<span class="tag oc">OC</span>';
+      else if (selectedPrebuiltTarget === 'nosdk8266' && b.mhz < 80) tagHtml = '<span class="tag">UC</span>';
+      btn.innerHTML = `<span>${mhzText}</span>${tagHtml}`;
+      btn.addEventListener('click', () => {
+        selectedPrebuiltEntry = b;
+        renderPrebuiltFreqs();
+      });
+      prebuiltFreqs.appendChild(btn);
+    }
+    if (selectedPrebuiltEntry) {
+      const e = selectedPrebuiltEntry;
+      const chip = (e.chip || (e.file.includes('esp32') ? 'esp32' : 'esp8266')).toUpperCase();
+      const sha = e.sha256 ? ` · sha256:${String(e.sha256).slice(0, 8)}…` : '';
+      prebuiltSelectedInfo.textContent = `${e.file} (${(e.size / 1024).toFixed(1)} KiB · ${chip} @ ${e.offset || '0x00000'}${sha})`;
+      loadPrebuiltBtn.disabled = busy;
+    } else {
+      prebuiltSelectedInfo.textContent = '';
+      loadPrebuiltBtn.disabled = true;
+    }
+  }
+
+  function renderPrebuiltTargets() {
+    prebuiltTargets.innerHTML = '';
+    for (const [key] of prebuiltGroups) {
+      const meta = PREBUILT_TARGET_META[key] || { title: key, sub: '' };
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      const active = key === selectedPrebuiltTarget;
+      btn.className = 'seg-btn' + (active ? ' active' : '');
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      btn.innerHTML = `<span>${meta.title}</span>${meta.sub ? `<span class="sub">${meta.sub}</span>` : ''}`;
+      btn.addEventListener('click', () => {
+        if (selectedPrebuiltTarget === key) return;
+        selectedPrebuiltTarget = key;
+        selectedPrebuiltEntry = null;
+        renderPrebuiltTargets();
+        renderPrebuiltFreqs();
+      });
+      prebuiltTargets.appendChild(btn);
+    }
+  }
+
+  async function probePrebuiltManifest() {
+    if (location.protocol === 'file:') return;
+    try {
+      const r = await fetch('./prebuilt/manifest.json', { cache: 'no-store' });
+      if (!r.ok) return;
+      const m = await r.json();
+      if (!m || !Array.isArray(m.builds) || !m.builds.length) return;
+      prebuiltManifest = m;
+      prebuiltGroups = new Map();
+      for (const b of m.builds) {
+        const key = b.target || (String(b.id || '').split('_')[0]) || 'other';
+        if (!prebuiltGroups.has(key)) prebuiltGroups.set(key, []);
+        prebuiltGroups.get(key).push(b);
+      }
+      selectedPrebuiltTarget = prebuiltGroups.keys().next().value || '';
+      selectedPrebuiltEntry = null;
+      renderPrebuiltTargets();
+      renderPrebuiltFreqs();
+      if (m.commit) {
+        prebuiltMeta.textContent = `commit ${m.commit.slice(0, 7)}`;
+        prebuiltMeta.style.display = 'inline-flex';
+      }
+      prebuiltRow.style.display = 'flex';
+      log(`[CLOUD] Found ${m.builds.length} prebuilt GitHub Actions firmware image(s).`);
+    } catch (_) {}
+  }
+
+  const builderTokenInput = $('builderToken');
+  const emuDisplayWrap = $('emuDisplayWrap');
+  const emuDisplaySel = $('emuDisplaySel');
+
+  function initBuilderToken() {
+    const hashMatch = (location.hash || '').match(/(?:^#|&)token=([^&]+)/);
+    if (hashMatch) {
+      const tok = decodeURIComponent(hashMatch[1]);
+      sessionStorage.setItem('minespclone_builder_token', tok);
+      builderTokenInput.value = tok;
+      try { history.replaceState(null, '', location.pathname + location.search); } catch (_) {}
+    } else {
+      const saved = sessionStorage.getItem('minespclone_builder_token') || '';
+      if (saved) builderTokenInput.value = saved;
+    }
+    builderTokenInput.addEventListener('input', () => {
+      sessionStorage.setItem('minespclone_builder_token', builderTokenInput.value.trim());
+    });
+  }
+  initBuilderToken();
+
+  function builderPostHeaders() {
+    const h = { 'Content-Type': 'application/json' };
+    const tok = (builderTokenInput.value || '').trim();
+    if (tok) h['X-Builder-Token'] = tok;
+    return h;
+  }
+
+  async function sha256Hex(u8) {
+    if (!crypto || !crypto.subtle) return null;
+    const digest = await crypto.subtle.digest('SHA-256', u8);
+    return Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  function renderRgbCanvas(canvas, scr) {
+    const { w, h, rgb_b64 } = scr;
+    canvas.width = w;
+    canvas.height = h;
+    const binStr = atob(rgb_b64);
+    const ctx = canvas.getContext('2d');
+    const imgData = ctx.createImageData(w, h);
+    for (let i = 0, j = 0; i < w * h * 3; i += 3, j += 4) {
+      imgData.data[j]     = binStr.charCodeAt(i);
+      imgData.data[j + 1] = binStr.charCodeAt(i + 1);
+      imgData.data[j + 2] = binStr.charCodeAt(i + 2);
+      imgData.data[j + 3] = 255;
+    }
+    ctx.putImageData(imgData, 0, 0);
+    canvas.style.display = 'block';
+  }
+
+  loadPrebuiltBtn.addEventListener('click', async () => {
+    const entry = selectedPrebuiltEntry;
+    const file = entry ? entry.file : '';
+    if (!file || busy) return;
+    loadPrebuiltBtn.disabled = true;
+    try {
+      const expectedSha = entry && entry.sha256 ? String(entry.sha256).toLowerCase() : '';
+      log(`[CLOUD] Downloading ./prebuilt/${file}...`);
+      const r = await fetch(`./prebuilt/${encodeURIComponent(file)}`, { cache: 'no-store' });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const bytes = new Uint8Array(await r.arrayBuffer());
+      if (expectedSha) {
+        const actual = await sha256Hex(bytes);
+        if (actual && actual !== expectedSha) {
+          throw new Error(`SHA-256 mismatch! Expected ${expectedSha.slice(0, 16)}…, got ${actual.slice(0, 16)}…`);
+        }
+        if (actual) log(`[CLOUD] SHA-256 verified: ${actual.slice(0, 16)}…`);
+      }
+      const off = entry && entry.offset ? parseInt(String(entry.offset), 16) || 0 : 0;
+      const chip = entry && entry.chip ? String(entry.chip) : (file.includes('esp32') ? 'esp32' : 'esp8266');
+      segments = [{ offset: off, name: file, data: bytes, source: 'prebuilt', expectedSha256: expectedSha, chip }];
+      renderSegments();
+      log(`[CLOUD] Loaded ${file} (${(bytes.length / 1024).toFixed(1)} KiB, ${chip.toUpperCase()}) at 0x${off.toString(16).padStart(5, '0')}.`);
+      setStatus(port ? 'Ready to flash' : 'Image loaded', 'ok');
+    } catch (e) {
+      log(`[ERR] Prebuilt load failed: ${e.message}`);
+    } finally {
+      loadPrebuiltBtn.disabled = false;
+    }
+  });
+
+  // Served by gui/server.py: offer the image loaded in the emulator for flashing to real hardware.
+  (async () => {
+    if (location.protocol === 'file:') return;
+    try {
+      const st = await (await fetch('/api/state', { cache: 'no-store' })).json();
+      if (!st || !st.image) return;
+      $('emuRomRow').style.display = '';
+      $('emuRomInfo').textContent = `${st.image.name} (${(st.image.size / 1024).toFixed(1)} KiB)`;
+      $('loadEmuRomBtn').addEventListener('click', async () => {
+        const r = await fetch('/api/rom', { cache: 'no-store' });
+        if (!r.ok) { log(`[ERR] emulator ROM: HTTP ${r.status}`); return; }
+        await handleFiles([new File([await r.blob()], st.image.name || 'firmware.bin')]);
+      });
+    } catch (e) { /* not served by the emulator */ }
+  })();
+
+  async function probeLocalBuilder() {
+    if (location.protocol === 'file:') return;
+    const candidates = [''];
+    if (location.hostname !== '127.0.0.1' && location.hostname !== 'localhost') {
+      candidates.push('http://127.0.0.1:8266');
+    }
+    for (const base of candidates) {
+      try {
+        const r = await fetch(`${base}/api/env`, { cache: 'no-store' });
+        if (!r.ok) continue;
+        const ct = r.headers.get('content-type') || '';
+        if (!ct.includes('application/json')) continue;
+        apiBase = base;
+        envData = await r.json();
+        builderCard.style.display = 'flex';
+        builderEnvPill.textContent = base ? `Local bridge (${envData.os} @ 127.0.0.1:8266)` : `Local bridge (${envData.os})`;
+        if (envData.emulator && envData.emulator.available) {
+          emuBtn.style.display = 'inline-block';
+          emuBtn.disabled = true;
+          emuDisplayWrap.style.display = envData.emulator.ssd1306 ? 'inline-flex' : 'none';
+        }
+        for (const k of ['nosdk8266', 'nonos8266', 'arduino_esp8266']) {
+          if (envData.targets && envData.targets[k] && envData.targets[k].available) {
+            buildTargetSel.value = k;
+            break;
+          }
+        }
+        updateBuilderUi();
+        log(`[BUILDER] Connected to local build bridge (${envData.os}${base ? ' via ' + base : ''}).`);
+        return;
+      } catch (_) {}
+    }
+  }
+
+  buildTargetSel.addEventListener('change', updateBuilderUi);
+  autoInstallChk.addEventListener('change', updateBuilderUi);
+
+  installBtn.addEventListener('click', async () => {
+    if (busy) return;
+    busy = true;
+    updateButtons();
+    updateBuilderUi();
+    setStatus('Installing toolchain...', 'warn');
+    setTermState('Installing', 'warn');
+    setBuildProgress(5, `Starting toolchain install for ${buildTargetSel.value}...`);
+    try {
+      const startRes = await fetch(`${apiBase}/api/install`, {
+        method: 'POST',
+        headers: builderPostHeaders(),
+        body: JSON.stringify({ target: buildTargetSel.value }),
+      });
+      const startJson = await startRes.json();
+      if (!startJson.ok) throw new Error(startJson.message || 'Install failed to start');
+      let since = 0, st = null;
+      while (true) {
+        await sleep(300);
+        const r = await fetch(`${apiBase}/api/status?since=${since}`, { cache: 'no-store' });
+        st = await r.json();
+        if (st.log_chunk) log(st.log_chunk, true);
+        since = st.log_next;
+        setBuildProgress(st.running ? (st.progress_pct || 10) : (st.exit_code === 0 ? 100 : 0),
+          st.running ? `${st.progress_stage || 'Installing...'} (${st.elapsed_s.toFixed(1)}s)` :
+          (st.exit_code === 0 ? `Toolchain installed in ${st.elapsed_s.toFixed(1)}s.` : `Install failed (exit ${st.exit_code}).`));
+        if (!st.running) break;
+      }
+      if (st.exit_code !== 0) {
+        setStatus('Install failed', 'err');
+        setTermState('Install failed', 'err');
+      } else {
+        setStatus('Toolchain ready', 'ok');
+        setTermState('Ready', 'ok');
+      }
+      await probeLocalBuilder();
+    } catch (e) {
+      log(`[ERR] ${e.message}`);
+      setStatus('Install error', 'err');
+      setTermState('Error', 'err');
+      setBuildProgress(0, e.message);
+    } finally {
+      busy = false;
+      updateButtons();
+      updateBuilderUi();
+    }
+  });
+
+  buildBtn.addEventListener('click', async () => {
+    if (busy) return;
+    busy = true;
+    updateButtons();
+    updateBuilderUi();
+    emuBtn.disabled = true;
+    setStatus('Building...', 'warn');
+    setTermState('Compiling', 'warn');
+    setBuildProgress(5, `Starting ${buildTargetSel.value} build...`);
+
+    try {
+      const modeVal = flashModeSel.value;
+      const modeName = ({ '0': 'qio', '1': 'qout', '2': 'dio', '3': 'dout' })[modeVal] || 'dio';
+      const startRes = await fetch(`${apiBase}/api/build`, {
+        method: 'POST',
+        headers: builderPostHeaders(),
+        body: JSON.stringify({
+          target: buildTargetSel.value,
+          mhz: Number(buildMhzSel.value),
+          flash_mode: modeName,
+          clean: buildCleanChk.checked,
+          auto_install: autoInstallChk.checked,
+        }),
+      });
+      const startJson = await startRes.json();
+      if (!startJson.ok) throw new Error(startJson.message || 'Build failed to start');
+
+      let since = 0;
+      let st = null;
+      while (true) {
+        await sleep(300);
+        const r = await fetch(`${apiBase}/api/status?since=${since}`, { cache: 'no-store' });
+        st = await r.json();
+        if (st.log_chunk) log(st.log_chunk, true);
+        since = st.log_next;
+        setBuildProgress(st.running ? (st.progress_pct || 10) : (st.exit_code === 0 ? 100 : 0),
+          st.running ? `${st.progress_stage || 'Building...'} (${st.elapsed_s.toFixed(1)}s)` :
+          (st.exit_code === 0 ? `Build succeeded in ${st.elapsed_s.toFixed(1)}s.` : `Build failed (exit ${st.exit_code}).`));
+        if (!st.running) break;
+      }
+
+      if (st.exit_code !== 0) {
+        setStatus('Build failed', 'err');
+        setTermState('Build failed', 'err');
+        return;
+      }
+
+      // Auto-load the newly built .bin directly into the flasher!
+      const artRes = await fetch(`${apiBase}/api/artifact`, { cache: 'no-store' });
+      if (!artRes.ok) throw new Error('Failed to fetch built .bin artifact');
+      const binName = artRes.headers.get('X-Filename') || 'firmware.bin';
+      const expectedSha = (artRes.headers.get('X-Firmware-SHA256') || (st.artifact && st.artifact.sha256) || '').toLowerCase();
+      const binBytes = new Uint8Array(await artRes.arrayBuffer());
+      if (expectedSha) {
+        const actual = await sha256Hex(binBytes);
+        if (actual && actual !== expectedSha) {
+          throw new Error(`Artifact SHA-256 mismatch (${actual.slice(0, 16)}… != ${expectedSha.slice(0, 16)}…)`);
+        }
+        if (actual) log(`[BUILDER] SHA-256 verified: ${actual.slice(0, 16)}…`);
+      }
+      segments = [{ offset: 0, name: binName, data: binBytes, source: 'builder', expectedSha256: expectedSha }];
+      renderSegments();
+      log(`[BUILDER] Loaded ${binName} (${(binBytes.length / 1024).toFixed(1)} KiB) at 0x00000 — ready to flash or download.`);
+      setStatus(port ? 'Ready to flash' : 'Built OK', 'ok');
+      setTermState('Built OK', 'ok');
+      if (envData && envData.emulator && envData.emulator.available) emuBtn.disabled = false;
+    } catch (e) {
+      log(`[ERR] ${e.message}`);
+      setStatus('Build error', 'err');
+      setTermState('Build error', 'err');
+      setBuildProgress(0, e.message);
+    } finally {
+      busy = false;
+      updateButtons();
+      updateBuilderUi();
+    }
+  });
+
+  installEmuBtn.addEventListener('click', async () => {
+    if (busy) return;
+    busy = true;
+    updateButtons();
+    updateBuilderUi();
+    setStatus('Building HSPI emulator...', 'warn');
+    setTermState('Installing', 'warn');
+    setBuildProgress(5, 'Cloning & patching esp8266-emulator...');
+    try {
+      const startRes = await fetch(`${apiBase}/api/install`, {
+        method: 'POST',
+        headers: builderPostHeaders(),
+        body: JSON.stringify({ target: 'esp8266emu' }),
+      });
+      const startJson = await startRes.json();
+      if (!startJson.ok) throw new Error(startJson.message || 'Emulator install failed to start');
+      let since = 0, st = null;
+      while (true) {
+        await sleep(300);
+        const r = await fetch(`${apiBase}/api/status?since=${since}`, { cache: 'no-store' });
+        st = await r.json();
+        if (st.log_chunk) log(st.log_chunk, true);
+        since = st.log_next;
+        setBuildProgress(st.running ? (st.progress_pct || 10) : (st.exit_code === 0 ? 100 : 0),
+          st.running ? `${st.progress_stage || 'Building emulator...'} (${st.elapsed_s.toFixed(1)}s)` :
+          (st.exit_code === 0 ? `HSPI emulator ready in ${st.elapsed_s.toFixed(1)}s.` : `Emulator build failed (exit ${st.exit_code}).`));
+        if (!st.running) break;
+      }
+      setStatus(st.exit_code === 0 ? 'HSPI Emulator ready' : 'Emulator build failed', st.exit_code === 0 ? 'ok' : 'err');
+      setTermState(st.exit_code === 0 ? 'Ready' : 'Failed', st.exit_code === 0 ? 'ok' : 'err');
+      await probeLocalBuilder();
+    } catch (e) {
+      log(`[ERR] ${e.message}`);
+      setStatus('Emulator error', 'err');
+      setTermState('Error', 'err');
+      setBuildProgress(0, e.message);
+    } finally {
+      busy = false;
+      updateButtons();
+      updateBuilderUi();
+    }
+  });
+
+  emuBtn.addEventListener('click', async () => {
+    if (busy) return;
+    busy = true;
+    emuBtn.disabled = true;
+    updateButtons();
+    const dispMode = emuDisplaySel ? emuDisplaySel.value : 'st7735';
+    log(`[EMU] Running 5s headless boot test in esp8266emu (display=${dispMode})...`);
+    try {
+      const r = await fetch(`${apiBase}/api/emu`, {
+        method: 'POST',
+        headers: builderPostHeaders(),
+        body: JSON.stringify({ display: dispMode }),
+      });
+      const res = await r.json();
+      if (!res.ok) throw new Error(res.error || 'Emulator failed');
+      log('--- esp8266emu UART ---');
+      log(res.uart || '(no UART output)', true);
+      if (res.report && res.report.stage) {
+        const hspi = res.report.hspi_tx_bytes != null ? `, hspi_tx=${res.report.hspi_tx_bytes}B, st7735_px=${res.report.st7735_pixels}` : '';
+        const i2c = res.report.i2c_tx_bytes ? `, i2c_tx=${res.report.i2c_tx_bytes}B, ssd1306_data=${res.report.ssd1306_data_bytes}B` : '';
+        log(`[EMU] Done: stage=${res.report.stage}, cpu=${res.report.cpu_mhz}MHz, boots=${res.report.boots}${hspi}${i2c}`);
+      }
+      const emuWrap = $('emuScreenWrap');
+      const emuCanvas = $('emuCanvas');
+      const emuOledCanvas = $('emuOledCanvas');
+      const emuMeta = $('emuScreenMeta');
+      emuCanvas.style.display = 'none';
+      emuOledCanvas.style.display = 'none';
+      const lines = [];
+      if (res.screen && res.screen.rgb_b64) {
+        renderRgbCanvas(emuCanvas, res.screen);
+        lines.push(`ST7735 (${res.screen.w}x${res.screen.h}): HSPI TX ${res.report.hspi_tx_bytes || 0} B, ${res.report.st7735_pixels || 0} px`);
+      }
+      if (res.oled_screen && res.oled_screen.rgb_b64) {
+        renderRgbCanvas(emuOledCanvas, res.oled_screen);
+        lines.push(`SSD1306 (${res.oled_screen.w}x${res.oled_screen.h}): I2C TX ${res.report.i2c_tx_bytes || 0} B, GDDRAM ${res.report.ssd1306_data_bytes || 0} B`);
+      }
+      if (lines.length) {
+        emuMeta.textContent = lines.join('\n');
+        emuWrap.style.display = 'flex';
+      }
+    } catch (e) {
+      log(`[ERR] ${e.message}`);
+    } finally {
+      busy = false;
+      emuBtn.disabled = false;
+      updateButtons();
+      updateBuilderUi();
+    }
+  });
+
+  updateButtons();
+  probePrebuiltManifest();
+  probeLocalBuilder();
+})();
+</script>
+</body>
+</html>
