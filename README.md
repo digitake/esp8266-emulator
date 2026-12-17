@@ -238,12 +238,13 @@ A heartfelt thank you to **[digitake](https://github.com/digitake)** for creatin
   - **Interactive Navigation**: Toolbar and mouse-wheel zoom (`2 µs`–`500 ms` window), click-and-drag mouse panning, and hover pulse-width measurement.
   - **Flexible Triggering**: Select any GPIO channel with Rising or Falling edge trigger, and slide the trigger alignment freely from **0% to 100%** across the viewport.
   - **Channel Customization**: 12-color per-channel palette picker, hide/show toggles (with `Ch` restore menu), and VCD-safe custom channel labels.
+  - **Web UI**: the recorder is the **Record** mode of the single **Signals** card (next to **Live**, the scrolling edge view). Pins are shown or hidden only with the GPIO chips above the canvas, so a hidden pin takes no row; right-click a chip to rename or recolor it. Exports cover the shown pins (RAW 8-bit: the first 8).
   - **Live Rolling Capture**: One-click `Clr` buffer reset and configurable `Cap` eviction by rolling duration or edge count so live monitoring never fills memory.
   - **Exports**: Save captures as **VCD**, **CSV (with timestamps)**, **CSV (no timestamps)**, or **RAW 8-bit** binary.
 - **Native SDL2 GUI & 9-Tab Debugger (`src/gui_sdl.c`)**
   - Live dual-display viewport alongside a 9-tab debugger: `Dis` (Disassembly), `Stk` (Stack), `Mem` (Memory), `Reg` (Registers), `Map` (Memory Map), `Prf` (Profiler), `LA` (Logic Analyzer), `Board` (interactive ESP-12F GPIO0..16 drive grid, 6-stage boot timeline, virtual Wi-Fi/Network stats), and `Ser` (128-line scrollable UART0 console with TX line input).
 - **Local Web UI Parity (`gui/server.py`, `gui/index.html`)**
-  - Full browser-based access to live ST7735 & SSD1306 canvases (hash-deduplicated RGB565 frames over SSE + Save PNG), Web Audio buzzers, pushbuttons, Serial KB & Pointer-Lock Mouse capture, and the complete 8-Channel Logic Analyzer with direct file downloads.
+  - Full browser-based access to live ST7735 & SSD1306 canvases (hash-deduplicated RGB565 frames over SSE + Save PNG), Web Audio buzzers, pushbuttons, Serial KB & Pointer-Lock Mouse capture, and the Signals view (Live edges or 80 MHz Record mode) with direct file downloads.
 - **Contributor & Agent Guide (`AGENTS.md`)**
   - Added [`AGENTS.md`](AGENTS.md) documenting architecture, build/test commands, threading/synchronization invariants, and coding conventions for future contributors and AI coding agents.
 
@@ -325,4 +326,4 @@ python3 gui/server.py --bin firmware.bin
 python3 gui/server.py
 ```
 
-Open the printed `http://127.0.0.1:<port>` URL in your browser to use the live ST7735/SSD1306 screens (with PNG snapshot download), Web Audio buzzers, pushbuttons, pointer-lock mouse & keyboard capture, full 8-Channel Logic Analyzer with browser exports, and UART0 serial console.
+Open the printed `http://127.0.0.1:<port>` URL in your browser to use the live ST7735/SSD1306 screens (with PNG snapshot download), Web Audio buzzers, pushbuttons, pointer-lock mouse & keyboard capture, the Signals view (Live, or Record at 80 MHz with browser exports), and UART0 serial console.
