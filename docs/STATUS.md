@@ -16,6 +16,7 @@ not establish compatibility with every firmware that uses it.
 | Chip profiles | ESP8266, ESP-12E/F, ESP8285 1 MiB and ESP8285H16 2 MiB identity/capacity settings |
 | Virtual station | Optional libslirp NAT, guest lwIP DHCP/DNS/TCP, station events and OFF/STA reconnects for Arduino 3.1.2/lwIP2 |
 | Minimal MAC | No-ACK completion for queues 0–7 through IRQ0, virtual TSF and one MAC timer |
+| SPI0 flash chip | Command model behind SPI0: WREN/WRDI, status registers (WEL, BP block protect, QE), WRSR, page program wrap, erase/chip erase, deep power-down, RDID. READ and AHB timing follow `SPI_CTRL` (QIO/QOUT/DIO/DOUT/FASTRD, clock divider), set from the image header like the ROM's SPIFlashCnfig. The `SPI_USR` path runs command/address/dummy/MOSI/MISO phases; wrong lane counts or dummy clocks read back 0xFF. `--flash-qe strict` makes quad reads fail until QE is set. Operations are instant. |
 | Watchdog | Register-controlled feed, gating, interrupt stages and reset cause 4 |
 | GUI | ESP-12F pin view with input driving, boot timeline, signal trace, user-defined pin profiles, masked UART, loopback request guards, serialized process lifecycle, and the virtual network for uploaded Arduino 3.1.2 images with their ELF, local only by default |
 | Tools | Masked reports, regression manifests, offline eboot rehearsal and live MQTT/HTTP or station web-upload OTA checks |

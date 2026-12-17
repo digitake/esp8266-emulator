@@ -1660,6 +1660,8 @@ static void usage(void)
         "  --chip NAME            esp8266, esp12e, esp12f, esp8285, esp8285h16\n"
         "  --flash-size BYTES     set physical capacity (fixed for ESP8285 profiles)\n"
         "  --flash-id HEX         set the 24-bit JEDEC flash ID\n"
+        "  --flash-qe MODE        ignore (default) or strict: with strict, quad reads/programs fail (bus reads 0xFF)\n"
+        "                         unless the guest has set the flash QE bit, as on chips that need it\n"
         "  --net-profile FILE     opt-in image-bound Arduino 3.1.2 virtual station\n"
         "  --net-forward HOST:GUEST   forward a loopback TCP port to 10.0.2.15\n"
         "  --net-capture FILE     write raw Ethernet packets to a PCAP file\n"
@@ -1722,6 +1724,12 @@ int main(int argc, char **argv)
             if (!forced_id || forced_id > 0xffffffu) {
                 fprintf(stderr, "flash ID must be a nonzero 24-bit value\n"); return 2;
             }
+            i++;
+        }
+        else if (!strcmp(a, "--flash-qe") && v) {
+            if (!strcmp(v, "strict")) E.flash_qe_strict = true;
+            else if (!strcmp(v, "ignore")) E.flash_qe_strict = false;
+            else { fprintf(stderr, "--flash-qe takes ignore or strict\n"); return 2; }
             i++;
         }
         else if (!strcmp(a, "--net-profile") && v) { network_profile = v; i++; }
