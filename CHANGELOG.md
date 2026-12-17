@@ -22,13 +22,13 @@ original project, [`digitake/esp8266-emulator`](https://github.com/digitake/esp8
 | 9 | HSPI full master | 2026-12-17 22:56 |
 | 6 | SPI0 flash chip model | 2026-12-17 22:57 |
 | 7 | Sigma-delta modulator | 2026-12-17 22:58 |
-| 8 | I2S and SLC DMA | PENDING_8 |
-| 10 | UART timing, FIFOs, errors, flow control, autobaud | PENDING_10 |
-| 11 | RTC block, deep sleep and timer wake | PENDING_11 |
+| 8 | I2S and SLC DMA | 2026-12-17 23:07 |
+| 10 | UART timing, FIFOs, errors, flow control, autobaud | 2026-12-17 23:11 |
+| 11 | RTC block, deep sleep and timer wake | 2026-12-17 23:03 |
 
 ## Peripheral and emulator-core changes
 
-### PR #11: RTC block, deep sleep and timer wake (PENDING_11)
+### PR #11: RTC block, deep sleep and timer wake (merged 2026-12-17T23:03:34Z)
 Branch `claude/project-thread-f40yh5`, opened 2026-12-17T22:44:36Z.
 - Replaces the fake RTC counter and wake-status stub with an emulation of the RTC block
   (`0x60000700`): free-running ~150 kHz `RTC_COUNTER`, `RTC_CALIB_VALUE`, `SLP_VAL` match
@@ -38,14 +38,14 @@ Branch `claude/project-thread-f40yh5`, opened 2026-12-17T22:44:36Z.
   New `{"t":"sleep",...}` event. Modem/light sleep stays a no-op.
 - New `tests/rtc.c`.
 
-### PR #10: UART timing, FIFOs, errors, flow control, autobaud (PENDING_10)
+### PR #10: UART timing, FIFOs, errors, flow control, autobaud (merged 2026-12-17T23:11:05Z)
 Branch `claude/project-thread-ty577d`, opened 2026-12-17T22:41:26Z.
 - 128-byte TX/RX FIFOs with frame-accurate timing, threshold/timeout/overflow interrupts.
 - Parity, frame, break and baud-mismatch errors; loopback (TXD-RXD, RTS-CTS, DTR-DSR);
   line inversion; `TXD_BRK`; CTS/RTS flow control; autobaud measurement.
 - New stdin commands `rxe`, `uartbrk`, `uartline`, `uartcts`, `uartdsr`; API additions in `emu.h`.
 
-### PR #8: I2S and SLC DMA (PENDING_8)
+### PR #8: I2S and SLC DMA (merged 2026-12-17T23:07:49Z)
 Branch `claude/project-thread-fy3b6g`, opened 2026-12-17T22:37:57Z.
 - New `src/components/i2s_slc.c`: I2S (`0x60000E00`) with 128-word FIFOs, timing from
   `CLKM_DIV`/`BCK_DIV`/`BITS_MOD`, FIFO interrupts; SLC DMA (`0x60000B00`) RX/TX descriptor chains
