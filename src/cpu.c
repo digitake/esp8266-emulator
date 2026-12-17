@@ -708,6 +708,7 @@ static KEEP_DISPATCH_SITES void cpu_block(unsigned budget, int observe)
 {
     uint32_t pc,npc,*A=C.a,r,s,t,imm;
     decoded_t *d;
+#ifndef __EMSCRIPTEN__
     static const void *dispatch[]={
         [D_SLOW]=&&op_D_SLOW,
         [D_L32IN]=&&op_D_L32IN,
@@ -789,96 +790,118 @@ static KEEP_DISPATCH_SITES void cpu_block(unsigned budget, int observe)
         [D_JX]=&&op_D_JX,
         [D_CALLX0]=&&op_D_CALLX0,
     };
+#endif
 #define FETCH() do { \
     pc=C.pc; \
-    if(observe && E.dbg_hook && E.dbg_hook(pc)) return; \
-    if(observe && E.entry_hook && E.entry_hook(pc)) { E.cycles+=16; E.tick+=16*E.tpc; return; } \
-    if(observe && (pc==E.sym_setup || pc==E.sym_loop || (E.watch_any && watch_test(pc)))) watch_hit(pc); \
+    if(__builtin_expect(observe, 0)) { \
+        if(E.dbg_hook && E.dbg_hook(pc)) return; \
+        if(E.entry_hook && E.entry_hook(pc)) { E.cycles+=16; E.tick+=16*E.tpc; return; } \
+        if(pc==E.sym_setup || pc==E.sym_loop || (E.watch_any && watch_test(pc))) watch_hit(pc); \
+    } \
     const uint8_t *p=fetch(pc); \
-    if(!p) { cpu_exception(EXC_IFETCH_PROHIB,pc,pc); E.cycles++; E.tick+=E.tpc; return; } \
+    if(__builtin_expect(!p, 0)) { cpu_exception(EXC_IFETCH_PROHIB,pc,pc); E.cycles++; E.tick+=E.tpc; return; } \
     uint32_t raw=rd32le(p)&0xffffffu; \
     d=&decoded[((pc>>1)^(pc>>16))&(DECODE_SLOTS-1)]; \
-    if(d->pc!=pc || (d->raw&0xffffff)!=raw) decode(d,pc,raw); \
-    uint32_t ilen = d->raw>>24; dbg_watch_r(pc, ilen ? ilen : 3); dbg_prof_hit(pc); \
+    if(__builtin_expect(d->pc!=pc || (d->raw&0xffffff)!=raw, 0)) decode(d,pc,raw); \
+    uint32_t ilen = d->raw>>24; \
+    if(__builtin_expect(observe, 0)) { dbg_watch_r(pc, ilen ? ilen : 3); dbg_prof_hit(pc); } \
     npc=pc+ilen; r=d->r; s=d->s; t=d->t; imm=d->imm; \
 } while(0)
-#define NEXT() do { C.pc=npc; E.cycles++; E.tick+=E.tpc; if(!--budget || E.irq_req) return; FETCH(); goto *dispatch[d->op]; } while(0)
 #define END() do { C.pc=npc; E.cycles++; E.tick+=E.tpc; return; } while(0)
+#ifdef __EMSCRIPTEN__
+#define NEXT() do { C.pc=npc; E.cycles++; E.tick+=E.tpc; if(!--budget || E.irq_req) return; goto next_op; } while(0)
+#define OP(name) case name
+    for (;;) {
+    next_op:
+        FETCH();
+        switch (d->op) {
+#else
+#define NEXT() do { C.pc=npc; E.cycles++; E.tick+=E.tpc; if(!--budget || E.irq_req) return; FETCH(); goto *dispatch[d->op]; } while(0)
+#define OP(name) op_##name
     FETCH();
     goto *dispatch[d->op];
-op_D_L32IN: op_D_L32I: { A[t]=ld32(A[s]+imm); } NEXT();
-op_D_S32IN: op_D_S32I: { st32(A[s]+imm,A[t]); } if(A[s]+imm-DRAM_BASE<DRAM_SIZE || A[s]+imm-IRAM_BASE<IRAM_SIZE) NEXT(); END();
-op_D_ADDN: op_D_ADD: { A[r]=A[s]+A[t]; } NEXT();
-op_D_ADDIN: { A[r]=A[s]+imm; } NEXT();
-op_D_MOVIN: { A[s]=imm; } NEXT();
-op_D_BEQZN: op_D_BEQZ: { if(A[s]==0) npc=imm; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
-op_D_BNEZN: op_D_BNEZ: { if(A[s]!=0) npc=imm; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
-op_D_MOVN: { A[t]=A[s]; } NEXT();
-op_D_RETN: { npc=A[0]; pc_ring[pc_ring_i++&63]=pc; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
-op_D_NOPN: {  } NEXT();
-op_D_L8UI: { A[t]=ld8(A[s]+imm); } NEXT();
-op_D_L16UI: { A[t]=ld16(A[s]+imm); } NEXT();
-op_D_S8I: { st8(A[s]+imm,A[t]); } if(A[s]+imm-DRAM_BASE<DRAM_SIZE || A[s]+imm-IRAM_BASE<IRAM_SIZE) NEXT(); END();
-op_D_S16I: { st16(A[s]+imm,A[t]); } if(A[s]+imm-DRAM_BASE<DRAM_SIZE || A[s]+imm-IRAM_BASE<IRAM_SIZE) NEXT(); END();
-op_D_L16SI: { A[t]=sext(ld16(A[s]+imm),16); } NEXT();
-op_D_MOVI: { A[t]=imm; } NEXT();
-op_D_ADDI: { A[t]=A[s]+imm; } NEXT();
-op_D_AND: { A[r]=A[s]&A[t]; } NEXT();
-op_D_OR: { A[r]=A[s]|A[t]; } NEXT();
-op_D_XOR: { A[r]=A[s]^A[t]; } NEXT();
-op_D_ADDX2: { A[r]=(A[s]<<1)+A[t]; } NEXT();
-op_D_ADDX4: { A[r]=(A[s]<<2)+A[t]; } NEXT();
-op_D_ADDX8: { A[r]=(A[s]<<3)+A[t]; } NEXT();
-op_D_SUB: { A[r]=A[s]-A[t]; } NEXT();
-op_D_SUBX2: { A[r]=(A[s]<<1)-A[t]; } NEXT();
-op_D_SUBX4: { A[r]=(A[s]<<2)-A[t]; } NEXT();
-op_D_SUBX8: { A[r]=(A[s]<<3)-A[t]; } NEXT();
-op_D_MULL: { A[r]=A[s]*A[t]; } NEXT();
-op_D_J: { npc=imm; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
-op_D_CALL0: { A[0]=pc+3; npc=imm; pc_ring[pc_ring_i++&63]=pc; if(E.ctrace) ctrace_log(pc,npc); } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
-op_D_BLTZ: { if((int32_t)A[s]<0) npc=imm; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
-op_D_BGEZ: { if((int32_t)A[s]>=0) npc=imm; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
-op_D_BEQI: { if((int32_t)A[s]==B4CONST[r]) npc=imm; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
-op_D_BNEI: { if((int32_t)A[s]!=B4CONST[r]) npc=imm; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
-op_D_BLTI: { if((int32_t)A[s]<B4CONST[r]) npc=imm; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
-op_D_BGEI: { if((int32_t)A[s]>=B4CONST[r]) npc=imm; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
-op_D_BLTUI: { if(A[s]<B4CONSTU[r]) npc=imm; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
-op_D_BGEUI: { if(A[s]>=B4CONSTU[r]) npc=imm; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
-op_D_BNONE: { if(!(A[s]&A[t])) npc=imm; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
-op_D_BEQ: { if(A[s]==A[t]) npc=imm; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
-op_D_BLT: { if((int32_t)A[s]<(int32_t)A[t]) npc=imm; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
-op_D_BLTU: { if(A[s]<A[t]) npc=imm; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
-op_D_BALL: { if(!(~A[s]&A[t])) npc=imm; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
-op_D_BBC: { if(!(A[s]&(1u<<(A[t]&31)))) npc=imm; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
-op_D_BBCI: { if(!(A[s]&(1u<<t))) npc=imm; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
-op_D_BANY: { if(A[s]&A[t]) npc=imm; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
-op_D_BNE: { if(A[s]!=A[t]) npc=imm; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
-op_D_BGE: { if((int32_t)A[s]>=(int32_t)A[t]) npc=imm; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
-op_D_BGEU: { if(A[s]>=A[t]) npc=imm; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
-op_D_BNALL: { if(~A[s]&A[t]) npc=imm; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
-op_D_BBS: { if(A[s]&(1u<<(A[t]&31))) npc=imm; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
-op_D_BBSI: { if(A[s]&(1u<<t)) npc=imm; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
-op_D_EXTUI: { A[r]=(A[t]>>s)&imm; } NEXT();
-op_D_SLLI: { A[r]=imm>=32?0:A[s]<<imm; } NEXT();
-op_D_SRAI: { A[r]=(uint32_t)((int32_t)A[t]>>imm); } NEXT();
-op_D_SRLI: { A[r]=A[t]>>imm; } NEXT();
-op_D_SLL: { A[r]=(uint32_t)((uint64_t)A[s]<<((32-C.sar)&63)); } NEXT();
-op_D_SRL: { A[r]=(uint32_t)((uint64_t)A[t]>>(C.sar&63)); } NEXT();
-op_D_SRA: { A[r]=(uint32_t)((int64_t)(int32_t)A[t]>>(C.sar&63)); } NEXT();
-op_D_SRC: { A[r]=(uint32_t)((((uint64_t)A[s]<<32)|A[t])>>(C.sar&63)); } NEXT();
-op_D_SSR: { C.sar=A[s]&31; } NEXT();
-op_D_SSL: { C.sar=32-(A[s]&31); } NEXT();
-op_D_SSAI: { C.sar=imm; } NEXT();
-op_D_SSA8L: { C.sar=(A[s]&3)*8; } NEXT();
-op_D_SSA8B: { C.sar=32-(A[s]&3)*8; } NEXT();
-op_D_MOVEQZ: { if(!A[t]) A[r]=A[s]; } NEXT();
-op_D_MOVNEZ: { if(A[t]) A[r]=A[s]; } NEXT();
-op_D_MOVLTZ: { if((int32_t)A[t]<0) A[r]=A[s]; } NEXT();
-op_D_MOVGEZ: { if((int32_t)A[t]>=0) A[r]=A[s]; } NEXT();
-op_D_L32R: { A[t]=ld32(((C.litbase&1)?(C.litbase&0xfffff000u):((pc+3)&~3u))+imm); } NEXT();
-op_D_JX: { npc=A[s]; pc_ring[pc_ring_i++&63]=pc; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
-op_D_CALLX0: { npc=A[s]; A[0]=pc+3; pc_ring[pc_ring_i++&63]=pc; if(E.ctrace) ctrace_log(pc,npc); } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
-op_D_SLOW: step_slow(); E.cycles++; E.tick+=E.tpc; return;
+#endif
+OP(D_L32IN): OP(D_L32I): { A[t]=ld32(A[s]+imm); } NEXT();
+OP(D_S32IN): OP(D_S32I): { st32(A[s]+imm,A[t]); } if(A[s]+imm-DRAM_BASE<DRAM_SIZE || A[s]+imm-IRAM_BASE<IRAM_SIZE) NEXT(); END();
+OP(D_ADDN): OP(D_ADD): { A[r]=A[s]+A[t]; } NEXT();
+OP(D_ADDIN): { A[r]=A[s]+imm; } NEXT();
+OP(D_MOVIN): { A[s]=imm; } NEXT();
+OP(D_BEQZN): OP(D_BEQZ): { if(A[s]==0) npc=imm; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
+OP(D_BNEZN): OP(D_BNEZ): { if(A[s]!=0) npc=imm; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
+OP(D_MOVN): { A[t]=A[s]; } NEXT();
+OP(D_RETN): { npc=A[0]; pc_ring[pc_ring_i++&63]=pc; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
+OP(D_NOPN): {  } NEXT();
+OP(D_L8UI): { A[t]=ld8(A[s]+imm); } NEXT();
+OP(D_L16UI): { A[t]=ld16(A[s]+imm); } NEXT();
+OP(D_S8I): { st8(A[s]+imm,A[t]); } if(A[s]+imm-DRAM_BASE<DRAM_SIZE || A[s]+imm-IRAM_BASE<IRAM_SIZE) NEXT(); END();
+OP(D_S16I): { st16(A[s]+imm,A[t]); } if(A[s]+imm-DRAM_BASE<DRAM_SIZE || A[s]+imm-IRAM_BASE<IRAM_SIZE) NEXT(); END();
+OP(D_L16SI): { A[t]=sext(ld16(A[s]+imm),16); } NEXT();
+OP(D_MOVI): { A[t]=imm; } NEXT();
+OP(D_ADDI): { A[t]=A[s]+imm; } NEXT();
+OP(D_AND): { A[r]=A[s]&A[t]; } NEXT();
+OP(D_OR): { A[r]=A[s]|A[t]; } NEXT();
+OP(D_XOR): { A[r]=A[s]^A[t]; } NEXT();
+OP(D_ADDX2): { A[r]=(A[s]<<1)+A[t]; } NEXT();
+OP(D_ADDX4): { A[r]=(A[s]<<2)+A[t]; } NEXT();
+OP(D_ADDX8): { A[r]=(A[s]<<3)+A[t]; } NEXT();
+OP(D_SUB): { A[r]=A[s]-A[t]; } NEXT();
+OP(D_SUBX2): { A[r]=(A[s]<<1)-A[t]; } NEXT();
+OP(D_SUBX4): { A[r]=(A[s]<<2)-A[t]; } NEXT();
+OP(D_SUBX8): { A[r]=(A[s]<<3)-A[t]; } NEXT();
+OP(D_MULL): { A[r]=A[s]*A[t]; } NEXT();
+OP(D_J): { npc=imm; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
+OP(D_CALL0): { A[0]=pc+3; npc=imm; pc_ring[pc_ring_i++&63]=pc; if(E.ctrace) ctrace_log(pc,npc); } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
+OP(D_BLTZ): { if((int32_t)A[s]<0) npc=imm; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
+OP(D_BGEZ): { if((int32_t)A[s]>=0) npc=imm; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
+OP(D_BEQI): { if((int32_t)A[s]==B4CONST[r]) npc=imm; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
+OP(D_BNEI): { if((int32_t)A[s]!=B4CONST[r]) npc=imm; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
+OP(D_BLTI): { if((int32_t)A[s]<B4CONST[r]) npc=imm; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
+OP(D_BGEI): { if((int32_t)A[s]>=B4CONST[r]) npc=imm; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
+OP(D_BLTUI): { if(A[s]<B4CONSTU[r]) npc=imm; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
+OP(D_BGEUI): { if(A[s]>=B4CONSTU[r]) npc=imm; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
+OP(D_BNONE): { if(!(A[s]&A[t])) npc=imm; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
+OP(D_BEQ): { if(A[s]==A[t]) npc=imm; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
+OP(D_BLT): { if((int32_t)A[s]<(int32_t)A[t]) npc=imm; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
+OP(D_BLTU): { if(A[s]<A[t]) npc=imm; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
+OP(D_BALL): { if(!(~A[s]&A[t])) npc=imm; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
+OP(D_BBC): { if(!(A[s]&(1u<<(A[t]&31)))) npc=imm; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
+OP(D_BBCI): { if(!(A[s]&(1u<<t))) npc=imm; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
+OP(D_BANY): { if(A[s]&A[t]) npc=imm; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
+OP(D_BNE): { if(A[s]!=A[t]) npc=imm; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
+OP(D_BGE): { if((int32_t)A[s]>=(int32_t)A[t]) npc=imm; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
+OP(D_BGEU): { if(A[s]>=A[t]) npc=imm; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
+OP(D_BNALL): { if(~A[s]&A[t]) npc=imm; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
+OP(D_BBS): { if(A[s]&(1u<<(A[t]&31))) npc=imm; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
+OP(D_BBSI): { if(A[s]&(1u<<t)) npc=imm; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
+OP(D_EXTUI): { A[r]=(A[t]>>s)&imm; } NEXT();
+OP(D_SLLI): { A[r]=imm>=32?0:A[s]<<imm; } NEXT();
+OP(D_SRAI): { A[r]=(uint32_t)((int32_t)A[t]>>imm); } NEXT();
+OP(D_SRLI): { A[r]=A[t]>>imm; } NEXT();
+OP(D_SLL): { A[r]=(uint32_t)((uint64_t)A[s]<<((32-C.sar)&63)); } NEXT();
+OP(D_SRL): { A[r]=(uint32_t)((uint64_t)A[t]>>(C.sar&63)); } NEXT();
+OP(D_SRA): { A[r]=(uint32_t)((int64_t)(int32_t)A[t]>>(C.sar&63)); } NEXT();
+OP(D_SRC): { A[r]=(uint32_t)((((uint64_t)A[s]<<32)|A[t])>>(C.sar&63)); } NEXT();
+OP(D_SSR): { C.sar=A[s]&31; } NEXT();
+OP(D_SSL): { C.sar=32-(A[s]&31); } NEXT();
+OP(D_SSAI): { C.sar=imm; } NEXT();
+OP(D_SSA8L): { C.sar=(A[s]&3)*8; } NEXT();
+OP(D_SSA8B): { C.sar=32-(A[s]&3)*8; } NEXT();
+OP(D_MOVEQZ): { if(!A[t]) A[r]=A[s]; } NEXT();
+OP(D_MOVNEZ): { if(A[t]) A[r]=A[s]; } NEXT();
+OP(D_MOVLTZ): { if((int32_t)A[t]<0) A[r]=A[s]; } NEXT();
+OP(D_MOVGEZ): { if((int32_t)A[t]>=0) A[r]=A[s]; } NEXT();
+OP(D_L32R): { A[t]=ld32(((C.litbase&1)?(C.litbase&0xfffff000u):((pc+3)&~3u))+imm); } NEXT();
+OP(D_JX): { npc=A[s]; pc_ring[pc_ring_i++&63]=pc; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
+OP(D_CALLX0): { npc=A[s]; A[0]=pc+3; pc_ring[pc_ring_i++&63]=pc; if(E.ctrace) ctrace_log(pc,npc); } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
+#ifdef __EMSCRIPTEN__
+default:
+#endif
+OP(D_SLOW): step_slow(); E.cycles++; E.tick+=E.tpc; return;
+#ifdef __EMSCRIPTEN__
+        }
+    }
+#endif
+#undef OP
 #undef FETCH
 #undef NEXT
 #undef END
@@ -899,7 +922,12 @@ int cpu_run(uint32_t stop_pc)
     E.fault_jmp = &jb;
     setjmp(jb);   // a faulting guest access lands here with the exception already raised
     for (;;) {
-        if (E.tick >= E.next_event) soc_events();
+        if (E.tick >= E.next_event) {
+            soc_events();
+#ifdef __EMSCRIPTEN__
+            if (E.wasm_yield) { E.fault_jmp = prev; return 0; }
+#endif
+        }
         if (E.irq_req) take_irq();
         if (C.waiting) {
             if (E.next_event > E.tick) {
@@ -917,12 +945,12 @@ int cpu_run(uint32_t stop_pc)
             E.tick += 16 * E.tpc;
             continue;
         }
-        // Execute at most 32 instructions and stop at the exact scheduled event.
+        // Execute up to 256 instructions and stop at the exact scheduled event.
         // Overdue recurring events retain the original one-instruction catch-up.
         uint64_t remaining = E.next_event > E.tick ? E.next_event - E.tick : 0;
-        unsigned budget = !remaining ? 1 : remaining >= 64 ? 32 : (unsigned)((remaining + E.tpc - 1) / E.tpc);
-        if (budget > 32) budget=32;
-        int observe = E.sym_setup || E.sym_loop || E.watch_any || E.entry_hook || E.dbg_hook;
+        unsigned budget = !remaining ? 1 : remaining >= 512 ? 256 : (unsigned)((remaining + E.tpc - 1) / E.tpc);
+        if (budget > 256) budget = 256;
+        int observe = E.sym_setup || E.sym_loop || E.watch_any || E.entry_hook || E.dbg_hook || g_mem_watch.active || g_prof.active;
         cpu_block(budget, observe);
     }
 }

@@ -24,6 +24,11 @@
 #include <errno.h>
 #include <signal.h>
 #include <math.h>
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+static int wasm_slices_left = 0;
+static int wasm_halted = 0;
+#endif
 
 static uint64_t total_us(void);
 
@@ -362,8 +367,8 @@ static void emit_displays(bool force)
             if (st_hash != last_st_h) st_chg = true;
         }
     }
+    static uint32_t s_argb[128 * 64];
     if (ssd_en) {
-        static uint32_t s_argb[128 * 64];
         soc_ssd1306_render_argb(s_argb, &ssd_w, &ssd_h);
         if (ssd_w > 0 && ssd_h > 0 && ssd_w * ssd_h <= 128 * 64) {
             ssd_hash = fnv1a_u32(s_argb, ssd_w * ssd_h) ^ ((uint32_t)ssd_w << 16) ^ (uint32_t)ssd_h;
@@ -376,7 +381,6 @@ static void emit_displays(bool force)
 
     fputs("{\"t\":\"disp\"", stdout);
     if (st_en && st_w > 0 && st_h > 0 && st_w * st_h <= 160 * 160) {
-        soc_st7735_render_argb(argb, &st_w, &st_h);
         int np = st_w * st_h;
         for (int i = 0; i < np; i++) {
             uint32_t px = argb[i];
@@ -391,10 +395,9 @@ static void emit_displays(bool force)
         fputs(",\"st\":{\"en\":false}", stdout);
     }
     if (ssd_en && ssd_w > 0 && ssd_h > 0 && ssd_w * ssd_h <= 128 * 64) {
-        soc_ssd1306_render_argb(argb, &ssd_w, &ssd_h);
         int np = ssd_w * ssd_h;
         for (int i = 0; i < np; i++) {
-            uint32_t px = argb[i];
+            uint32_t px = s_argb[i];
             uint16_t c565 = (uint16_t)((((px >> 16) & 0xF8u) << 8) | (((px >> 8) & 0xFCu) << 3) | ((px & 0xF8u) >> 3));
             rgb565[i * 2]     = (uint8_t)(c565 & 0xFFu);
             rgb565[i * 2 + 1] = (uint8_t)(c565 >> 8);
@@ -687,7 +690,16 @@ void host_service(void)
     if (script_i < script_n) run_script();
     if (max_vsec > 0 && total_us() >= (uint64_t)(max_vsec * 1e6)) longjmp(E.reset_jmp, RJ_QUIT);
     if (until_loops && E.loop_total >= until_loops) longjmp(E.reset_jmp, RJ_QUIT);
+#ifdef __EMSCRIPTEN__
+    static uint64_t last_pins_ns = 0;
+    if (pins_dirty && nowns - last_pins_ns >= 20000000ull) {
+        last_pins_ns = nowns;
+        pins_dirty = 0;
+        emit_pins(0);
+    }
+#else
     if (pins_dirty) { pins_dirty = 0; emit_pins(0); }
+#endif
     if (edges_n >= 200) flush_edges();
 #ifdef HAVE_SDL2
     if (gui_enable) {
@@ -747,6 +759,13 @@ void host_service(void)
         emit_net();
         save_flash();
     }
+#ifdef __EMSCRIPTEN__
+    if (wasm_slices_left > 0 && --wasm_slices_left <= 0) {
+        flush_uart();
+        fflush(stdout);
+        E.wasm_yield = 1;
+    }
+#else
     if (speed > 0 && emu_ipf == 0) {
         uint64_t virt_ns = (E.tick - tick_ref) * 25 / 4;              // tick = 6.25 ns
         uint64_t wall_el = (uint64_t)((double)(nowns - wall_ref_ns) * speed);
@@ -758,6 +777,7 @@ void host_service(void)
             wall_ref_ns = nowns; tick_ref = E.tick;                      // too far behind: do not try to catch up
         }
     }
+#endif
 }
 
 static void halted_loop(void)
@@ -1913,3 +1933,152 @@ void emu_watchdog_reset(void)
 {
     longjmp(E.reset_jmp, RJ_WDT);
 }
+
+#ifdef __EMSCRIPTEN__
+static void wasm_do_boot(int reason)
+{
+    E.reset_reason = reason;
+    if (reason == 1) {
+        soc_power_on();
+    } else if (reason == 2 || reason == 4) {
+        soc_reset(true);
+    }
+    if (reason != 3) {
+        E.tick_epoch = E.tick;
+        E.cycles = 0;
+    }
+    E.boot_count++;
+    E.call_depth = 0;
+    E.fault_jmp = NULL;
+    E.boot_cycles = E.cycles;
+    if (reason != 4) E.slice_end = E.tick + 160000;
+    cpu_fetch_invalidate();
+    if (reason != 3) emit_pins(1);
+    rom_boot();
+}
+
+EMSCRIPTEN_KEEPALIVE
+int wasm_boot_mem(const uint8_t *data, uint32_t len, uint32_t forced_size)
+{
+    if (!data || len < 16 || data[0] != 0xE9) return -1;
+    static const uint32_t sizes[16] = {
+        512*1024, 256*1024, 1024*1024, 2*1024*1024, 4*1024*1024, 2*1024*1024, 4*1024*1024, 4*1024*1024,
+        8*1024*1024, 16*1024*1024, 4*1024*1024, 4*1024*1024, 4*1024*1024, 4*1024*1024, 4*1024*1024, 4*1024*1024
+    };
+    uint32_t fsize = forced_size ? forced_size : sizes[(data[3] >> 4) & 0xF];
+    if (fsize < len) {
+        fsize = 1024 * 1024;
+        while (fsize < len && fsize < 16 * 1024 * 1024) fsize <<= 1;
+    }
+    free(E.flash);
+    E.flash = malloc(fsize + 8);
+    if (!E.flash) return -2;
+    memset(E.flash, 0xFF, fsize + 8);
+    memcpy(E.flash, data, len);
+    E.flash_size = fsize;
+    int cap = 0; while ((1u << cap) < fsize) cap++;
+    E.flash_id = 0xEFu | (0x40u << 8) | ((uint32_t)cap << 16);
+    E.chip_profile = selected_chip ? selected_chip : chip_profile_find("esp8266");
+    E.boot_count = 0;
+    E.tick = 0;
+    E.cycles = 0;
+    E.loop_calls = 0;
+    E.loop_total = 0;
+    E.loop_dispatches = 0;
+    E.setup_calls = 0;
+    halt_msg[0] = 0;
+    quiet = 0;
+    stdin_live = 0;
+    gui_enable = false;
+    speed = 1.0;
+    firmware_loaded = true;
+    wasm_halted = 0;
+    rom_init();
+    wall_ref_ns = stat_ns_ref = last_out_ns = last_stat_ns = wall_ns();
+    tick_ref = 0;
+    wasm_do_boot(1);
+    flush_uart();
+    fflush(stdout);
+    return 0;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int wasm_step(int max_slices)
+{
+    if (!firmware_loaded) return 2;
+    if (wasm_halted) return 1;
+    if (max_slices < 1) max_slices = 1;
+    int code = setjmp(E.reset_jmp);
+    switch (code) {
+    case 0:
+        break;
+    case RJ_POWER:
+        wasm_do_boot(1);
+        break;
+    case RJ_EXT:
+        wasm_do_boot(2);
+        break;
+    case RJ_SOFT:
+        wasm_do_boot(3);
+        break;
+    case RJ_WDT:
+        wasm_do_boot(4);
+        break;
+    case RJ_HALT:
+        ev_stage(STAGE_HALTED);
+        flush_uart();
+        fflush(stdout);
+        wasm_halted = 1;
+        return 1;
+    case RJ_QUIT:
+    default:
+        flush_uart();
+        fflush(stdout);
+        return 2;
+    }
+    wasm_slices_left = max_slices;
+    E.wasm_yield = 0;
+    cpu_run(0);
+    flush_uart();
+    fflush(stdout);
+    return wasm_halted ? 1 : 0;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void wasm_cmd(const char *line)
+{
+    if (!line || !line[0]) return;
+    char buf[2048];
+    snprintf(buf, sizeof buf, "%s", line);
+    int code = setjmp(E.reset_jmp);
+    if (code == 0) {
+        handle_command(buf);
+    } else if (code == RJ_POWER) {
+        wasm_halted = 0;
+        wasm_do_boot(1);
+    } else if (code == RJ_EXT) {
+        wasm_halted = 0;
+        wasm_do_boot(2);
+    } else if (code == RJ_SOFT) {
+        wasm_halted = 0;
+        wasm_do_boot(3);
+    } else if (code == RJ_WDT) {
+        wasm_halted = 0;
+        wasm_do_boot(4);
+    }
+    flush_uart();
+    fflush(stdout);
+}
+
+EMSCRIPTEN_KEEPALIVE
+uintptr_t wasm_flash_ptr(void)
+{
+    return (uintptr_t)E.flash;
+}
+
+EMSCRIPTEN_KEEPALIVE
+uint32_t wasm_flash_size(void)
+{
+    return E.flash_size;
+}
+#endif

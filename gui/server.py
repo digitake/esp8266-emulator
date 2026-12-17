@@ -542,6 +542,46 @@ class BodyError(ValueError):
         self.status = status
 
 
+
+BUILTIN_EXAMPLES = [
+    {
+        'id': 'minespclone',
+        'name': 'Minespclone (nonos8266)',
+        'file': os.path.join('examples', 'minespclone', 'minespclone_nonos.bin'),
+        'description': 'Voxel engine demo with ST7735 128x128 TFT, SSD1306 128x64 OLED, and Serial KB/Mouse',
+        'preset': {
+            'st': {'en': True, 'bus': 0, 'res': '128x128', 'rot': 0, 'dc': 5, 'cs': 4},
+            'ssd': {'en': True, 'bus': 0, 'res': '128x64', 'col': 0, 'sda': 2, 'scl': 12},
+            'kb': 'minespclone',
+        },
+    },
+]
+
+
+def list_examples():
+    out = []
+    for ex in BUILTIN_EXAMPLES:
+        p = os.path.join(CHIP, ex['file'])
+        if os.path.isfile(p):
+            out.append({
+                'id': ex['id'],
+                'name': ex['name'],
+                'description': ex['description'],
+                'size': os.path.getsize(p),
+                'preset': ex.get('preset'),
+            })
+    return out
+
+
+def find_example(ex_id):
+    for ex in BUILTIN_EXAMPLES:
+        if ex['id'] == ex_id:
+            p = os.path.join(CHIP, ex['file'])
+            if os.path.isfile(p):
+                return ex, p
+    return None, None
+
+
 def make_handler(hub, emu, port, workdir):
     page = os.path.join(HERE, 'index.html')
     allowed_hosts = {'127.0.0.1:%d' % port, 'localhost:%d' % port}
@@ -611,7 +651,9 @@ def make_handler(hub, emu, port, workdir):
                     hub.remove(q)
                     self.close_connection = True
             elif path == '/api/state':
-                self._json(200, {'image': hub.snap.get('image'), 'profiles': list(PROFILES)})
+                self._json(200, {'image': hub.snap.get('image'), 'profiles': list(PROFILES), 'examples': list_examples()})
+            elif path == '/api/examples':
+                self._json(200, {'examples': list_examples()})
             elif path == '/api/flash':
                 self._download_flash(urllib.parse.parse_qs(u.query).get('sha', [''])[0])
             else:
@@ -755,6 +797,30 @@ def make_handler(hub, emu, port, workdir):
                 if warning:
                     reply['warning'] = warning
                 self._json(200, reply)
+            elif u.path == '/api/example':
+                try:
+                    req = json.loads(body or b'{}')
+                except ValueError:
+                    self._json(400, {'error': 'bad json'})
+                    return
+                ex, ex_path = find_example(str(req.get('id', '')))
+                if not ex:
+                    self._json(404, {'error': 'unknown example firmware'})
+                    return
+                with open(ex_path, 'rb') as f:
+                    fw = f.read()
+                if len(fw) < 16 or fw[0] != 0xE9:
+                    self._json(500, {'error': 'invalid example binary'})
+                    return
+                fsize = flash_size_from_header(fw[3])
+                sha = hashlib.sha256(fw).hexdigest()
+                binp, _, metap = emu.paths(sha)
+                atomic_write(binp, fw)
+                image = {'sha': sha, 'name': os.path.basename(ex_path), 'size': len(fw),
+                         'flash_size': fsize, 'profile': DEFAULT_PROFILE, 'elf': None}
+                atomic_write(metap, json.dumps(image).encode('utf-8'))
+                emu.start(image, fresh=bool(req.get('fresh', False)), flash=None)
+                self._json(200, {'ok': True, 'sha': sha, 'name': ex['name'], 'preset': ex.get('preset')})
             elif u.path == '/api/cmd':
                 try:
                     c = json.loads(body or b'{}')
