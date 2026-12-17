@@ -223,6 +223,34 @@ A heartfelt thank you to **[digitake](https://github.com/digitake)** for creatin
 
 ---
 
+### Screenshot Showcase
+
+Captured from this fork while building and checking each change (full history in [`CHANGELOG.md`](CHANGELOG.md)).
+
+| Web UI | Native SDL2 GUI |
+| :---: | :---: |
+| ![Web UI](docs/images/showcase/web-ui.png) | ![SDL2 GUI](docs/images/showcase/sdl-gui.png) |
+
+| Signals: Live | Signals: Record |
+| :---: | :---: |
+| ![Signals Live](docs/images/showcase/signals-live.png) | ![Signals Record](docs/images/showcase/signals-record.png) |
+
+| WASM build in the browser | Minespclone on SDL2 |
+| :---: | :---: |
+| ![WASM Minespclone](docs/images/showcase/wasm-minespclone.png) | ![SDL2 Minespclone](docs/images/showcase/sdl-minespclone.png) |
+
+| ST7735 colours before (RGB) | ST7735 colours after (BGR default) |
+| :---: | :---: |
+| ![Before](docs/images/showcase/before-patch-tft-colors.png) | ![After](docs/images/showcase/esp32-patch-tft-fixed.png) |
+
+Minespclone still boots to the same menu after each peripheral model landed:
+
+| HSPI master | I2S + SLC DMA | UART |
+| :---: | :---: | :---: |
+| ![HSPI](docs/images/showcase/hspi-minespclone.png) | ![I2S/SLC](docs/images/showcase/i2s-slc-minespclone.png) | ![UART](docs/images/showcase/uart-minespclone.png) |
+
+---
+
 ### What's Added on Top of Upstream
 
 - **Display Emulation (`ST7735` & `SSD1306`)**
@@ -248,6 +276,10 @@ A heartfelt thank you to **[digitake](https://github.com/digitake)** for creatin
 - **Flash Instruction Cache**
   - Cache misses stall the CPU for one SPI line read at the image's flash mode and speed, `Cache_Read_Disable` really unmaps flash (code that should be `IRAM_ATTR` crashes like on the chip), and the IRAM blocks given to the cache hold its lines. Details in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md#peripherals-and-time); `--icache off` restores ideal flash timing.
   - RTC block: a real ~150 kHz RTC counter with `SLP_VAL` match interrupt, and deep sleep that survives only RTC memory/registers and wakes on the RTC timer (`--gpio16-rst off` for boards without the GPIO16-RST wire). `make test` covers it in `tests/rtc.c`.
+- **Peripheral models**
+  - **HSPI** full master (MISO, duplex, addr/dummy phases, dual/quad, clock timing); **SPI0 flash chip** (QIO/QOUT/DIO/DOUT, status/QE/WEL, USR path); **sigma-delta** modulator; **I2S + SLC DMA** (`--i2s-out` / `--i2s-in`); **UART** with TX/RX FIFOs, frame timing, errors, loopback, flow control and autobaud; ROM `_UserExceptionVector` for bare-metal interrupts.
+- **WASM, ESP32 and virtual modules**
+  - Browser build deployed to GitHub Pages, ESP32 support through `esp-emu`, modular SPI TFT code, and a BGR default for ST7735. See [`CHANGELOG.md`](CHANGELOG.md).
 - **Contributor & Agent Guide (`AGENTS.md`)**
   - Added [`AGENTS.md`](AGENTS.md) documenting architecture, build/test commands, threading/synchronization invariants, and coding conventions for future contributors and AI coding agents.
 
