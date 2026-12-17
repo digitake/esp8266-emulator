@@ -25,6 +25,8 @@ original project, [`digitake/esp8266-emulator`](https://github.com/digitake/esp8
 | 8 | I2S and SLC DMA | 2026-12-17 23:07 |
 | 10 | UART timing, FIFOs, errors, flow control, autobaud | 2026-12-17 23:11 |
 | 11 | RTC block, deep sleep and timer wake | 2026-12-17 23:03 |
+| 17 | Split `soc.c` into per-peripheral components (refactor) | 2026-12-17 23:24 |
+| 16 | Flasher: load booted ROM in WASM/Pages build | 2026-12-17 23:20 |
 | 13 | Example firmware updated to Minespclone V64p | 2026-12-17 23:17 |
 | 14 | AGENTS.md toolchain section, web flasher | 2026-12-17 23:18 |
 | 12 | CHANGELOG.md and README screenshot showcase | 2026-12-17 23:18 |
@@ -81,7 +83,20 @@ Commit 6444c36 (2026-12-17T15:53:24Z).
 - `src/rom.c`: implements `_UserExceptionVector` (`0x40000050`) so bare-metal interrupt
   handlers work.
 
+## Refactor
+
+### PR #17: Split `soc.c` into per-peripheral components (merged 2026-12-17T23:24:33Z)
+Commits 95ff684, f0e525c (2026-12-17T23:22:11Z).
+- `src/soc.c` (about 2,770 to 360 lines) keeps the memory map, `peri_read`/`peri_write` dispatch, scheduler and reset.
+  Each peripheral now lives in `src/components/`: `uart`, `gpio`, `rtc`, `timers`, `watchdog`, `spi0_flash`, `hspi`,
+  `ssd1306`, `png_writer`, `dport_mac`, `icache`, `buzzer`, `logic_analyzer`. Shared arrays in `src/soc_internal.h`.
+- No behaviour change: Minespclone framebuffer, `--report` and UART log are byte-identical to the previous main.
+
 ## Examples and tooling
+
+### PR #16: Flasher loads the booted ROM in the WASM/Pages build (merged 2026-12-17T23:20:53Z)
+Commit e982a5b (2026-12-17T23:19:35Z).
+- In WASM mode `gui/index.html` stores the booted .bin in IndexedDB; `gui/flasher.html` offers it as "Load ROM from emulator" when no local server ROM exists.
 
 ### PR #14: AGENTS.md toolchain section and web flasher (merged 2026-12-17T23:18:15Z)
 Commit f506c5b (2026-12-17T23:17:52Z).
