@@ -212,15 +212,15 @@ A heartfelt thank you to **[digitake](https://github.com/digitake)** for creatin
 
 #### 80 MHz Logic Analyzer / Signals
 
-![80 MHz Logic Analyzer](docs/images/logic-analyzer.png)
+![80 MHz Logic Analyzer](docs/images/showcase/signals-record.png)
 
 #### Native SDL2 GUI & 9-Tab Debugger
 
-![Native SDL2 GUI and 9-Tab Debugger](docs/images/sdl2-debugger.png)
+![Native SDL2 GUI and 9-Tab Debugger](docs/images/showcase/sdl-debugger.png)
 
 #### Upgraded Local Web UI
 
-![Local Web UI with Displays, Audio, Controls, and Logic Analyzer](docs/images/web-ui-modules.png)
+![Local Web UI with Displays, Audio, Controls, and Logic Analyzer](docs/images/showcase/web-ui-v64p.png)
 
 ---
 
@@ -228,17 +228,17 @@ A heartfelt thank you to **[digitake](https://github.com/digitake)** for creatin
 
 Captured from this fork while building and checking each change (full history in [`CHANGELOG.md`](CHANGELOG.md)).
 
-| Web UI | Native SDL2 GUI |
+| Web UI (Minespclone V64p) | Native SDL2 GUI (Minespclone V64p) |
 | :---: | :---: |
-| ![Web UI](docs/images/showcase/web-ui.png) | ![SDL2 GUI](docs/images/showcase/sdl-gui.png) |
+| ![Web UI](docs/images/showcase/web-ui-v64p.png) | ![SDL2 GUI](docs/images/showcase/sdl-gui-menu.png) |
 
 | Signals: Live | Signals: Record |
 | :---: | :---: |
 | ![Signals Live](docs/images/showcase/signals-live.png) | ![Signals Record](docs/images/showcase/signals-record.png) |
 
-| WASM build in the browser | Minespclone on SDL2 |
+| WASM build in the browser | SDL2 debugger (Dis tab) |
 | :---: | :---: |
-| ![WASM Minespclone](docs/images/showcase/wasm-minespclone.png) | ![SDL2 Minespclone](docs/images/showcase/sdl-minespclone.png) |
+| ![WASM Minespclone](docs/images/showcase/wasm-minespclone.png) | ![SDL2 debugger](docs/images/showcase/sdl-debugger.png) |
 
 | ST7735 colours before (RGB) | ST7735 colours after (BGR default) |
 | :---: | :---: |
@@ -285,7 +285,7 @@ Minespclone still boots to the same menu after each peripheral model landed:
 - **Code layout**
   - `src/soc.c` keeps only the memory map, dispatch, scheduler and reset; each peripheral lives in `src/components/`. Run `make test` for the unit tests and `make check` for the full suite.
 - **New command-line options**
-  - `--icache`, `--flash-qe`, `--gpio16-rst`, `--i2s-out` / `--i2s-in`, `--ssd1306-*` and `--st7735-*` (pins, size, rotation, PNG/PPM output).
+  - `--icache`, `--flash-qe`, `--gpio16-rst`, `--i2s-out` / `--i2s-in`, `--ssd1306-*` and `--st7735-*` (pins, size, rotation, PNG/PPM output); run the emulator with `--help` for the full list.
 - **WASM, ESP32 and virtual modules**
   - Browser build deployed to GitHub Pages, ESP32 support through `esp-emu`, modular SPI TFT code, and a BGR default for ST7735. See [`CHANGELOG.md`](CHANGELOG.md).
 - **Contributor & Agent Guide (`AGENTS.md`)**
