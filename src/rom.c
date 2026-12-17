@@ -533,7 +533,10 @@ FN(r_spi_write) {
 }
 FN(r_spi_erase_sector) { if (A2 > UINT32_MAX / 0x1000u) { RET(1); return; } RET(spi_flash_erase(A2 * 0x1000u, 0x1000)); }
 FN(r_spi_erase_block)  { if (A2 > UINT32_MAX / 0x10000u) { RET(1); return; } RET(spi_flash_erase(A2 * 0x10000u, 0x10000)); }
-FN(r_spi_read_status)  { hle_wr32(A3, 0); RET(0); }
+FN(r_spi_read_status)  { hle_wr32(0x60000200, 1u << 27); hle_wr32(A3, hle_rd32(0x60000210)); RET(0); }
+FN(r_spi_write_enable) { hle_wr32(0x60000200, 1u << 30); RET(0); }
+FN(r_spi_write_status) { hle_wr32(0x60000228, A3); hle_wr32(0x60000200, 1u << 26); RET(0); }
+FN(r_spi_enable_qmode) { soc_flash_set_qe(true); RET(0); }
 FN(r_spi_ok)           { RET(0); }
 // Register sequences of ROM Cache_Read_Enable (0x40004678) / Cache_Read_Disable (0x400047F0) as decompiled in
 // pvvx/esp8266web info/libs/bios/SpiFlash.c. DPORT 0x0C: bit 0 flush, bit 8 read enable, bits 24/25 odd/even 1 MiB,
@@ -726,10 +729,10 @@ static const rom_entry_t rom_table[] = {
     { 0x400039d8, "uart_div_modify", r_uart_div_modify },
     { 0x40003a14, "Uart_Init", r_uart_init },
     { 0x400043c8, "SPI_read_status", r_spi_read_status },
-    { 0x40004400, "SPI_write_status", r_spi_ok },
-    { 0x4000443c, "SPI_write_enable", r_spi_ok },
+    { 0x40004400, "SPI_write_status", r_spi_write_status },
+    { 0x4000443c, "SPI_write_enable", r_spi_write_enable },
     { 0x4000448c, "Wait_SPI_Idle", r_spi_ok },
-    { 0x400044c0, "Enable_QMode", r_spi_ok },
+    { 0x400044c0, "Enable_QMode", r_spi_enable_qmode },
     { 0x40004678, "Cache_Read_Enable", r_cache_read_enable },
     { 0x400047f0, "Cache_Read_Disable", r_cache_read_disable },
     { 0x400049b4, "SPIEraseBlock", r_spi_erase_block },

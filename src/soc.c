@@ -1,5 +1,6 @@
 // ESP8266 memory map and peripheral register models.
 #include "emu.h"
+#include "components/spi_flash_chip.h"
 #include <string.h>
 #include <stdio.h>
 #include <math.h>
@@ -143,11 +144,37 @@ static int gpio_func_of(int pin) { return (pin == 0 || pin == 2 || pin == 4 || p
 // floating (no pull-up: what the board's own resistors make of it is hardware-dependent), 'u' UART/other function.
 static char mode_now[17];
 
+// Sigma-delta modulator (GPIO_SIGMA_DELTA 0x60000368: bit 16 enable, 15:8 prescaler, 7:0 signed target). It clocks at
+// 80 MHz / (prescaler + 1) and feeds every pin whose GPIO_PINx bit 0 (SOURCE) is set. Density is (target + 128) / 256,
+// produced by an 8-bit accumulator whose carry is the output bit (info/ in pvvx/esp8266web, TRM GPIO chapter).
+#define SD_REG (peri[(0x300 + 0x68) / 4])
+static uint64_t sd_ref;            // tick the accumulator was last cleared at
+
+static int sd_enabled(void) { return (SD_REG >> 16) & 1; }
+static int sd_density(void) { return (int)(int8_t)(SD_REG & 0xFF) + 128; }          // 0..255 of 256
+static int pin_on_sd(int pin) { return pin < 16 && sd_enabled() && (gpio_pin[pin] & 1); }
+
+// Exact output bit at an emulated tick: one modulator clock = 2 * (prescaler + 1) ticks of the 160 MHz timebase.
+int soc_sd_bit_at(uint64_t tick)
+{
+    uint64_t period = 2ull * (((SD_REG >> 8) & 0xFF) + 1);
+    uint64_t n = tick > sd_ref ? (tick - sd_ref) / period : 0;
+    uint64_t d = (uint64_t)sd_density();
+    return (int)(((n * d) >> 8) - (n ? (((n - 1) * d) >> 8) : 0));
+}
+
+// Duty in percent when the pin is driven by the modulator, else -1.
+int soc_sd_duty(int pin)
+{
+    if (pin < 0 || pin > 15 || !pin_on_sd(pin)) return -1;
+    return (sd_density() * 100 + 128) / 256;
+}
+
 static char pin_mode(int pin)
 {
     if (pin == 16) return (gp16_en & 1) ? 'o' : 'z';
     if (pin_func(pin) != gpio_func_of(pin)) return 'u';
-    if (gpio_en >> pin & 1) return 'o';
+    if (gpio_en >> pin & 1) return pin_on_sd(pin) ? 's' : 'o';
     return (peri[(0x800 + iomux_off[pin]) / 4] & 0x80) ? 'p' : 'z';
 }
 
@@ -165,7 +192,7 @@ static int pin_level(int pin)
     }
     int is_gpio = pin_func(pin) == gpio_func_of(pin);
     if (is_gpio && (gpio_en >> pin & 1)) {
-        int out = (gpio_out >> pin) & 1;
+        int out = pin_on_sd(pin) ? sd_density() >= 128 : (gpio_out >> pin) & 1;   // averaged level; exact bits: soc_sd_bit_at
         if (out && (gpio_pin[pin] & (1u << 2))) return ext_level[pin] >= 0 ? ext_level[pin] : 1;
         return out;
     }
@@ -258,6 +285,7 @@ static void gpio_write(uint32_t off, uint32_t v)
     default:
         if (off >= 0x28 && off < 0x68) { gpio_pin[(off - 0x28) / 4] = v; break; }
         peri[(0x300 + off) / 4] = v;
+        if (off == 0x68) { sd_ref = E.tick; pins_dirty = 1; break; }
         return;
     }
     gpio_eval();
@@ -442,35 +470,121 @@ uint32_t spi_flash_erase(uint32_t addr, uint32_t n)
 }
 
 #define SPI0 (0x200 / 4)
+#define SPI0_CTRL_REG  (SPI0 + 2)
+#define SPI0_USER_REG  (SPI0 + 7)
+static flash_chip_t flash_chip;
+
+// SPI_CTRL read-mode bits -> opcode and lane counts the ESP8266 SPI0 uses for the READ command and the AHB cache.
+static void spi0_read_mode(uint32_t ctrl, uint8_t *op, int *al, int *dl, int *addr_bits, int *dummy)
+{
+    if (ctrl & (1u << 24))      { *op = 0xEB; *al = 4; *dl = 4; *addr_bits = 32; *dummy = 4; }   // QIO: 24 + 8 mode bits
+    else if (ctrl & (1u << 20)) { *op = 0x6B; *al = 1; *dl = 4; *addr_bits = 24; *dummy = 8; }   // QOUT
+    else if (ctrl & (1u << 23)) { *op = 0xBB; *al = 2; *dl = 2; *addr_bits = 32; *dummy = 0; }   // DIO: 24 + 8 mode bits
+    else if (ctrl & (1u << 14)) { *op = 0x3B; *al = 1; *dl = 2; *addr_bits = 24; *dummy = 8; }   // DOUT
+    else if (ctrl & (1u << 13)) { *op = 0x0B; *al = 1; *dl = 1; *addr_bits = 24; *dummy = 8; }   // FASTRD
+    else                        { *op = 0x03; *al = 1; *dl = 1; *addr_bits = 24; *dummy = 0; }
+}
+
+bool soc_flash_qe(void) { return (flash_chip.sr2 & FLASH_SR2_QE) != 0; }
+void soc_flash_set_qe(bool on) { if (on) flash_chip.sr2 |= FLASH_SR2_QE; else flash_chip.sr2 &= (uint8_t)~FLASH_SR2_QE; }
+uint32_t soc_flash_status(void) { return flash_chip.sr1 | (flash_chip.wel ? 2u : 0) | ((uint32_t)flash_chip.sr2 << 8); }
+
+// ROM SPIFlashCnfig(): SPI_CTRL gets RESANDRES|SHARE_BUS|WP_REG, the mode bit for the image header's flash mode, and
+// the clock divider (0x1000 = 80 MHz, else 0x0101/0x0202/0x0313 for 40/26.7/20 MHz).
+static void spi0_init_from_header(void)
+{
+    uint32_t mode = E.flash && E.flash_size > 3 ? E.flash[2] : 2, freq = E.flash && E.flash_size > 3 ? E.flash[3] & 15u : 0;
+    static const uint32_t mode_bit[4] = { 1u << 24, 1u << 20, 1u << 23, 1u << 14 };
+    uint32_t f = freq == 0xF ? 1 : freq == 1 ? 3 : freq == 2 ? 4 : 2;
+    uint32_t ctrl = 0x288000u | mode_bit[mode < 4 ? mode : 2];
+    ctrl |= f == 1 ? 0x1000u : (((f - 1) << 8) + f + (((f >> 1) - 1) << 4) - 1);
+    peri[SPI0_CTRL_REG] = ctrl;
+    peri[SPI0_USER_REG] = 4;                                 // SPI_CS_SETUP
+    flash_chip_reset(&flash_chip, mode < 2);                 // the boot ROM enables QE for QIO/QOUT images
+}
+
+static void spi0_w_put(const uint8_t *b, uint32_t n, bool high)
+{
+    uint32_t base = SPI0 + 16 + (high ? 8 : 0);
+    for (uint32_t i = 0; i < n && i < 64; i++) {
+        uint32_t sh = (i & 3) * 8;
+        peri[base + i / 4] = (peri[base + i / 4] & ~(0xFFu << sh)) | ((uint32_t)b[i] << sh);
+    }
+}
+static void spi0_w_get(uint8_t *b, uint32_t n, bool high)
+{
+    uint32_t base = SPI0 + 16 + (high ? 8 : 0);
+    for (uint32_t i = 0; i < n && i < 64; i++) b[i] = (uint8_t)(peri[base + i / 4] >> ((i & 3) * 8));
+}
+
+// SPI_USR: command / address / dummy / MOSI / MISO phases per SPI_USER and SPI_USER1/2, lanes per SPI_CTRL and SPI_USER.
+static void spi0_user(void)
+{
+    uint32_t user = peri[SPI0 + 7], user1 = peri[SPI0 + 8], user2 = peri[SPI0 + 9], ctrl = peri[SPI0 + 2];
+    uint8_t op = 0xFF, mosi[64], miso[64];
+    bool have_cmd = (user >> 31) & 1;
+    if (have_cmd) op = (uint8_t)(user2 & 0xFF);
+    int abits = (user & (1u << 30)) ? (int)(user1 >> 26) + 1 : 0;
+    uint32_t addr = abits ? (peri[SPI0 + 1] >> (32 - abits)) : 0;
+    int dummy = (user & (1u << 29)) ? (int)(user1 & 0xFF) + 1 : 0;
+    uint32_t nmosi = (user & (1u << 27)) ? (((user1 >> 17) & 0x1FF) + 8) / 8 : 0;
+    uint32_t nmiso = (user & (1u << 28)) ? (((user1 >> 8) & 0x1FF) + 8) / 8 : 0;
+    if (nmosi > 64) nmosi = 64;
+    if (nmiso > 64) nmiso = 64;
+    spi0_w_get(mosi, nmosi, (user >> 25) & 1);
+    // Master lanes: FWRITE_* in SPI_USER shape what the master drives, the read-mode bits in SPI_CTRL what it samples.
+    int al = (user & (1u << 15)) ? 4 : (user & (1u << 14)) ? 2 : 1;
+    int dl = (ctrl & ((1u << 24) | (1u << 20))) ? 4 : (ctrl & ((1u << 23) | (1u << 14))) ? 2 : 1;
+    if (nmosi && !nmiso) dl = (user & ((1u << 15) | (1u << 13))) ? 4 : (user & ((1u << 14) | (1u << 12))) ? 2 : 1;
+    if (ctrl & (1u << 24)) al = 4; else if (ctrl & (1u << 23)) al = 2;
+    memset(miso, 0xFF, sizeof miso);
+    if (have_cmd) flash_chip_xfer(&flash_chip, op, addr, abits, al, dummy, dl, mosi, nmosi, miso, nmiso);
+    if (nmiso) spi0_w_put(miso, nmiso, (user >> 24) & 1);
+}
+
 void soc_flash_command(uint32_t cmd)
 {
     uint32_t addr = peri[SPI0 + 1] & 0xFFFFFF, len = peri[SPI0 + 1] >> 24;
-    uint8_t buf[64];
+    uint32_t ctrl = peri[SPI0 + 2];
+    uint8_t buf[64], out[64];
     if (len > 64) len = 64;
-    if (cmd & (1u << 31)) {                                 // READ
-        memset(buf, 0, sizeof buf);
-        spi_flash_read(addr, buf, len);
-        memcpy(&peri[SPI0 + 16], buf, 64);
-    } else if (cmd & (1u << 28)) {                          // RDID
-        peri[SPI0 + 16] = E.flash_id;
-    } else if (cmd & (1u << 27)) {                          // RDSR
-        peri[SPI0 + 4] = 0;
-        peri[SPI0 + 16] = 0;
-    } else if (cmd & (1u << 25)) {                          // PP
-        memcpy(buf, &peri[SPI0 + 16], 64);
-        spi_flash_write(addr, buf, len);
-    } else if (cmd & (1u << 24)) {                          // SE
-        spi_flash_erase(addr & ~0xFFFu, 0x1000);
-    } else if (cmd & (1u << 23)) {                          // BE
-        spi_flash_erase(addr & ~0xFFFFu, 0x10000);
-    } else if (cmd & (1u << 22)) {                          // CE
-        spi_flash_erase(0, E.flash_size);
-    } else if (cmd & (1u << 18)) {                          // USR: user-defined command
-        uint32_t op = peri[SPI0 + 9] & 0xFFFF;              // SPI_USER2 command value
-        if (op == 0x9F) peri[SPI0 + 16] = E.flash_id;
-        else if (op == 0x05 || op == 0x35 || op == 0x15) peri[SPI0 + 16] = 0;
-        else if (op == 0x03 || op == 0x0B) { memset(buf, 0, sizeof buf); spi_flash_read(addr, buf, 64); memcpy(&peri[SPI0 + 16], buf, 64); }
+    if (cmd & (1u << 31)) {                                 // READ: opcode and lanes from SPI_CTRL
+        uint8_t op; int al, dl, ab, dm;
+        spi0_read_mode(ctrl, &op, &al, &dl, &ab, &dm);
+        memset(out, 0, sizeof out);
+        flash_chip_xfer(&flash_chip, op, addr, ab, al, dm, dl, NULL, 0, out, len);
+        spi0_w_put(out, 64, false);
     }
+    if (cmd & (1u << 30)) flash_chip_xfer(&flash_chip, 0x06, 0, 0, 1, 0, 1, NULL, 0, out, 0);   // WREN
+    if (cmd & (1u << 29)) flash_chip_xfer(&flash_chip, 0x04, 0, 0, 1, 0, 1, NULL, 0, out, 0);   // WRDI
+    if (cmd & (1u << 28)) {                                 // RDID: manufacturer in the low byte of W0
+        flash_chip_xfer(&flash_chip, 0x9F, 0, 0, 1, 0, 1, NULL, 0, out, 3);
+        peri[SPI0 + 16] = out[0] | (out[1] << 8) | ((uint32_t)out[2] << 16);
+    }
+    if (cmd & (1u << 27)) {                                 // RDSR: SPI_RD_STATUS; with TWO_BYTE_STATUS_EN also SR2
+        uint8_t s1, s2;
+        flash_chip_xfer(&flash_chip, 0x05, 0, 0, 1, 0, 1, NULL, 0, &s1, 1);
+        flash_chip_xfer(&flash_chip, 0x35, 0, 0, 1, 0, 1, NULL, 0, &s2, 1);
+        peri[SPI0 + 4] = s1 | ((ctrl & (1u << 22)) ? (uint32_t)s2 << 8 : 0);
+    }
+    if (cmd & (1u << 26)) {                                 // WRSR: SPI_WR_STATUS
+        uint32_t st = peri[SPI0 + 10];
+        buf[0] = (uint8_t)st; buf[1] = (uint8_t)(st >> 8);
+        flash_chip_xfer(&flash_chip, 0x01, 0, 0, 1, 0, 1, buf, (ctrl & (1u << 22)) ? 2 : 1, out, 0);
+    }
+    if (cmd & (1u << 25)) {                                 // PP: up to 64 bytes from W0
+        spi0_w_get(buf, len, false);
+        flash_chip_xfer(&flash_chip, 0x02, addr, 24, 1, 0, 1, buf, len, out, 0);
+    }
+    if (cmd & (1u << 24)) flash_chip_xfer(&flash_chip, 0x20, addr, 24, 1, 0, 1, NULL, 0, out, 0);   // SE
+    if (cmd & (1u << 23)) flash_chip_xfer(&flash_chip, 0xD8, addr, 24, 1, 0, 1, NULL, 0, out, 0);   // BE
+    if (cmd & (1u << 22)) flash_chip_xfer(&flash_chip, 0xC7, 0, 0, 1, 0, 1, NULL, 0, out, 0);       // CE
+    if (cmd & (1u << 21)) flash_chip_xfer(&flash_chip, 0xB9, 0, 0, 1, 0, 1, NULL, 0, out, 0);       // DP
+    if (cmd & (1u << 20)) {                                 // RES: electronic signature in W0
+        flash_chip_xfer(&flash_chip, 0xAB, 0, 0, 1, 0, 1, NULL, 0, out, 1);
+        peri[SPI0 + 16] = out[0];
+    }
+    if (cmd & (1u << 18)) spi0_user();
     peri[SPI0] = 0;
 }
 
@@ -487,63 +601,178 @@ void soc_hspi_stats(uint64_t *tx_bytes, uint64_t *pixels)
 
 static void soc_i2c_feed(int sda, int scl);
 static int  soc_fdual_ssd_map(void);
+static void hspi_done(void);
+// ---- HSPI master engine ----
+// Register map and bit meanings follow pvvx/esp8266web include/hw/spi_register.h. A USR transaction runs
+// COMMAND -> ADDR -> DUMMY -> (MOSI then MISO, or MOSI+MISO together with DOUTDIN). Command and address go out
+// MSB first (ADDR is left aligned in SPI_ADDR); data comes from / goes to W0..W15 (W8.. with *_HIGHPART) using
+// WR/RD_BIT_ORDER (CTRL bits 26/25) and WR/RD_BYTE_ORDER (USER bits 11/10). Widths: DUAL/DIO = 2, QUAD/QIO = 4
+// (USER bits 12..15 for writes, CTRL bits 14/20/23/24 for reads). The transfer takes
+// beats * 2 * (CLKDIV_PRE+1)(CLKCNT_N+1) ticks (160 ticks/us, APB 80 MHz), or 2 ticks/beat with CLK_EQU_SYSCLK
+// (SPI_CLOCK bit 31 or GPIO_MUX_CFG bit 9); SPI_USR stays set in SPI_CMD until then.
+#define H_CMD    0
+#define H_ADDR   1
+#define H_CTRL   2
+#define H_CTRL2  5
+#define H_CLOCK  6
+#define H_USER   7
+#define H_USER1  8
+#define H_USER2  9
+#define H_SLAVE  12
+#define H_W0     16
+#define HSPI_MAXBITS 640
+
+static soc_hspi_slave_fn hspi_slave_fn;
+static void *hspi_slave_ctx;
+static uint64_t hspi_busy_until;
+
+void soc_hspi_set_slave(soc_hspi_slave_fn fn, void *ctx) { hspi_slave_fn = fn; hspi_slave_ctx = ctx; }
+
+static uint32_t hspi_beat_in(int phase, uint32_t out, int width)
+{
+    if (hspi_slave_fn) return hspi_slave_fn(hspi_slave_ctx, phase, out, width) & ((1u << width) - 1);
+    return pin_level(12) ? (1u << width) - 1 : 0;      // no slave: MISO (GPIO12) as the pin reads
+}
+
+static uint64_t hspi_clk_ticks(void)
+{
+    uint32_t clk = peri[SPI1 + H_CLOCK];
+    if ((clk & (1u << 31)) || (peri[0x800 / 4] & (1u << 9))) return 2;
+    uint64_t pre = ((clk >> 18) & 0x1FFF) + 1, n = ((clk >> 12) & 0x3F) + 1;
+    return 2 * pre * n;
+}
+
+static inline int hspi_get_bit(int k, bool byte_be, bool lsb, int base_words)
+{
+    int i = k >> 3, w = i >> 2, sh = byte_be ? (3 - (i & 3)) * 8 : (i & 3) * 8;
+    if (base_words + w >= 16) return 0;
+    uint8_t b = (uint8_t)(peri[SPI1 + H_W0 + base_words + w] >> sh);
+    return (b >> (lsb ? (k & 7) : 7 - (k & 7))) & 1;
+}
+
+static inline void hspi_put_bit(int k, int v, bool byte_be, bool lsb, int base_words)
+{
+    int i = k >> 3, w = i >> 2, sh = byte_be ? (3 - (i & 3)) * 8 : (i & 3) * 8;
+    if (base_words + w >= 16) return;
+    uint32_t *r = &peri[SPI1 + H_W0 + base_words + w];
+    uint32_t m = 1u << (sh + (lsb ? (k & 7) : 7 - (k & 7)));
+    *r = v ? (*r | m) : (*r & ~m);
+}
+
+// Drive nb bits (one per array entry, MSB first) at the given width; returns received bits in rx[] if non-NULL.
+// Width-1 phases are also decoded to bytes for the attached TFT / OLED.
+static uint64_t hspi_phase(int phase, const uint8_t *tx, uint8_t *rx, int nb, int width, bool feed, bool fdual,
+                           int fdual_ssd, int st_active, int st_dc, int ssd_active, int ssd_dc)
+{
+    uint64_t beats = 0;
+    uint32_t acc = 0; int nacc = 0;
+    for (int k = 0; k < nb; k += width, beats++) {
+        uint32_t out = 0;
+        for (int j = 0; j < width; j++) out = (out << 1) | ((k + j < nb && tx) ? tx[k + j] : 0);
+        uint32_t in = hspi_beat_in(phase, out, width);
+        if (rx) for (int j = 0; j < width && k + j < nb; j++) rx[k + j] = (in >> (width - 1 - j)) & 1;
+        if (!feed) continue;
+        if (width == 1) {
+            acc = (acc << 1) | out; nacc++;
+            if (nacc == 8) {
+                hspi_tx_bytes++;
+                if (st_active) tft_spi_feed_byte((uint8_t)acc, st_dc);
+                if (ssd_active) ssd1306_spi_byte((uint8_t)acc, ssd_dc);
+                acc = 0; nacc = 0;
+            }
+        } else if (width == 2 && fdual) {           // 2 bits/clock: high bit -> GPIO12 (MISO), low -> GPIO13 (MOSI)
+            int miso_lv = (out >> 1) & 1, mosi_lv = out & 1;
+            if (fdual_ssd == 1)      soc_i2c_feed(mosi_lv, miso_lv);   // SDA=13, SCL=12
+            else if (fdual_ssd == 2) soc_i2c_feed(miso_lv, mosi_lv);   // SDA=12, SCL=13 (swapped)
+            if ((k & 7) == 6) hspi_tx_bytes++;
+        }
+    }
+    if (feed && width == 1 && nacc) {              // partial byte: pad with zeros
+        acc <<= 8 - nacc;
+        hspi_tx_bytes++;
+        if (st_active) tft_spi_feed_byte((uint8_t)acc, st_dc);
+        if (ssd_active) ssd1306_spi_byte((uint8_t)acc, ssd_dc);
+    }
+    return beats;
+}
+
 void soc_hspi_command(uint32_t cmd)
 {
     if (!(cmd & (1u << 18))) return; // SPIUSR / SPIBUSY
-    uint32_t user  = peri[SPI1 + (0x1C / 4)];
-    uint32_t user1 = peri[SPI1 + (0x20 / 4)];
-    uint32_t user2 = peri[SPI1 + (0x24 / 4)];
+    uint32_t ctrl  = peri[SPI1 + H_CTRL];
+    uint32_t user  = peri[SPI1 + H_USER];
+    uint32_t user1 = peri[SPI1 + H_USER1];
+    uint32_t user2 = peri[SPI1 + H_USER2];
     int st_dc = 1;
     bool st_active = tft_spi_hspi_active(gpio_out, &st_dc);
-
     extern bool ssd_hspi_active_check(int *dc_out);
     int ssd_dc_val = 1;
     bool ssd_active = ssd_hspi_active_check(&ssd_dc_val);
+    bool fdual = (user & (1u << 12)) != 0;                 // SPI_FWRITE_DUAL
+    int  fdual_ssd = fdual ? soc_fdual_ssd_map() : 0;
+#define PH(ph, tx, rx, nb, w, feed) hspi_phase(ph, tx, rx, nb, w, feed, fdual && (ph) == HSPI_PH_DATA, fdual_ssd, st_active, st_dc, ssd_active, ssd_dc_val)
 
-    if (user & (1u << 31)) { // USR_COMMAND
-        int cbits = (int)((user2 >> 28) & 0xFu) + 1;
-        int cbytes = (cbits + 7) / 8;
-        uint32_t cval = user2 & 0xFFFFu;
-        for (int i = 0; i < cbytes; i++) {
-            uint8_t b = (uint8_t)((cval >> (i * 8)) & 0xFFu);
-            hspi_tx_bytes++;
-            if (st_active) tft_spi_feed_byte(b, st_dc);
-            if (ssd_active) ssd1306_spi_byte(b, ssd_dc_val);
+    static uint8_t tx[HSPI_MAXBITS], rx[HSPI_MAXBITS];
+    uint64_t beats = 0;
+    if (user & (1u << 5)) beats += (peri[SPI1 + H_CTRL2] & 0xF) + 1;          // CS_SETUP: setup_time + 1
+    if (user & (1u << 31)) {                                                  // USR_COMMAND, 1 bit/clock
+        int n = (int)((user2 >> 28) & 0xFu) + 1;
+        for (int i = 0; i < n; i++) tx[i] = (user2 >> (n - 1 - i)) & 1;
+        beats += PH(HSPI_PH_CMD, tx, NULL, n, 1, true);
+    }
+    if (user & (1u << 30)) {                                                  // USR_ADDR (left aligned in SPI_ADDR)
+        int n = (int)((user1 >> 26) & 0x3Fu) + 1;
+        if (n > 32) n = 32;
+        uint32_t a = peri[SPI1 + H_ADDR];
+        for (int i = 0; i < n; i++) tx[i] = (a >> (31 - i)) & 1;
+        int w = (user & (1u << 15)) ? 4 : (user & (1u << 14)) ? 2 : 1;        // FWRITE_QIO / FWRITE_DIO
+        beats += PH(HSPI_PH_ADDR, tx, NULL, n, w, w == 1);
+    }
+    if (user & (1u << 29)) beats += ((user1 & 0xFFu) + 1);                    // USR_DUMMY: dummy cycles
+    bool wr_be = (user & (1u << 11)) != 0, rd_be = (user & (1u << 10)) != 0;
+    bool wr_lsb = (ctrl & (1u << 26)) != 0, rd_lsb = (ctrl & (1u << 25)) != 0;
+    int  mosi_base = (user & (1u << 25)) ? 8 : 0, miso_base = (user & (1u << 24)) ? 8 : 0;
+    bool duplex = (user & 1u) != 0;
+    int  rw = (ctrl & (1u << 24)) ? 4 : (ctrl & (1u << 20)) ? 4 : (ctrl & (1u << 23)) ? 2 : (ctrl & (1u << 14)) ? 2 : 1;
+    int  ww = (user & ((1u << 15) | (1u << 13))) ? 4 : (user & ((1u << 14) | (1u << 12))) ? 2 : 1;
+    int  nm = 0, nr = 0;
+    if (user & (1u << 27)) {                                                  // USR_MOSI
+        nm = (int)((user1 >> 17) & 0x1FFu) + 1;
+        if (nm > HSPI_MAXBITS) nm = HSPI_MAXBITS;
+        for (int i = 0; i < nm; i++) tx[i] = (uint8_t)hspi_get_bit(i, wr_be, wr_lsb, mosi_base);
+    }
+    if (user & (1u << 28)) {
+        nr = (int)((user1 >> 8) & 0x1FFu) + 1;
+        if (nr > HSPI_MAXBITS) nr = HSPI_MAXBITS;
+    }
+    if (nm && duplex) {                          // DOUTDIN: MISO is sampled during the MOSI phase and overwrites the buffer
+        beats += PH(HSPI_PH_DATA, tx, rx, nm, ww, ww == 1 || fdual);
+        for (int i = 0; i < nm; i++) hspi_put_bit(i, rx[i], rd_be, rd_lsb, miso_base);
+    } else {
+        if (nm) beats += PH(HSPI_PH_DATA, tx, NULL, nm, ww, ww == 1 || fdual);
+        if (nr) {
+            memset(tx, 0, (size_t)nr);
+            beats += PH(HSPI_PH_READ, tx, rx, nr, rw, false);
+            for (int i = 0; i < nr; i++) hspi_put_bit(i, rx[i], rd_be, rd_lsb, miso_base);
         }
     }
-    if (user & (1u << 27)) { // USR_MOSI
-        int mbits = (int)((user1 >> 17) & 0x1FFu) + 1;
-        int mbytes = (mbits + 7) / 8;
-        if (mbytes > 64) mbytes = 64;
-        bool wr_be = (user & (1u << 25)) != 0;
-        bool fdual = (user & (1u << 12)) != 0; // SPI_FWRITE_DUAL: 2 bits/clock (MSB->MISO/GPIO12, LSB->MOSI/GPIO13)
-        int  fdual_ssd = fdual ? soc_fdual_ssd_map() : 0;
-        int  bits_left = mbits;
-        for (int i = 0; i < mbytes; i++) {
-            uint32_t w = peri[SPI1 + 16 + (i / 4)];
-            int shift = wr_be ? ((3 - (i & 3)) * 8) : ((i & 3) * 8);
-            uint8_t b = (uint8_t)((w >> shift) & 0xFFu);
-            hspi_tx_bytes++;
-            if (fdual) {
-                int pairs = (bits_left >= 8) ? 4 : ((bits_left + 1) / 2);
-                for (int k = 0; k < pairs; k++) {
-                    int pair = (b >> (6 - k * 2)) & 3;
-                    int miso_lv = (pair >> 1) & 1; // GPIO12 (D6) = high bit of pair
-                    int mosi_lv = pair & 1;        // GPIO13 (D7) = low bit of pair
-                    if (fdual_ssd == 1)      soc_i2c_feed(mosi_lv, miso_lv); // SDA=13, SCL=12
-                    else if (fdual_ssd == 2) soc_i2c_feed(miso_lv, mosi_lv); // SDA=12, SCL=13 (swapped)
-                }
-                bits_left -= 8;
-            } else {
-                if (st_active) tft_spi_feed_byte(b, st_dc);
-                if (ssd_active) ssd1306_spi_byte(b, ssd_dc_val);
-            }
-        }
-    }
-    peri[SPI1] &= ~(1u << 18); // transfer complete immediately
+#undef PH
+    if (user & (1u << 4)) beats += ((peri[SPI1 + H_CTRL2] >> 4) & 0xF) + 1;   // CS_HOLD: hold_time + 1
+    uint64_t start = E.tick > hspi_busy_until ? E.tick : hspi_busy_until;
+    hspi_busy_until = start + beats * hspi_clk_ticks();
+    if (hspi_busy_until <= E.tick) { hspi_done(); return; }
+    peri[SPI1 + H_CMD] |= (1u << 18);              // SPI_USR stays set until the clocks have run
+    soc_schedule();
 }
 
-
+// Called from the scheduler once the transfer's clocks have elapsed.
+static void hspi_done(void)
+{
+    hspi_busy_until = 0;
+    peri[SPI1 + H_CMD] &= ~(1u << 18);
+    peri[SPI1 + H_SLAVE] |= 1u << 4;               // SPI_TRANS_DONE
+    if (peri[SPI1 + H_SLAVE] & (1u << 9)) irq_raise_edge(INUM_SPI);   // SPI_TRANS_DONE_EN
+}
 
 // ---- Bit-banged I2C + Virtual SSD1306 (Rev 1.5) 128x64 OLED Display ----
 #define SSD1306_MAX_W 128
@@ -1267,6 +1496,7 @@ static uint32_t peri_read(uint32_t off)
     if (off >= 0x300 && off < 0x400) return gpio_read(off - 0x300);
     if (off >= 0x600 && off < 0x700) return timer_read(off - 0x600);
     switch (off) {
+    case 0x100: return (peri[off / 4] & ~(1u << 18)) | ((hspi_busy_until && E.tick < hspi_busy_until) ? (1u << 18) : 0);   // SPI1 CMD: SPI_USR while clocking
     case 0x768: return gp16_out;
     case 0x774: return gp16_en;
     case 0x78C: return (level_now >> 16) & 1;
@@ -1317,9 +1547,12 @@ void icache_flush(void)
 static uint32_t icache_miss_ticks(void)
 {
     static const uint32_t clocks[4] = { 8 + 6 + 2 + 4 + 64, 8 + 24 + 8 + 64, 8 + 12 + 4 + 128, 8 + 24 + 8 + 128 };
-    uint32_t mode = E.flash && E.flash_size > 3 ? E.flash[2] : 2, freq = E.flash && E.flash_size > 3 ? E.flash[3] & 15u : 0;
-    uint32_t ticks_per_clk = freq == 0xF ? 2 : freq == 1 ? 6 : freq == 2 ? 8 : 4;
-    return clocks[mode < 4 ? mode : 2] * ticks_per_clk;
+    // Mode and clock come from SPI0_CTRL, which the boot ROM set from the header and the guest may have changed.
+    uint32_t ctrl = peri[SPI0_CTRL_REG];
+    uint32_t mode = (ctrl & (1u << 24)) ? 0 : (ctrl & (1u << 20)) ? 1 : (ctrl & (1u << 23)) ? 2 : 3;
+    if (!(ctrl & ((1u << 24) | (1u << 20) | (1u << 23) | (1u << 14)))) return ((ctrl & (1u << 13)) ? 8 + 24 + 8 + 256 : 8 + 24 + 256) * (((ctrl & 0x1000) ? 1u : (((ctrl >> 8) & 0xF) + 1)) * 2);
+    uint32_t ticks_per_clk = ((ctrl & 0x1000) ? 1u : (((ctrl >> 8) & 0xF) + 1)) * 2;   // 160 MHz ticks per SPI clock
+    return clocks[mode] * ticks_per_clk;
 }
 
 void icache_sync(void)
@@ -1567,6 +1800,7 @@ void soc_schedule(void)
     if (mac_timer1_due < n) n = mac_timer1_due;
     for (int u = 0; u < 2; u++) if (uart[u].timeout_tick < n) n = uart[u].timeout_tick;
     if (E.ccomp_tick < n) n = E.ccomp_tick;
+    if (hspi_busy_until && hspi_busy_until < n) n = hspi_busy_until;
     if (frc1.running && frc1.expire < n) n = frc1.expire;
     if (frc2.alarm_tick < n) n = frc2.alarm_tick;
     if (i2s_slc_due() < n) n = i2s_slc_due();
@@ -1603,6 +1837,7 @@ void soc_events(void)
     }
     for (int u = 0; u < 2; u++) if (now >= uart[u].timeout_tick) uart_update(u);
     if (now >= i2s_slc_due()) i2s_slc_event(now);
+    if (hspi_busy_until && now >= hspi_busy_until) hspi_done();
     if (now >= E.ccomp_tick) {
         C.intpend |= 1u << INUM_CCOMP;
         irq_update();
@@ -1637,16 +1872,20 @@ void soc_reset(bool keep_rtc)
 {
     memset(peri, 0, sizeof peri);
     memset(dport, 0, sizeof dport);
+    flash_chip.strict_qe = E.flash_qe_strict;
+    spi0_init_from_header();
     icache_flush();
     icache_sync();                         // cache off: the boot ROM loads images with SPIRead
     i2s_slc_reset();
     memset(&wdt, 0, sizeof wdt);
     wdt.due = mac_timer1_due = UINT64_MAX;
     for (unsigned q = 0; q < MAC_TX_QUEUES; q++) mac_tx_due[q] = UINT64_MAX;
+    hspi_busy_until = 0;
     memset(uart, 0, sizeof uart);
     uart[0].timeout_tick = uart[1].timeout_tick = UINT64_MAX;
     gpio_out = gpio_en = gpio_status = 0;
     memset(gpio_pin, 0, sizeof gpio_pin);
+    sd_ref = 0;
     gp16_out = gp16_en = gp16_conf = gp16_func = 0;
     memset(&frc1, 0, sizeof frc1);
     memset(&frc2, 0, sizeof frc2);
