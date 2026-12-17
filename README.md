@@ -162,7 +162,8 @@ the image. The GUI server only listens on 127.0.0.1 and refuses other host names
 | Folder | Contents |
 | --- | --- |
 | `emulator.cmd`, `emulator.command`, `run-gui.sh` | One-command launchers for Windows, macOS and Linux |
-| `src/` | The emulator in C: CPU, ROM services, peripherals, networking adapter |
+| `src/` | The emulator in C: CPU, ROM services, SoC core (`soc.c`), networking adapter |
+| `src/components/` | One file per peripheral (UART, GPIO, RTC, timers, watchdog, SPI0 flash, HSPI, I2S/SLC, icache, TFT, SSD1306, buzzer, logic analyzer, DPORT/MAC) |
 | `gui/` | Local web server (Python standard library) and the single-page GUI |
 | `scripts/` | Reports, regression, OTA, profiling and symbol tools |
 | `tests/` | C and Python tests run by `make check` |
@@ -279,6 +280,12 @@ Minespclone still boots to the same menu after each peripheral model landed:
   - RTC block: a real ~150 kHz RTC counter with `SLP_VAL` match interrupt, and deep sleep that survives only RTC memory/registers and wakes on the RTC timer (`--gpio16-rst off` for boards without the GPIO16-RST wire). `make test` covers it in `tests/rtc.c`.
 - **Peripheral models**
   - **HSPI** full master (MISO, duplex, addr/dummy phases, dual/quad, clock timing); **SPI0 flash chip** (QIO/QOUT/DIO/DOUT, status/QE/WEL, USR path); **sigma-delta** modulator; **I2S + SLC DMA** (`--i2s-out` / `--i2s-in`); **UART** with TX/RX FIFOs, frame timing, errors, loopback, flow control and autobaud; ROM `_UserExceptionVector` for bare-metal interrupts.
+- **Web flasher (`gui/flasher.html`)**
+  - Browser flasher page with "Load ROM from emulator", which offers the currently booted image (from the local server, or from IndexedDB in the static WASM/Pages build).
+- **Code layout**
+  - `src/soc.c` keeps only the memory map, dispatch, scheduler and reset; each peripheral lives in `src/components/`. Run `make test` for the unit tests and `make check` for the full suite.
+- **New command-line options**
+  - `--icache`, `--flash-qe`, `--gpio16-rst`, `--i2s-out` / `--i2s-in`, `--ssd1306-*` and `--st7735-*` (pins, size, rotation, PNG/PPM output); see `./build/esp8266emu --help`.
 - **WASM, ESP32 and virtual modules**
   - Browser build deployed to GitHub Pages, ESP32 support through `esp-emu`, modular SPI TFT code, and a BGR default for ST7735. See [`CHANGELOG.md`](CHANGELOG.md).
 - **Contributor & Agent Guide (`AGENTS.md`)**
