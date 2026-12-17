@@ -54,6 +54,35 @@ static void uart_rx(void)
     CHECK(mem_ld32(0x60000004) & 1);
 }
 
+static void sigma_delta(void)
+{
+    reset();
+    mem_st32(0x60000310, 1u << 2);                     // GPIO2 output enable
+    int lv; char md;
+    soc_pin_state(2, &lv, &md);
+    CHECK(md == 'o' && soc_sd_duty(2) < 0);
+    mem_st32(0x60000330, 1);                           // GPIO_PIN2: source = sigma-delta
+    CHECK(soc_sd_duty(2) < 0);                         // modulator still disabled
+    mem_st32(0x60000368, (1u << 16) | (0u << 8) | 0x40);   // target +64 -> (64+128)/256 = 75 %
+    CHECK(mem_ld32(0x60000368) == ((1u << 16) | 0x40));
+    CHECK(soc_sd_duty(2) == 75);
+    soc_pin_state(2, &lv, &md);
+    CHECK(md == 's' && lv == 1);
+    int ones = 0;
+    for (int i = 1; i <= 256; i++) ones += soc_sd_bit_at(E.tick + 2ull * i);
+    CHECK(ones == 192);                                // 192 of 256 clocks high
+    mem_st32(0x60000368, (1u << 16) | (1u << 8) | 0x00);  // target 0 -> 50 %, prescaler 1 -> 40 MHz
+    ones = 0;
+    for (int i = 1; i <= 256; i++) ones += soc_sd_bit_at(E.tick + 4ull * i);
+    CHECK(ones == 128);
+    mem_st32(0x60000368, (1u << 16) | 0x80);           // target -128 -> 0 %
+    soc_pin_state(2, &lv, &md);
+    CHECK(soc_sd_duty(2) == 0 && lv == 0);
+    mem_st32(0x60000330, 0);                           // back to the GPIO_OUT source
+    soc_pin_state(2, &lv, &md);
+    CHECK(md == 'o' && soc_sd_duty(2) < 0);
+}
+
 static void timers(void)
 {
     reset();
@@ -143,7 +172,7 @@ static void chip_identity(void)
 
 int main(void)
 {
-    uart_rx(); timers(); gpio(); flash_bounds(); chip_identity();
+    uart_rx(); timers(); gpio(); sigma_delta(); flash_bounds(); chip_identity();
     printf("peripherals: %s (%d failures)\n", failures ? "FAIL" : "PASS", failures);
     return failures != 0;
 }

@@ -2570,10 +2570,11 @@ static void gui_draw_menubar_and_overlays(int win_w, int win_h, uint64_t wall_no
                 else SDL_SetRenderDrawColor(g_ren, 48, 60, 80, 255);
                 SDL_RenderDrawRect(g_ren, &pr);
 
-                const char *ms = (md == 'o') ? "OUT" : (md == 'p') ? "IN^" : (md == 'u') ? "FN" : "IN~";
+                const char *ms = (md == 's') ? "SD" : (md == 'o') ? "OUT" : (md == 'p') ? "IN^" : (md == 'u') ? "FN" : "IN~";
                 char pl[32];
                 if (is_flash) snprintf(pl, sizeof pl, "G%-2d FLASH", p);
                 else if (drv >= 0) snprintf(pl, sizeof pl, "G%-2d %s D%d", p, ms, drv);
+                else if (md == 's') snprintf(pl, sizeof pl, "G%-2d SD %d%%", p, soc_sd_duty(p));
                 else snprintf(pl, sizeof pl, "G%-2d %s %s", p, ms, lv ? "HI" : "LO");
                 draw_text(g_ren, pr.x + 4, pr.y + 7, pl, 1, is_flash ? dim : (drv >= 0) ? gold : lv ? green : fg);
             }
