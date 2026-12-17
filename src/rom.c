@@ -495,6 +495,23 @@ static void xtos_unhandled(void)
     emu_halt("unhandled exception cause %u at epc1 %08x, excvaddr %08x", C.exccause, C.epc[1], C.excvaddr);
 }
 
+// ROM _UserExceptionVector (0x40000050). The SDK and the Arduino core move VECBASE to their own vectors in IRAM,
+// but bare-metal images (Minespclone's nosdk8266) keep the ROM's, which saves an exception frame on the stack and
+// dispatches through _xtos_exc_handler_table (EXC_TABLE) by EXCCAUSE: level-1 interrupts reach the ets_isr_attach
+// handlers that way. Without this entry the vector was an unimplemented ROM call that "returned" to the
+// interrupted code's a0 with PS.EXCM still set, so the first interrupt jumped to a stray address and no
+// interrupt came again.
+static void r_user_vector(void)
+{
+    uint32_t frame = C.a[1] - 256;
+    frame_save(frame, C.a);
+    C.a[1] = frame;
+    uint32_t h = hle_rd32(EXC_TABLE + 4u * (C.exccause & 63));
+    if (h == XTOS_L1INT) xtos_l1int();
+    else if (h == XTOS_C_WRAPPER) xtos_c_wrapper();
+    else xtos_unhandled();
+}
+
 // flash
 FN(r_spi_read) {
     uint32_t n = A4;
@@ -640,6 +657,7 @@ static void rf_i2c(uint32_t k)
 
 typedef struct { uint32_t addr; const char *name; void (*fn)(void); } rom_entry_t;
 static const rom_entry_t rom_table[] = {
+    { 0x40000050, "_UserExceptionVector", r_user_vector },
     { 0x40000080, "_ResetVector", r_reset_vector },
     { 0x40000454, "_xtos_set_exception_handler", r_set_exc_handler },
     { 0x40000650, "__muldi3", r_muldi3 },
