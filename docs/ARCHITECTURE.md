@@ -12,7 +12,8 @@ gui/server.py
 build/esp8266emu
         ├── src/cpu.c     LX106 instructions and exception entry
         ├── src/rom.c     source ROM services and guest callbacks
-        ├── src/soc.c     memory, peripheral registers and events
+        ├── src/soc.c     memory map, peripheral dispatch, scheduler and reset
+        ├── src/components/  one file per peripheral (UART, GPIO, timers, SPI, ...)
         ├── src/crypto.c  supported ROM crypto operations
         └── src/main.c    flash loading, time, commands and reports
 ```
