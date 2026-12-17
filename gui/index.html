@@ -630,7 +630,7 @@ const S = { profile: null, pins: { lv: '', md: '' }, driven: {}, stat: null, sta
   stages: [], hist: [], fw: null, halt: null, counts: Array(17).fill(0), spark: { ratio: [], mips: [] },
   relayHigh: localStorage.getItem('esp8266-relay-high') === '1', press: null, profileLocked: false };
 const FLASH_PINS = [6, 7, 8, 9, 10, 11];
-const MODE_NAME = { o: 'OUT', p: 'IN↑', z: 'IN~', u: 'FN' };
+const MODE_NAME = { s: 'Σ-Δ', o: 'OUT', p: 'IN↑', z: 'IN~', u: 'FN' };
 const REASON = { 1: 'power on', 2: 'external reset', 3: 'software', 4: 'watchdog' };
 const REASON_SHORT = { 1: 'PWR', 2: 'RST', 3: 'SW', 4: 'WDT' };
 
@@ -930,7 +930,7 @@ function buildChip() {
 }
 function padTip(p) {
   const m = md(p), d = S.driven[p], role = roleOf(p);
-  const lines = [[`GPIO${p}`, role || ''], [MODE_NAME[m] || 'mode ?', m === 'z' && d === undefined ? 'floating' : lv(p) ? 'HIGH' : 'LOW'], [`${S.counts[p]}`, 'edges since load']];
+  const lines = [[`GPIO${p}`, role || ''], [MODE_NAME[m] || 'mode ?', m === 's' && S.pins && S.pins.sd && S.pins.sd[p] !== undefined ? `duty ${S.pins.sd[p]}%` : m === 'z' && d === undefined ? 'floating' : lv(p) ? 'HIGH' : 'LOW'], [`${S.counts[p]}`, 'edges since load']];
   if (FLASH_PINS.includes(p)) lines.push('flash bus: not drivable');
   else if (d !== undefined) lines.push(`driven ${d ? 'HIGH' : 'LOW'} from outside · click → ${d ? 'release' : 'HIGH'}`);
   else lines.push('click → drive LOW');

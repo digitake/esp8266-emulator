@@ -95,6 +95,7 @@ typedef struct {
     const struct chip_profile *chip_profile;
     uint32_t flash_map_off;          // flash offset mapped at 0x40200000
     uint32_t flash_id;
+    bool flash_qe_strict;            // --flash-qe strict: quad reads/programs fail unless the flash QE bit is set
     bool flash_dirty;
 
     int stage;
@@ -188,7 +189,9 @@ void soc_schedule(void);
 uint64_t now_us(void);
 void soc_set_input(int pin, int level);   // external drive: 0/1, -1 = released (pull-up)
 int  soc_get_input(int pin);
-void soc_pin_state(int pin, int *level, char *mode);
+void soc_pin_state(int pin, int *level, char *mode);   // mode: o out, p/z in, u other function, s sigma-delta out
+int  soc_sd_duty(int pin);                  // sigma-delta duty % on a GPIO0-15 pin, -1 if not sigma-delta driven
+int  soc_sd_bit_at(uint64_t tick);          // exact modulator output bit at an emulated tick
 void soc_uart_rx(int u, const uint8_t *d, int n);
 void soc_flash_command(uint32_t cmd);
 void soc_hspi_command(uint32_t cmd);
@@ -292,6 +295,9 @@ void        emu_console_clear(void);
 uint32_t spi_flash_read(uint32_t addr, void *dst, uint32_t n);
 uint32_t spi_flash_write(uint32_t addr, const void *src, uint32_t n);
 uint32_t spi_flash_erase(uint32_t addr, uint32_t n);
+bool soc_flash_qe(void);                    // flash status register 2 QE bit
+void soc_flash_set_qe(bool on);
+uint32_t soc_flash_status(void);            // SR1 | WEL<<1 | SR2<<8
 void uart_tx_byte(int u, uint8_t b);
 
 // rom.c

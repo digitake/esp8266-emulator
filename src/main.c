@@ -87,6 +87,7 @@ static uint8_t ubuf[2][8192];
 static int ulen[2], uwire[2];
 static uint64_t uart_total[2], uart_wire[2];
 static char lastpins[2][18];
+static char lastpins_sd[96];
 static char edges[256 * 40];
 static int edges_len, edges_n, edges_dropped;
 
@@ -266,12 +267,15 @@ static void flush_uart(void)
 
 static void emit_pins(int force)
 {
-    char lv[18], md[18];
+    char lv[18], md[18], sd[96];
+    int sn = 0;
     for (int p = 0; p <= 16; p++) { int l; char m; soc_pin_state(p, &l, &m); lv[p] = (char)('0' + l); md[p] = m; }
     lv[17] = md[17] = 0;
-    if (!force && !strcmp(lv, lastpins[0]) && !strcmp(md, lastpins[1])) return;
-    memcpy(lastpins[0], lv, 18); memcpy(lastpins[1], md, 18);
-    ev_printf("{\"t\":\"pins\",\"lv\":\"%s\",\"md\":\"%s\",\"vt_us\":%llu,\"t_us\":%llu}", lv, md,
+    sd[0] = 0;
+    for (int p = 0; p < 16; p++) { int d = soc_sd_duty(p); if (d >= 0) sn += snprintf(sd + sn, sizeof sd - (size_t)sn, "%s\"%d\":%d", sn ? "," : "", p, d); }
+    if (!force && !strcmp(lv, lastpins[0]) && !strcmp(md, lastpins[1]) && !strcmp(sd, lastpins_sd)) return;
+    memcpy(lastpins[0], lv, 18); memcpy(lastpins[1], md, 18); memcpy(lastpins_sd, sd, sizeof sd);
+    ev_printf("{\"t\":\"pins\",\"lv\":\"%s\",\"md\":\"%s\",\"sd\":{%s},\"vt_us\":%llu,\"t_us\":%llu}", lv, md, sd,
               (unsigned long long)now_us(), (unsigned long long)total_us());
 }
 
@@ -1699,6 +1703,8 @@ static void usage(void)
         "  --chip NAME            esp8266, esp12e, esp12f, esp8285, esp8285h16\n"
         "  --flash-size BYTES     set physical capacity (fixed for ESP8285 profiles)\n"
         "  --flash-id HEX         set the 24-bit JEDEC flash ID\n"
+        "  --flash-qe MODE        ignore (default) or strict: with strict, quad reads/programs fail (bus reads 0xFF)\n"
+        "                         unless the guest has set the flash QE bit, as on chips that need it\n"
         "  --net-profile FILE     opt-in image-bound Arduino 3.1.2 virtual station\n"
         "  --net-forward HOST:GUEST   forward a loopback TCP port to 10.0.2.15\n"
         "  --net-capture FILE     write raw Ethernet packets to a PCAP file\n"
@@ -1763,6 +1769,12 @@ int main(int argc, char **argv)
             if (!forced_id || forced_id > 0xffffffu) {
                 fprintf(stderr, "flash ID must be a nonzero 24-bit value\n"); return 2;
             }
+            i++;
+        }
+        else if (!strcmp(a, "--flash-qe") && v) {
+            if (!strcmp(v, "strict")) E.flash_qe_strict = true;
+            else if (!strcmp(v, "ignore")) E.flash_qe_strict = false;
+            else { fprintf(stderr, "--flash-qe takes ignore or strict\n"); return 2; }
             i++;
         }
         else if (!strcmp(a, "--net-profile") && v) { network_profile = v; i++; }
