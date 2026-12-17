@@ -162,6 +162,8 @@ void soc_pin_state(int pin, int *level, char *mode);
 void soc_uart_rx(int u, const uint8_t *d, int n);
 void soc_flash_command(uint32_t cmd);
 void soc_hspi_command(uint32_t cmd);
+#include "components/tft_spi.h"
+
 enum { ST_BUS_HSPI = 0, ST_BUS_BITBANG = 1 };
 enum { SSD_BUS_I2C = 0, SSD_BUS_HSPI = 1, SSD_BUS_BITBANG_SPI = 2 };
 enum { SSD_COLOR_YELLOW_BLUE = 0, SSD_COLOR_WHITE = 1, SSD_COLOR_BLUE = 2, SSD_COLOR_YELLOW = 3 };
@@ -173,8 +175,12 @@ typedef struct {
     int  cs_pin;        // default 4 (-1 = always active)
     int  mosi_pin;      // default 13 (bit-banged SPI)
     int  sck_pin;       // default 14 (bit-banged SPI)
-    int  w, h;          // default 128x128
+    int  w, h;          // default 128x128 (up to TFT_MAX_W x TFT_MAX_H)
     int  rotation;      // 0=0, 1=90, 2=180, 3=270 deg CW
+    int  controller;    // TFT_CTRL_ST7735, TFT_CTRL_ST7789, TFT_CTRL_ILI9341
+    int  x_off, y_off;  // panel RAM column/row offsets (0..128)
+    bool panel_bgr;     // panel native BGR color order
+    bool panel_inv;     // panel native IPS inversion (ST7789 IPS: INVON 0x21 = normal)
 } st7735_cfg_t;
 
 typedef struct {

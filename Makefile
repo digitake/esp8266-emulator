@@ -3,10 +3,11 @@
 CC ?= gcc
 # GCC picks its own LTO job count; clang, the cc of macOS, takes plain -flto.
 LTO := $(if $(findstring clang,$(shell $(CC) --version 2>/dev/null)),-flto,-flto=auto)
-CFLAGS ?= -O3 $(LTO) -g -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare
+CFLAGS ?= -O3 $(LTO) -g -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare -Isrc
 NET_SRC = src/net.c src/net_profile.c src/host_net.c src/host_dns.c
-SRC = src/cpu.c src/soc.c src/rom.c src/crypto.c src/main.c src/chip_profile.c $(NET_SRC)
-HEADERS = $(wildcard src/*.h)
+COMPONENTS_SRC = src/components/tft_spi.c
+SRC = src/cpu.c src/soc.c src/rom.c src/crypto.c src/main.c src/chip_profile.c $(COMPONENTS_SRC) $(NET_SRC)
+HEADERS = $(wildcard src/*.h src/components/*.h)
 EXE := $(if $(filter Windows_NT,$(OS)),.exe,)
 WIN_GUI_LDFLAGS := $(if $(filter Windows_NT,$(OS)),-mconsole -lcomdlg32,)
 OUT = build/esp8266emu$(EXE)
@@ -18,7 +19,7 @@ SDL2_CFLAGS ?= $(shell pkg-config --cflags sdl2 2>/dev/null)
 SDL2_LIBS ?= $(shell pkg-config --libs sdl2 2>/dev/null)
 EMCC ?= emcc
 WASM_SITE ?= build/site
-WASM_CFLAGS ?= -O3 -flto -DNDEBUG -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare -Dmain=emu_original_main
+WASM_CFLAGS ?= -O3 -flto -DNDEBUG -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare -Isrc -Dmain=emu_original_main
 WASM_LDFLAGS ?= \
 	-flto \
 	-sMODULARIZE=1 \
@@ -55,6 +56,7 @@ $(WASM_SITE)/esp8266emu.js: $(SRC) $(HEADERS) gui/index.html gui/wasm_worker.js
 	$(EMCC) $(WASM_CFLAGS) $(SRC) -lm $(WASM_LDFLAGS) -o $(WASM_SITE)/esp8266emu.js
 	cp gui/index.html $(WASM_SITE)/index.html
 	cp gui/wasm_worker.js $(WASM_SITE)/wasm_worker.js
+	cp gui/esp32_worker.js $(WASM_SITE)/esp32_worker.js
 	@if [ -f examples/minespclone/minespclone_nonos.bin ]; then \
 		mkdir -p $(WASM_SITE)/examples/minespclone; \
 		cp examples/minespclone/minespclone_nonos.bin $(WASM_SITE)/examples/minespclone/minespclone_nonos.bin; \
@@ -79,22 +81,22 @@ build/test-host.o: src/main.c $(HEADERS)
 	$(CC) $(TEST_CFLAGS) -Isrc -Dmain=emu_original_main -c $< -o $@
 
 build/test-peripherals: tests/peripherals.c $(SRC) src/emu.h build/test-host.o
-	$(CC) $(TEST_CFLAGS) -Isrc -o $@ tests/peripherals.c src/cpu.c src/soc.c src/rom.c src/crypto.c src/chip_profile.c $(NET_SRC) build/test-host.o -lm
+	$(CC) $(TEST_CFLAGS) -Isrc -o $@ tests/peripherals.c src/cpu.c src/soc.c src/rom.c src/crypto.c src/chip_profile.c $(COMPONENTS_SRC) $(NET_SRC) build/test-host.o -lm
 
 build/test-core: tests/core.c $(SRC) src/emu.h src/crypto.h build/test-host.o
-	$(CC) $(TEST_CFLAGS) -Isrc -o $@ tests/core.c src/soc.c src/crypto.c src/chip_profile.c $(NET_SRC) build/test-host.o -lm
+	$(CC) $(TEST_CFLAGS) -Isrc -o $@ tests/core.c src/soc.c src/crypto.c src/chip_profile.c $(COMPONENTS_SRC) $(NET_SRC) build/test-host.o -lm
 
 build/test-scheduler: tests/scheduler.c $(SRC) src/emu.h build/test-host.o
-	$(CC) $(TEST_CFLAGS) -Isrc -o $@ tests/scheduler.c src/cpu.c src/soc.c src/rom.c src/crypto.c src/chip_profile.c $(NET_SRC) build/test-host.o -lm
+	$(CC) $(TEST_CFLAGS) -Isrc -o $@ tests/scheduler.c src/cpu.c src/soc.c src/rom.c src/crypto.c src/chip_profile.c $(COMPONENTS_SRC) $(NET_SRC) build/test-host.o -lm
 
 build/test-mac: tests/mac.c $(SRC) src/emu.h build/test-host.o
-	$(CC) $(TEST_CFLAGS) -Isrc -o $@ tests/mac.c src/cpu.c src/soc.c src/rom.c src/crypto.c src/chip_profile.c $(NET_SRC) build/test-host.o -lm
+	$(CC) $(TEST_CFLAGS) -Isrc -o $@ tests/mac.c src/cpu.c src/soc.c src/rom.c src/crypto.c src/chip_profile.c $(COMPONENTS_SRC) $(NET_SRC) build/test-host.o -lm
 
 build/test-predecode: tests/predecode.c $(SRC) src/emu.h build/test-host.o
-	$(CC) $(TEST_CFLAGS) -Isrc -o $@ tests/predecode.c src/soc.c src/rom.c src/crypto.c src/chip_profile.c $(NET_SRC) build/test-host.o -lm
+	$(CC) $(TEST_CFLAGS) -Isrc -o $@ tests/predecode.c src/soc.c src/rom.c src/crypto.c src/chip_profile.c $(COMPONENTS_SRC) $(NET_SRC) build/test-host.o -lm
 
 build/test-watchdog: tests/watchdog.c $(SRC) src/emu.h build/test-host.o
-	$(CC) $(TEST_CFLAGS) -Isrc -o $@ tests/watchdog.c src/cpu.c src/soc.c src/rom.c src/crypto.c src/chip_profile.c $(NET_SRC) build/test-host.o -lm
+	$(CC) $(TEST_CFLAGS) -Isrc -o $@ tests/watchdog.c src/cpu.c src/soc.c src/rom.c src/crypto.c src/chip_profile.c $(COMPONENTS_SRC) $(NET_SRC) build/test-host.o -lm
 
 build/test-chip-profile: tests/chip_profile.c src/chip_profile.c src/chip_profile.h
 	@mkdir -p build

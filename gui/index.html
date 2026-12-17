@@ -317,8 +317,17 @@ main { display: flex; flex-direction: row; gap: 0; padding: 10px 14px 14px; flex
 <header>
   <div class="brand">ESP8266 emulator<small>unmodified firmware image · open ROM · no radio</small></div>
   <div class="chip" id="imgchip" title="loaded image · click to load another">image <b id="imgname">none</b><span id="imginfo"></span></div>
+  <select id="chipArch" title="Chip architecture & emulator backend">
+    <option value="esp8266">ESP8266 (esp8266emu)</option>
+    <option value="esp32">ESP32 (esp-emu)</option>
+    <option value="esp32s3">ESP32-S3 (esp-emu)</option>
+    <option value="esp32c3">ESP32-C3 (esp-emu)</option>
+    <option value="esp32c6">ESP32-C6 (esp-emu)</option>
+    <option value="esp32p4">ESP32-P4 (esp-emu)</option>
+  </select>
   <select id="profile" title="GPIO display profile"></select>
   <button type="button" class="ex-btn" id="btnLoadMinesp" title="Load built-in Minespclone (nonos8266) example with ST7735 + SSD1306 + KB preset" style="display:none">&#9654; Example: Minespclone</button>
+  <a class="ex-btn" id="btnEsp32Emu" href="./esp32/" title="Open Espressif esp-emu (ESP32 / S3 / C3 / C6 / P4 WASM emulator)" style="text-decoration:none">&#9881; ESP32 (esp-emu)</a>
   <div class="spacer"></div>
   <div class="readouts">
     <div class="ro" title="emulated time since the last reset"><small>emulated</small><b id="vt">-</b></div>
@@ -372,17 +381,61 @@ main { display: flex; flex-direction: row; gap: 0; padding: 10px 14px 14px; flex
       </div>
     </section>
     <section class="card" id="dispcard">
-      <h2>Displays (ST7735 / SSD1306) <span class="right">
+      <h2>Displays (SPI TFT / SSD1306) <span class="right">
         <button id="btnDispPng" class="small" title="Save displayed canvas as PNG">Save PNG</button>
       </span></h2>
       <div class="body">
         <div class="mod-row">
-          <label><input type="checkbox" id="stEn"> <b>ST7735 TFT</b></label>
+          <label><input type="checkbox" id="stEn"> <b>SPI TFT</b></label>
+          <select id="stCtrl" title="SPI TFT controller IC">
+            <option value="st7735">ST7735</option>
+            <option value="st7789">ST7789</option>
+            <option value="ili9341">ILI9341</option>
+          </select>
           <select id="stBus" title="Bus mode"><option value="0">HSPI</option><option value="1">BitBang</option></select>
-          <select id="stRes" title="Resolution"><option value="160x128">160×128</option><option value="128x128">128×128</option><option value="128x160">128×160</option></select>
+          <select id="stRes" title="Resolution">
+            <option value="160x128">160×128</option>
+            <option value="128x128">128×128</option>
+            <option value="128x160">128×160</option>
+            <option value="160x80">160×80</option>
+            <option value="80x160">80×160</option>
+            <option value="240x320">240×320</option>
+            <option value="320x240">320×240</option>
+            <option value="240x240">240×240</option>
+            <option value="135x240">135×240</option>
+            <option value="240x135">240×135</option>
+            <option value="170x320">170×320</option>
+            <option value="320x170">320×170</option>
+            <option value="172x320">172×320</option>
+            <option value="320x172">320×172</option>
+          </select>
+          <select id="stVariant" title="TFT panel variant (RAM col/row offsets, BGR &amp; IPS inversion)">
+            <optgroup label="ST7735">
+              <option value="st7735_generic">ST7735 Generic (0,0 BGR)</option>
+              <option value="st7735_black">ST7735 Black/Red Tab (0,0)</option>
+              <option value="st7735_green160">ST7735 Green 128×160 (2,1 BGR)</option>
+              <option value="st7735_green128">ST7735 1.44″ 128×128 (2,3 BGR)</option>
+              <option value="st7735_mini80">ST7735 0.96″ 80×160 (26,1 BGR)</option>
+              <option value="st7735_mini80alt">ST7735 0.96″ Alt 80×160 (24,0)</option>
+            </optgroup>
+            <optgroup label="ST7789 (IPS)">
+              <option value="st7789_240x320">ST7789 2.0″ 240×320 IPS (0,0)</option>
+              <option value="st7789_240x240">ST7789 1.3″/1.54″ 240×240 IPS (0,0)</option>
+              <option value="st7789_135x240">ST7789 1.14″ T-Display 135×240 (52,40)</option>
+              <option value="st7789_170x320">ST7789 1.9″ 170×320 IPS (35,0)</option>
+              <option value="st7789_172x320">ST7789 1.47″ 172×320 IPS (34,0)</option>
+            </optgroup>
+            <optgroup label="ILI9341">
+              <option value="ili9341_240x320">ILI9341 2.4″/2.8″ 240×320 (0,0 BGR)</option>
+              <option value="ili9341_320x240">ILI9341 320×240 Landscape (0,0 BGR)</option>
+            </optgroup>
+            <option value="custom">Custom offset…</option>
+          </select>
+          <label title="TFT RAM X offset">OX<input id="stXOff" type="number" min="0" max="128" value="0" style="width:40px"></label>
+          <label title="TFT RAM Y offset">OY<input id="stYOff" type="number" min="0" max="128" value="0" style="width:40px"></label>
           <select id="stRot" title="Rotation"><option value="0">0°</option><option value="1">90°</option><option value="2">180°</option><option value="3">270°</option></select>
-          <label>DC<input id="stDc" type="number" min="0" max="16" value="5" style="width:42px"></label>
-          <label>CS<input id="stCs" type="number" min="-1" max="16" value="4" style="width:42px"></label>
+          <label>DC<input id="stDc" type="number" min="0" max="48" value="5" style="width:42px"></label>
+          <label>CS<input id="stCs" type="number" min="-1" max="48" value="4" style="width:42px"></label>
           <span class="zoom-grp" id="stZoomGrp" title="ST7735 display zoom">
             <button type="button" class="zoom-btn" data-z="1">1×</button>
             <button type="button" class="zoom-btn active" data-z="2">2×</button>
@@ -395,8 +448,8 @@ main { display: flex; flex-direction: row; gap: 0; padding: 10px 14px 14px; flex
           <select id="ssdBus" title="Bus mode"><option value="0">I2C</option><option value="1">HSPI</option><option value="2">BitBang</option></select>
           <select id="ssdRes" title="Resolution"><option value="128x64">128×64</option><option value="128x32">128×32</option><option value="64x48">64×48</option></select>
           <select id="ssdCol" title="Color"><option value="0">Yel/Blu</option><option value="1">White</option><option value="2">Blue</option><option value="3">Yellow</option></select>
-          <label>SDA<input id="ssdSda" type="number" min="0" max="16" value="2" style="width:42px"></label>
-          <label>SCL<input id="ssdScl" type="number" min="0" max="16" value="12" style="width:42px"></label>
+          <label>SDA<input id="ssdSda" type="number" min="0" max="48" value="2" style="width:42px"></label>
+          <label>SCL<input id="ssdScl" type="number" min="0" max="48" value="12" style="width:42px"></label>
           <span class="zoom-grp" id="ssdZoomGrp" title="SSD1306 display zoom">
             <button type="button" class="zoom-btn" data-z="1">1×</button>
             <button type="button" class="zoom-btn active" data-z="2">2×</button>
@@ -407,6 +460,32 @@ main { display: flex; flex-direction: row; gap: 0; padding: 10px 14px 14px; flex
         <div class="disp-wrap" id="dispWrap">
           <div class="disp-box" id="stBox" style="display:none"><canvas id="stCan" width="160" height="128" style="width:240px;height:192px"></canvas><span class="disp-cap" id="stCap">ST7735</span></div>
           <div class="disp-box" id="ssdBox" style="display:none"><canvas id="ssdCan" width="128" height="64" style="width:256px;height:128px"></canvas><span class="disp-cap" id="ssdCap">SSD1306</span></div>
+        </div>
+      </div>
+    </section>
+    <section class="panel" id="secEsp32Mods" style="display:none" data-sec="esp32mods">
+      <div class="ph"><span>ESP32 Virtual Modules (<code>esp-emu</code> .wasm parts)</span>
+        <a href="./esp32/" style="font-size:11px;color:#60a5fa;text-decoration:none;margin-left:auto">Open standalone esp-emu &#8599;</a>
+      </div>
+      <div class="pb" style="display:flex;flex-direction:column;gap:8px">
+        <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">
+          <select id="esp32PartKind" style="font-size:12px">
+            <option value="pushbutton">Pushbutton (pushbutton.wasm · GPIO)</option>
+            <option value="ws2812">WS2812 RGB Strip (ws2812.wasm · GPIO/RMT)</option>
+            <option value="sht31">SHT31 Temp/Hum (sht31.wasm · I2C 0x44)</option>
+            <option value="dht22">DHT22 Temp/Hum (dht22.wasm · GPIO)</option>
+            <option value="potentiometer">Potentiometer (potentiometer.wasm · ADC)</option>
+            <option value="ky040">KY-040 Rotary Encoder (ky040.wasm · GPIO)</option>
+            <option value="sg90">SG90 Servo (sg90.wasm · PWM)</option>
+            <option value="tmp123">TMP123 Temp (tmp123.wasm · SPI)</option>
+            <option value="mhz19b">MH-Z19B CO2 (mhz19b.wasm · UART)</option>
+            <option value="vs1838b">VS1838B IR Receiver (vs1838b.wasm · GPIO)</option>
+          </select>
+          <input id="esp32PartPins" type="text" value="A=0" placeholder="pins e.g. A=0 or SDA=21,SCL=22" style="width:170px;font-size:12px">
+          <button type="button" id="btnAddEsp32Part" class="small">+ Attach Module</button>
+        </div>
+        <div id="esp32PartsList" style="display:flex;flex-direction:column;gap:6px;font-size:12px;color:#94a3b8">
+          No extra virtual modules attached yet. SSD1306 (with 2/3/4-bit mixing) &amp; ST7735 are bridged automatically from the Displays panel above.
         </div>
       </div>
     </section>
@@ -1138,6 +1217,7 @@ function onEvent(e) {
     case 'fw': S.fw = e; renderNet(); break;
     case 'halt': S.halt = e.m; renderBoot(); emuLine('HALT: ' + e.m); break;
     case 'disp': onDispEvent(e); break;
+    case 'esp32_parts': renderEsp32Parts(e.parts || []); break;
     case 'buzz': onBuzzEvent(e); break;
     case 'la': onLaEvent(e); break;
     case 'log': emuLine(e.m); break;
@@ -1208,7 +1288,8 @@ function applyDisplayZoom(kind) {
     const w = can.width || rw || 160, h = can.height || rh || 128;
     can.style.width = (w * stZoom) + 'px';
     can.style.height = (h * stZoom) + 'px';
-    $('stCap').textContent = `ST7735 ${w}×${h} (${stZoom}×)`;
+    const ctrlName = ($('stCtrl') ? $('stCtrl').value : 'st7735').toUpperCase();
+    $('stCap').textContent = `${ctrlName} ${w}×${h} (${stZoom}×)`;
     document.querySelectorAll('#stZoomGrp .zoom-btn').forEach(b => b.classList.toggle('active', +b.dataset.z === stZoom));
   } else {
     const can = $('ssdCan');
@@ -1234,13 +1315,38 @@ document.querySelectorAll('#ssdZoomGrp .zoom-btn').forEach(b => b.onclick = () =
 applyDisplayZoom('st');
 applyDisplayZoom('ssd');
 
+const TFT_VARIANTS = {
+  st7735_generic:  { ctrl: 'st7735',  res: '128x160', xOff: 0,  yOff: 0,  bgr: true,  inv: false },
+  st7735_black:    { ctrl: 'st7735',  res: '128x160', xOff: 0,  yOff: 0,  bgr: false, inv: false },
+  st7735_green160: { ctrl: 'st7735',  res: '128x160', xOff: 2,  yOff: 1,  bgr: true,  inv: false },
+  st7735_green128: { ctrl: 'st7735',  res: '128x128', xOff: 2,  yOff: 3,  bgr: true,  inv: false },
+  st7735_mini80:   { ctrl: 'st7735',  res: '80x160',  xOff: 26, yOff: 1,  bgr: true,  inv: false },
+  st7735_mini80alt:{ ctrl: 'st7735',  res: '80x160',  xOff: 24, yOff: 0,  bgr: false, inv: false },
+  st7789_240x320:  { ctrl: 'st7789',  res: '240x320', xOff: 0,  yOff: 0,  bgr: false, inv: true  },
+  st7789_240x240:  { ctrl: 'st7789',  res: '240x240', xOff: 0,  yOff: 0,  bgr: false, inv: true  },
+  st7789_135x240:  { ctrl: 'st7789',  res: '135x240', xOff: 52, yOff: 40, bgr: false, inv: true  },
+  st7789_170x320:  { ctrl: 'st7789',  res: '170x320', xOff: 35, yOff: 0,  bgr: false, inv: true  },
+  st7789_172x320:  { ctrl: 'st7789',  res: '172x320', xOff: 34, yOff: 0,  bgr: false, inv: true  },
+  ili9341_240x320: { ctrl: 'ili9341', res: '240x320', xOff: 0,  yOff: 0,  bgr: true,  inv: false },
+  ili9341_320x240: { ctrl: 'ili9341', res: '320x240', xOff: 0,  yOff: 0,  bgr: true,  inv: false },
+};
+const TFT_CTRL_DEFAULT = {
+  st7735: 'st7735_generic',
+  st7789: 'st7789_240x320',
+  ili9341: 'ili9341_240x320',
+};
 function syncSt7735() {
   const [w, h] = $('stRes').value.split('x').map(Number);
   const en = $('stEn').checked;
   $('stBox').style.display = en ? 'flex' : 'none';
   $('stCan').width = w; $('stCan').height = h;
   applyDisplayZoom('st');
-  cmd({ cmd: 'st7735', enabled: en, bus: +$('stBus').value, dc: +$('stDc').value, cs: +$('stCs').value, mosi: 13, sck: 14, w, h, rot: +$('stRot').value });
+  const ctrl = $('stCtrl') ? $('stCtrl').value : 'st7735';
+  const vPreset = $('stVariant') ? TFT_VARIANTS[$('stVariant').value] : null;
+  const xOff = $('stXOff') ? +$('stXOff').value : 0, yOff = $('stYOff') ? +$('stYOff').value : 0;
+  const bgr = vPreset ? !!vPreset.bgr : (ctrl !== 'st7789');
+  const inv = vPreset ? !!vPreset.inv : (ctrl === 'st7789');
+  cmd({ cmd: 'st7735', controller: ctrl, enabled: en, bus: +$('stBus').value, dc: +$('stDc').value, cs: +$('stCs').value, mosi: ACTIVE_CHIP === 'esp8266' ? 13 : 23, sck: ACTIVE_CHIP === 'esp8266' ? 14 : 18, w, h, rot: +$('stRot').value, xOff, yOff, bgr, inv });
 }
 function syncSsd1306() {
   const [w, h] = $('ssdRes').value.split('x').map(Number);
@@ -1250,7 +1356,33 @@ function syncSsd1306() {
   applyDisplayZoom('ssd');
   cmd({ cmd: 'ssd1306', enabled: en, bus: +$('ssdBus').value, sda: +$('ssdSda').value, scl: +$('ssdScl').value, addr: 0x3c, mosi: 13, sck: 14, dc: 5, cs: 15, w, h, color: +$('ssdCol').value, rot: 0 });
 }
-['stEn','stBus','stRes','stRot','stDc','stCs'].forEach(id => $(id).onchange = syncSt7735);
+function applyTftVariantPreset(key) {
+  const p = TFT_VARIANTS[key];
+  if (!p) return;
+  if ($('stCtrl')) $('stCtrl').value = p.ctrl;
+  if ($('stRes') && p.res) $('stRes').value = p.res;
+  if ($('stXOff')) $('stXOff').value = String(p.xOff);
+  if ($('stYOff')) $('stYOff').value = String(p.yOff);
+  const [w, h] = p.res.split('x').map(Number);
+  if ((w >= 240 || h >= 240) && stZoom > 2) stZoom = 1;
+}
+if ($('stCtrl')) {
+  $('stCtrl').onchange = () => {
+    const defKey = TFT_CTRL_DEFAULT[$('stCtrl').value];
+    if (defKey && $('stVariant')) {
+      $('stVariant').value = defKey;
+      applyTftVariantPreset(defKey);
+    }
+    syncSt7735();
+  };
+}
+if ($('stVariant')) {
+  $('stVariant').onchange = () => {
+    applyTftVariantPreset($('stVariant').value);
+    syncSt7735();
+  };
+}
+['stEn','stBus','stRes','stRot','stDc','stCs','stXOff','stYOff'].forEach(id => { if ($(id)) $(id).onchange = syncSt7735; });
 ['ssdEn','ssdBus','ssdRes','ssdCol','ssdSda','ssdScl'].forEach(id => $(id).onchange = syncSsd1306);
 function onDispEvent(e) {
   if (e.st && e.st.en && e.st.rgb) { $('stBox').style.display = 'flex'; rgb565ToCanvas(e.st.rgb, e.st.w, e.st.h, $('stCan')); applyDisplayZoom('st'); }
@@ -1294,7 +1426,8 @@ async function loadExampleFirmware(id) {
 $('btnDispPng').onclick = () => {
   const c = $('stEn').checked ? $('stCan') : $('ssdEn').checked ? $('ssdCan') : null;
   if (!c) { toast('Enable ST7735 or SSD1306 first'); return; }
-  const a = document.createElement('a'); a.download = ($('stEn').checked ? 'st7735' : 'ssd1306') + '.png'; a.href = c.toDataURL('image/png'); a.click();
+  const tftName = $('stCtrl') ? $('stCtrl').value : 'st7735';
+  const a = document.createElement('a'); a.download = ($('stEn').checked ? tftName : 'ssd1306') + '.png'; a.href = c.toDataURL('image/png'); a.click();
 };
 
 // ---- Buzzers (up to 4, Active + Passive, real Web Audio synthesis) ----
@@ -2226,6 +2359,162 @@ drawLa();
 
   renderWorkspace();
 })();
+
+// ================================================================ ESP32 (esp-emu) BACKEND & VIRTUAL MODULES
+let ACTIVE_CHIP = 'esp8266';
+const ESP32_PART_PRESETS = {
+  pushbutton:    { file: 'pushbutton.wasm',    pins: 'A=0',                      controls: [{ key: 'pressed', type: 'hold', label: 'Hold Button' }] },
+  ws2812:        { file: 'ws2812.wasm',        pins: 'DIN=4',                    controls: [] },
+  sht31:         { file: 'sht31.wasm',         pins: 'SDA=21,SCL=22',            controls: [{ key: 'temperature_c', type: 'range', min: -20, max: 80, step: 0.5, val: 24, label: 'Temp °C' }, { key: 'humidity_pct', type: 'range', min: 0, max: 100, step: 1, val: 50, label: 'RH %' }] },
+  dht22:         { file: 'dht22.wasm',         pins: 'DATA=15',                  controls: [{ key: 'temperature_c', type: 'range', min: -20, max: 80, step: 0.5, val: 24, label: 'Temp °C' }, { key: 'humidity_pct', type: 'range', min: 0, max: 100, step: 1, val: 50, label: 'RH %' }] },
+  potentiometer: { file: 'potentiometer.wasm', pins: 'OUT=34',                   controls: [{ key: 'position', type: 'range', min: 0, max: 1, step: 0.01, val: 0.5, label: 'Knob' }] },
+  ky040:         { file: 'ky040.wasm',         pins: 'CLK=16,DT=17,SW=19',       controls: [{ key: 'step', type: 'btn', val: -1, label: '↺ CCW' }, { key: 'step', type: 'btn', val: 1, label: '↻ CW' }] },
+  sg90:          { file: 'sg90.wasm',          pins: 'PWM=13',                   controls: [] },
+  tmp123:        { file: 'tmp123.wasm',        pins: 'CS=15,CLK=18,MISO=19',     controls: [{ key: 'temperature_c', type: 'range', min: -20, max: 100, step: 0.5, val: 25, label: 'Temp °C' }] },
+  mhz19b:        { file: 'mhz19b.wasm',        pins: 'TX=16,RX=17',              controls: [{ key: 'co2_ppm', type: 'range', min: 400, max: 5000, step: 50, val: 800, label: 'CO2 ppm' }] },
+  vs1838b:       { file: 'vs1838b.wasm',       pins: 'OUT=14',                   controls: [{ key: 'nec', type: 'btn', val: 0x00ff6897, label: 'Send IR 0' }] },
+};
+let esp32PartSeq = 1;
+
+function parsePinMap(str) {
+  const pins = {};
+  for (const tok of String(str || '').split(',')) {
+    const [k, v] = tok.split('=').map(s => s.trim());
+    if (k && v !== undefined && v !== '' && !isNaN(Number(v))) pins[k] = Number(v);
+  }
+  return pins;
+}
+
+function renderEsp32Parts(parts) {
+  const box = $('esp32PartsList');
+  if (!box) return;
+  if (!parts || !parts.length) {
+    box.innerHTML = 'No extra virtual modules attached yet. SSD1306 (with 2/3/4-bit mixing) &amp; ST7735 are bridged automatically from the Displays panel above.';
+    return;
+  }
+  box.innerHTML = '';
+  for (const p of parts) {
+    const row = document.createElement('div');
+    row.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:6px 8px;border:1px solid #334155;border-radius:6px;background:rgba(15,23,42,.55)';
+    const badge = p.error ? `<span style="color:#f87171">err: ${p.error}</span>` : (p.ready ? '<span style="color:#4ade80">attached</span>' : '<span style="color:#facc15">attaching…</span>');
+    const stTxt = p.state ? Object.entries(p.state).map(([k, v]) => `${k}=${typeof v === 'object' ? JSON.stringify(v) : v}`).join(' · ') : '';
+    const hdr = document.createElement('span');
+    hdr.innerHTML = `<b style="color:#e2e8f0">${p.kind}</b> <span style="opacity:.7">(${JSON.stringify(p.config?.pins || {})})</span> · ${badge}${stTxt ? ' · <code style="color:#93c5fd">' + stTxt + '</code>' : ''}`;
+    row.appendChild(hdr);
+    const preset = ESP32_PART_PRESETS[p.kind];
+    if (preset && preset.controls) {
+      for (const ctl of preset.controls) {
+        if (ctl.type === 'hold') {
+          const b = document.createElement('button');
+          b.type = 'button'; b.className = 'small'; b.textContent = ctl.label;
+          b.onpointerdown = () => wasmCall('part_input', { partId: p.id, key: ctl.key, value: 1 });
+          b.onpointerup = b.onpointerleave = () => wasmCall('part_input', { partId: p.id, key: ctl.key, value: 0 });
+          row.appendChild(b);
+        } else if (ctl.type === 'btn') {
+          const b = document.createElement('button');
+          b.type = 'button'; b.className = 'small'; b.textContent = ctl.label;
+          b.onclick = () => wasmCall('part_input', { partId: p.id, key: ctl.key, value: ctl.val });
+          row.appendChild(b);
+        } else if (ctl.type === 'range') {
+          const lbl = document.createElement('label');
+          lbl.style.cssText = 'display:inline-flex;align-items:center;gap:4px';
+          lbl.innerHTML = `<span>${ctl.label}</span>`;
+          const inp = document.createElement('input');
+          inp.type = 'range'; inp.min = ctl.min; inp.max = ctl.max; inp.step = ctl.step; inp.value = ctl.val;
+          inp.style.width = '84px';
+          inp.oninput = () => wasmCall('part_input', { partId: p.id, key: ctl.key, value: Number(inp.value) });
+          lbl.appendChild(inp);
+          row.appendChild(lbl);
+        }
+      }
+    }
+    const rm = document.createElement('button');
+    rm.type = 'button'; rm.className = 'small'; rm.textContent = '×';
+    rm.style.marginLeft = 'auto';
+    rm.onclick = () => wasmCall('detach_part', { partId: p.id });
+    row.appendChild(rm);
+    box.appendChild(row);
+  }
+}
+
+async function switchChipArch(arch) {
+  ACTIVE_CHIP = arch || 'esp8266';
+  const isEsp32 = ACTIVE_CHIP !== 'esp8266';
+  if ($('secEsp32Mods')) $('secEsp32Mods').style.display = isEsp32 ? '' : 'none';
+  if (wasmWorker) { try { wasmWorker.terminate(); } catch (_) {} wasmWorker = null; }
+  wasmPending.clear();
+  if (!isEsp32) {
+    if ($('stDc')) $('stDc').value = '5';
+    if ($('stCs')) $('stCs').value = '15';
+    if ($('ssdSda')) $('ssdSda').value = '4';
+    if ($('ssdScl')) $('ssdScl').value = '5';
+    await startWasmBackend();
+    toast('Switched to ESP8266 (esp8266emu WASM)');
+    return;
+  }
+  WASM_MODE = true;
+  if ($('modepill')) { $('modepill').style.display = 'inline-block'; $('modepill').textContent = ACTIVE_CHIP.toUpperCase() + ' WASM'; }
+  if ($('stDc')) $('stDc').value = '2';
+  if ($('stCs')) $('stCs').value = '5';
+  if ($('ssdSda')) $('ssdSda').value = '21';
+  if ($('ssdScl')) $('ssdScl').value = '22';
+  $('stagepill').textContent = 'loading esp-emu…';
+  $('stagepill').className = 'pill';
+  wasmWorker = new Worker('./esp32_worker.js', { type: 'module' });
+  wasmWorker.onmessage = ev => {
+    const msg = ev.data || {};
+    if (msg.type === 'ev' && msg.ev) onEvent(msg.ev);
+    else if (msg.type === 'res' && wasmPending.has(msg.id)) {
+      const p = wasmPending.get(msg.id);
+      wasmPending.delete(msg.id);
+      if (msg.ok) p.resolve(msg.data);
+      else p.reject(new Error(msg.error || 'esp-emu error'));
+    }
+  };
+  wasmWorker.onerror = err => {
+    toast('esp-emu worker error: ' + (err.message || err));
+    $('stagepill').textContent = 'esp-emu error';
+    $('stagepill').className = 'pill halted';
+  };
+  try {
+    await wasmCall('init', { chip: ACTIVE_CHIP });
+    $('stagepill').textContent = 'no image';
+    syncSt7735();
+    syncSsd1306();
+    toast('Switched to ' + ACTIVE_CHIP.toUpperCase() + ' (esp-emu WASM) — drop a merged 4 MB .bin');
+  } catch (err) {
+    toast('esp-emu init failed (run ./scripts/fetch_esp_emu.sh build/site/esp32): ' + err.message);
+    $('stagepill').textContent = 'esp-emu missing';
+    $('stagepill').className = 'pill halted';
+  }
+}
+
+if ($('chipArch')) {
+  $('chipArch').onchange = () => switchChipArch($('chipArch').value);
+}
+if ($('esp32PartKind')) {
+  $('esp32PartKind').onchange = () => {
+    const p = ESP32_PART_PRESETS[$('esp32PartKind').value];
+    if (p && $('esp32PartPins')) $('esp32PartPins').value = p.pins;
+  };
+}
+if ($('btnAddEsp32Part')) {
+  $('btnAddEsp32Part').onclick = async () => {
+    if (ACTIVE_CHIP === 'esp8266') { toast('Select an ESP32 chip first'); return; }
+    const kind = $('esp32PartKind').value;
+    const preset = ESP32_PART_PRESETS[kind];
+    if (!preset) return;
+    const partId = `${kind}_${esp32PartSeq++}`;
+    const pins = parsePinMap($('esp32PartPins').value);
+    try {
+      await wasmCall('attach_part', { partId, kind, file: preset.file, config: { pins } });
+      toast(`Attached ${kind} (${preset.file})`);
+    } catch (err) {
+      toast(`Failed to attach ${kind}: ` + err.message);
+    }
+  };
+}
+
 </script>
 </body>
 </html>

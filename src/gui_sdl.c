@@ -2829,7 +2829,7 @@ static void gui_draw_menubar_and_overlays(int win_w, int win_h, uint64_t wall_no
 
 static void gui_compose_frame(uint64_t wall_now_ns)
 {
-    static uint32_t st_tmp[256 * 256];
+    static uint32_t st_tmp[TFT_MAX_W * TFT_MAX_H];
     static uint32_t ssd_tmp[128 * 64];
 
     if (g_mode == GUI_MODE_AUTO) {

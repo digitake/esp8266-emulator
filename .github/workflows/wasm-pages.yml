@@ -31,13 +31,21 @@ jobs:
       - name: Build WebAssembly site
         run: make wasm
 
+      - name: Bundle Espressif esp-emu (ESP32 family WASM) under /esp32
+        run: |
+          chmod +x scripts/fetch_esp_emu.sh
+          ./scripts/fetch_esp_emu.sh build/site/esp32
+
       - name: Verify build output
         run: |
           ls -la build/site
           test -f build/site/index.html
           test -f build/site/wasm_worker.js
+          test -f build/site/esp32_worker.js
           test -f build/site/esp8266emu.js
           test -f build/site/esp8266emu.wasm
+          test -f build/site/esp32/index.html
+          test -f build/site/esp32/pkg/esp_emu_bg.wasm
 
       - name: Upload WASM site artifact
         uses: actions/upload-artifact@v4

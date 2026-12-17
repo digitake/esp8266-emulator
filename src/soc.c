@@ -474,129 +474,15 @@ void soc_flash_command(uint32_t cmd)
     peri[SPI0] = 0;
 }
 
-// ---- HSPI (SPI1 @ 0x60000100) + Virtual ST7735 RGB565 Display ----
+// ---- HSPI (SPI1 @ 0x60000100) + External SPI TFT Component (src/components/tft_spi.c) ----
 #define SPI1 (0x100 / 4)
-#define ST7735_MAX_W 240
-#define ST7735_MAX_H 240
 
-static bool st_enabled = true;
-static int st_bus_mode = ST_BUS_HSPI;
-static int st_dc_pin = 5, st_cs_pin = 4, st_mosi_pin = 13, st_sck_pin = 14;
-static int st_w = 128, st_h = 128, st_rot = 0;
-static int st_bb_prev_sck = 0, st_bb_bits = 0;
-static uint8_t st_bb_shift = 0;
-static uint8_t st_cmd = 0, st_madctl = 0xC8;
-static uint8_t st_args[8];
-static int st_arg_idx = 0;
-static bool st_ramwr = false;
-static int st_x0 = 0, st_y0 = 0, st_x1 = 127, st_y1 = 127, st_x = 0, st_y = 0;
-static int st_pix_hi = -1;
-static uint16_t st_fb[ST7735_MAX_W * ST7735_MAX_H];
-static uint64_t hspi_tx_bytes = 0, st7735_pixels = 0;
-
-void soc_st7735_clear(void)
-{
-    memset(st_fb, 0, sizeof(st_fb));
-    st_cmd = 0; st_arg_idx = 0; st_ramwr = false; st_pix_hi = -1;
-    st_x0 = 0; st_y0 = 0; st_x1 = st_w - 1; st_y1 = st_h - 1; st_x = 0; st_y = 0;
-    st_bb_bits = 0; st_bb_shift = 0;
-}
-
-bool soc_st7735_is_enabled(void)
-{
-    return st_enabled;
-}
-
-void soc_st7735_config_ex(const st7735_cfg_t *cfg)
-{
-    if (!cfg) return;
-    st_enabled = cfg->enabled;
-    st_bus_mode = (cfg->bus_mode == ST_BUS_BITBANG) ? ST_BUS_BITBANG : ST_BUS_HSPI;
-    st_dc_pin = cfg->dc_pin;
-    st_cs_pin = cfg->cs_pin;
-    st_mosi_pin = cfg->mosi_pin;
-    st_sck_pin = cfg->sck_pin;
-    if (cfg->w > 0 && cfg->w <= ST7735_MAX_W) st_w = cfg->w;
-    if (cfg->h > 0 && cfg->h <= ST7735_MAX_H) st_h = cfg->h;
-    st_rot = cfg->rotation & 3;
-    st_x0 = 0; st_y0 = 0;
-    st_x1 = st_w - 1;
-    st_y1 = st_h - 1;
-    st_bb_bits = 0; st_bb_shift = 0;
-}
-
-void soc_st7735_get_config(st7735_cfg_t *out)
-{
-    if (!out) return;
-    out->enabled = st_enabled;
-    out->bus_mode = st_bus_mode;
-    out->dc_pin = st_dc_pin;
-    out->cs_pin = st_cs_pin;
-    out->mosi_pin = st_mosi_pin;
-    out->sck_pin = st_sck_pin;
-    out->w = st_w;
-    out->h = st_h;
-    out->rotation = st_rot;
-}
-
-void soc_st7735_config(int dc_pin, int cs_pin, int w, int h)
-{
-    st_dc_pin = dc_pin;
-    st_cs_pin = cs_pin;
-    if (w > 0 && w <= ST7735_MAX_W) st_w = w;
-    if (h > 0 && h <= ST7735_MAX_H) st_h = h;
-    st_x1 = st_w - 1;
-    st_y1 = st_h - 1;
-}
+static uint64_t hspi_tx_bytes = 0;
 
 void soc_hspi_stats(uint64_t *tx_bytes, uint64_t *pixels)
 {
     if (tx_bytes) *tx_bytes = hspi_tx_bytes;
-    if (pixels) *pixels = st7735_pixels;
-}
-
-static void st7735_feed_byte(uint8_t b, int dc)
-{
-    if (dc == 0) {
-        st_cmd = b;
-        st_arg_idx = 0;
-        st_ramwr = (b == 0x2C);
-        st_pix_hi = -1;
-        if (st_ramwr) {
-            st_x = st_x0;
-            st_y = st_y0;
-        }
-        return;
-    }
-    if (st_ramwr) {
-        if (st_pix_hi < 0) {
-            st_pix_hi = b;
-        } else {
-            uint16_t rgb565 = (uint16_t)(((uint16_t)st_pix_hi << 8) | b);
-            st_pix_hi = -1;
-            if (st_x >= 0 && st_x < st_w && st_y >= 0 && st_y < st_h) {
-                st_fb[st_y * st_w + st_x] = rgb565;
-            }
-            st7735_pixels++;
-            st_x++;
-            if (st_x > st_x1) {
-                st_x = st_x0;
-                st_y++;
-                if (st_y > st_y1) st_y = st_y0;
-            }
-        }
-        return;
-    }
-    if (st_arg_idx < (int)sizeof(st_args)) st_args[st_arg_idx++] = b;
-    if (st_cmd == 0x2A && st_arg_idx == 4) {
-        st_x0 = ((int)st_args[0] << 8) | st_args[1];
-        st_x1 = ((int)st_args[2] << 8) | st_args[3];
-    } else if (st_cmd == 0x2B && st_arg_idx == 4) {
-        st_y0 = ((int)st_args[0] << 8) | st_args[1];
-        st_y1 = ((int)st_args[2] << 8) | st_args[3];
-    } else if (st_cmd == 0x36 && st_arg_idx == 1) {
-        st_madctl = st_args[0];
-    }
+    if (pixels) *pixels = tft_spi_pixel_count();
 }
 
 static void soc_i2c_feed(int sda, int scl);
@@ -607,9 +493,8 @@ void soc_hspi_command(uint32_t cmd)
     uint32_t user  = peri[SPI1 + (0x1C / 4)];
     uint32_t user1 = peri[SPI1 + (0x20 / 4)];
     uint32_t user2 = peri[SPI1 + (0x24 / 4)];
-    bool st_active = st_enabled && (st_bus_mode == ST_BUS_HSPI) &&
-                     ((st_cs_pin < 0) || !((gpio_out >> st_cs_pin) & 1u));
-    int st_dc = (st_dc_pin >= 0) ? (int)((gpio_out >> st_dc_pin) & 1u) : 1;
+    int st_dc = 1;
+    bool st_active = tft_spi_hspi_active(gpio_out, &st_dc);
 
     extern bool ssd_hspi_active_check(int *dc_out);
     int ssd_dc_val = 1;
@@ -622,7 +507,7 @@ void soc_hspi_command(uint32_t cmd)
         for (int i = 0; i < cbytes; i++) {
             uint8_t b = (uint8_t)((cval >> (i * 8)) & 0xFFu);
             hspi_tx_bytes++;
-            if (st_active) st7735_feed_byte(b, st_dc);
+            if (st_active) tft_spi_feed_byte(b, st_dc);
             if (ssd_active) ssd1306_spi_byte(b, ssd_dc_val);
         }
     }
@@ -650,55 +535,12 @@ void soc_hspi_command(uint32_t cmd)
                 }
                 bits_left -= 8;
             } else {
-                if (st_active) st7735_feed_byte(b, st_dc);
+                if (st_active) tft_spi_feed_byte(b, st_dc);
                 if (ssd_active) ssd1306_spi_byte(b, ssd_dc_val);
             }
         }
     }
     peri[SPI1] &= ~(1u << 18); // transfer complete immediately
-}
-
-void soc_st7735_render_argb(uint32_t *dst, int *out_w, int *out_h)
-{
-    int ow = (st_rot & 1) ? st_h : st_w;
-    int oh = (st_rot & 1) ? st_w : st_h;
-    if (out_w) *out_w = ow;
-    if (out_h) *out_h = oh;
-    if (!dst) return;
-    for (int sy = 0; sy < st_h; sy++) {
-        for (int sx = 0; sx < st_w; sx++) {
-            uint16_t p = st_fb[sy * st_w + sx];
-            uint32_t r = ((p >> 11) & 0x1Fu) * 255u / 31u;
-            uint32_t g = ((p >> 5)  & 0x3Fu) * 255u / 63u;
-            uint32_t b = (p & 0x1Fu) * 255u / 31u;
-            int dx = sx, dy = sy;
-            if (st_rot == 1)      { dx = st_h - 1 - sy; dy = sx; }
-            else if (st_rot == 2) { dx = st_w - 1 - sx; dy = st_h - 1 - sy; }
-            else if (st_rot == 3) { dx = sy;            dy = st_w - 1 - sx; }
-            dst[dy * ow + dx] = 0xFF000000u | (r << 16) | (g << 8) | b;
-        }
-    }
-}
-
-bool soc_st7735_save_ppm(const char *path)
-{
-    if (!path || !*path) return false;
-    static uint32_t argb[ST7735_MAX_W * ST7735_MAX_H];
-    int w = 0, h = 0;
-    soc_st7735_render_argb(argb, &w, &h);
-    FILE *f = fopen(path, "wb");
-    if (!f) return false;
-    fprintf(f, "P6\n%d %d\n255\n", w, h);
-    for (int i = 0; i < w * h; i++) {
-        uint8_t rgb[3] = {
-            (uint8_t)((argb[i] >> 16) & 0xFFu),
-            (uint8_t)((argb[i] >> 8) & 0xFFu),
-            (uint8_t)(argb[i] & 0xFFu)
-        };
-        fwrite(rgb, 1, 3, f);
-    }
-    fclose(f);
-    return true;
 }
 
 
@@ -1020,25 +862,7 @@ static void ssd1306_spi_byte(uint8_t b, int dc)
 
 static void soc_bitbang_spi_step(void)
 {
-    if (st_enabled && st_bus_mode == ST_BUS_BITBANG && st_mosi_pin >= 0 && st_sck_pin >= 0) {
-        bool cs_active = (st_cs_pin < 0) || (pin_level(st_cs_pin) == 0);
-        int sck = pin_level(st_sck_pin);
-        if (!cs_active) {
-            st_bb_bits = 0;
-            st_bb_shift = 0;
-        } else if (st_bb_prev_sck == 0 && sck == 1) {
-            st_bb_shift = (uint8_t)((st_bb_shift << 1) | (uint8_t)(pin_level(st_mosi_pin) & 1));
-            st_bb_bits++;
-            if (st_bb_bits == 8) {
-                int dc = (st_dc_pin >= 0) ? (pin_level(st_dc_pin) & 1) : 1;
-                hspi_tx_bytes++;
-                st7735_feed_byte(st_bb_shift, dc);
-                st_bb_bits = 0;
-                st_bb_shift = 0;
-            }
-        }
-        st_bb_prev_sck = sck;
-    }
+    tft_spi_bitbang_step(pin_level, &hspi_tx_bytes);
     if (ssd_enabled && ssd_bus_mode == SSD_BUS_BITBANG_SPI && ssd_mosi_pin >= 0 && ssd_sck_pin >= 0) {
         bool cs_active = (ssd_cs_pin < 0) || (pin_level(ssd_cs_pin) == 0);
         int sck = pin_level(ssd_sck_pin);
@@ -1244,7 +1068,7 @@ static void png_write_chunk(FILE *f, const char type[4], const uint8_t *data, ui
     fwrite(cbuf, 1, 4, f);
 }
 
-static bool save_argb_as_png(const char *path, const uint32_t *argb, int w, int h)
+bool soc_save_argb_as_png(const char *path, const uint32_t *argb, int w, int h)
 {
     if (!path || !*path || !argb || w <= 0 || h <= 0) return false;
     size_t row_bytes = 1u + (size_t)w * 3u;
@@ -1314,20 +1138,12 @@ static bool save_argb_as_png(const char *path, const uint32_t *argb, int w, int 
     return true;
 }
 
-bool soc_st7735_save_png(const char *path)
-{
-    static uint32_t argb[ST7735_MAX_W * ST7735_MAX_H];
-    int w = 0, h = 0;
-    soc_st7735_render_argb(argb, &w, &h);
-    return save_argb_as_png(path, argb, w, h);
-}
-
 bool soc_ssd1306_save_png(const char *path)
 {
     static uint32_t argb[SSD1306_MAX_W * SSD1306_MAX_H];
     int w = 0, h = 0;
     soc_ssd1306_render_argb(argb, &w, &h);
-    return save_argb_as_png(path, argb, w, h);
+    return soc_save_argb_as_png(path, argb, w, h);
 }
 
 bool soc_ssd1306_save_ppm(const char *path)
