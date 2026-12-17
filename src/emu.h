@@ -190,6 +190,7 @@ void soc_uart_rx(int u, const uint8_t *d, int n);
 void soc_flash_command(uint32_t cmd);
 void soc_hspi_command(uint32_t cmd);
 #include "components/tft_spi.h"
+#include "components/i2s_slc.h"
 
 enum { ST_BUS_HSPI = 0, ST_BUS_BITBANG = 1 };
 enum { SSD_BUS_I2C = 0, SSD_BUS_HSPI = 1, SSD_BUS_BITBANG_SPI = 2 };

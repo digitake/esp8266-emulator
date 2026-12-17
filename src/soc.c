@@ -1259,6 +1259,8 @@ static void dport_write(uint32_t off, uint32_t v)
 // ---------------------------------------------------------------- peripheral dispatch
 static uint32_t peri_read(uint32_t off)
 {
+    uint32_t io;
+    if (i2s_slc_read(off, &io)) return io;
     if (off >= 0x900 && off <= 0x918) return wdt_read(off - 0x900);
     if (off < 0x100) return uart_read(0, off);
     if (off >= 0xF00 && off < 0x1000) return uart_read(1, off - 0xF00);
@@ -1278,6 +1280,7 @@ static uint32_t peri_read(uint32_t off)
 
 static void peri_write(uint32_t off, uint32_t v)
 {
+    if (i2s_slc_write(off, v)) { soc_schedule(); return; }
     if (off >= 0x900 && off <= 0x918) { wdt_write(off - 0x900, v); return; }
     if (off < 0x100) { uart_write(0, off, v); return; }
     if (off >= 0xF00 && off < 0x1000) { uart_write(1, off - 0xF00, v); return; }
@@ -1566,6 +1569,7 @@ void soc_schedule(void)
     if (E.ccomp_tick < n) n = E.ccomp_tick;
     if (frc1.running && frc1.expire < n) n = frc1.expire;
     if (frc2.alarm_tick < n) n = frc2.alarm_tick;
+    if (i2s_slc_due() < n) n = i2s_slc_due();
     // TX_RESULT holds one completion. Preserve it until the driver acknowledges
     // the status, even if another queue has already reached its completion time.
     if (!(dport[MAC_INT_ST / 4] & MAC_TX_START_DONE))
@@ -1598,6 +1602,7 @@ void soc_events(void)
         }
     }
     for (int u = 0; u < 2; u++) if (now >= uart[u].timeout_tick) uart_update(u);
+    if (now >= i2s_slc_due()) i2s_slc_event(now);
     if (now >= E.ccomp_tick) {
         C.intpend |= 1u << INUM_CCOMP;
         irq_update();
@@ -1634,6 +1639,7 @@ void soc_reset(bool keep_rtc)
     memset(dport, 0, sizeof dport);
     icache_flush();
     icache_sync();                         // cache off: the boot ROM loads images with SPIRead
+    i2s_slc_reset();
     memset(&wdt, 0, sizeof wdt);
     wdt.due = mac_timer1_due = UINT64_MAX;
     for (unsigned q = 0; q < MAC_TX_QUEUES; q++) mac_tx_due[q] = UINT64_MAX;
