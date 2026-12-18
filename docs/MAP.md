@@ -1,6 +1,6 @@
 # Code Map (`docs/MAP.md`)
 
-Generated 2026-12-18 12:01 UTC by `tools/gen_code_map.py` (fingerprint `7fed04754b09`). Read this first, then open only the target file or line range.
+Generated 2026-12-18 12:30 UTC by `tools/gen_code_map.py` (fingerprint `b55502f203f4`). Read this first, then open only the target file or line range.
 
 ## Architecture (1 paragraph)
 
@@ -40,7 +40,7 @@ Generated 2026-12-18 12:01 UTC by `tools/gen_code_map.py` (fingerprint `7fed0475
 | `gui/esp32_worker.js` | 849 | 27.0 | ESM worker bridging Espressif esp-emu WASM co-sim (SSD1306/TFT/modules). |
 | `gui/flasher.html` | 1684 | 64.3 | Web Serial ROM-SLIP flasher (synced from Minespclone). |
 | `gui/index.html` | 3025 | 163.4 | Zero-build SPA web UI (ESP8266/ESP32 switch, TFT/OLED, Signals/LA, console). |
-| `gui/server.py` | 1112 | 50.4 | Zero-dep Python stdlib HTTP/SSE server for native CLI. |
+| `gui/server.py` | 1117 | 50.7 | Zero-dep Python stdlib HTTP/SSE server for native CLI. |
 | `gui/vkz_api.js` | 55 | 3.2 | Test / example / support file. |
 | `gui/wasm_jit.js` | 1373 | 61.6 | Test / example / support file. |
 | `gui/wasm_worker.js` | 468 | 14.0 | Web worker for native ESP8266 WASM build. |
@@ -130,7 +130,7 @@ Generated 2026-12-18 12:01 UTC by `tools/gen_code_map.py` (fingerprint `7fed0475
 | `tests/mac.c` | 61 | 3.1 | Test / example / support file. |
 | `tests/net.c` | 295 | 20.9 | Test / example / support file. |
 | `tests/peripherals.c` | 406 | 16.3 | Test / example / support file. |
-| `tests/predecode.c` | 107 | 4.9 | Test / example / support file. |
+| `tests/predecode.c` | 108 | 5.0 | Test / example / support file. |
 | `tests/rtc.c` | 87 | 3.6 | Test / example / support file. |
 | `tests/scheduler.c` | 74 | 2.6 | Test / example / support file. |
 | `tests/spiflash.c` | 168 | 7.5 | Test / example / support file. |

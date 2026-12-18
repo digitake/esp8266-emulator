@@ -788,7 +788,7 @@ options at the end of this table are accepted as well.
 | `--calltrace FROM:TO` | none | Log calls between two emulated times in µs to stderr |
 | `--mmiotrace LO:HI` | none | Log peripheral register accesses in a hex address range to stderr |
 | `--trace` | off | Verbose exception and interrupt logging |
-| `--strict-non32` | off | 8/16-bit loads and stores to IRAM or the flash cache window raise EXCCAUSE 3 (LoadStoreError) like real silicon; catches code that needs the Arduino/SDK non-32-bit handler |
+| `--lax-non32` | off | By default 8/16-bit loads and stores to IRAM or the flash cache window raise EXCCAUSE 3 (LoadStoreError) like real silicon, so firmware that needs the Arduino/SDK non-32-bit handler (or crashes without it) behaves as on hardware. This flag allows them, for fast play |
 | `--profile FILE` | none | Write a sampled PC histogram at exit |
 | `--net-profile FILE`, `--net-forward`, `--net-host`, `--net-local`, `--net-capture` | none | [Virtual network](#virtual-network-experimental); `build/esp8266emu-net` only |
 
@@ -806,7 +806,7 @@ tell `quit` from `halt`.
 To capture only the pins you care about (for example, SPI/TFT or I2C lines) at full 160 MHz tick resolution (`6.25 ns`) without noisy unrelated pins or stdout JSON overhead:
 
 ```sh
-build/esp8266emu --flash examples/minespclone/minespclone_nonos.bin \
+build/esp8266emu --flash examples/minespclone/minespclone_nonos.bin --lax-non32 \
   --speed 0 --max-seconds 1 --no-stdin --quiet \
   --gpio-pins 4,5,12-15 --gpio-rate 1M --vcd spi.vcd --gpio-csv spi_edges.csv --gpio-raw spi_1M.bin
 ```
