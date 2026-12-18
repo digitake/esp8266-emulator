@@ -6,6 +6,7 @@
 #include "host_net.h"
 #include "host_dns.h"
 #include "components/gpio_export.h"
+#include "components/vkz.h"
 #include "components/gpio_expander.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -47,7 +48,7 @@ int soc_uart_on_pad(int u);
 
 static const char *flash_path, *flash_out, *uart_log_path, *report_path, *profile_path;
 static const char *vcd_out_path, *gpio_csv_path, *gpio_raw_path, *gpio_vkz_path;
-static size_t gpio_vkz_chunk;
+static size_t gpio_vkz_chunk = 65536;
 static uint64_t gpio_export_rate_hz = 0;
 static const char *st7735_out_path;
 static int st7735_dc = 5, st7735_cs = 4, st7735_w = 128, st7735_h = 128;
@@ -1936,7 +1937,8 @@ static void usage_exit(int code)
         "  --gpio-raw FILE        export bit-packed raw samples (1 byte per 8 samples per channel, zero waste)\n"
         "  --gpio-rate HZ         sample rate for --gpio-raw (default 1M) & downsampling VCD/CSV (e.g. 250k, 1M, 10M)\n"
         "  --gpio-vkz FILE        export the raw capture as compressed VKZ1 (see tools/vkz/README.md)\n"
-        "  --gpio-vkz-chunk N     stream VKZ1 in chunks of N frames (e.g. 65536) instead of one pass at exit\n"
+        "  --gpio-vkz-chunk N     VKZ chunk size in frames, each chunk coded independently and streamed (default 65536; 0 = one chunk, written at exit)\n"
+        "  --gpio-vkz-layout L    interleave (whole frames) or 8|16|32|64|128|256 samples per symbol, one channel at a time (default 8)\n"
         "  --gpio-pins LIST       monitor/export only listed GPIO pins/ranges (e.g. 2,4,5 or 12-15 or all);\n"
         "                         `used` = all, but raw/VKZ drop channels that never changed\n"
         "  --report FILE          JSON summary at exit\n"
@@ -2070,6 +2072,14 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--gpio-raw") && v) { gpio_raw_path = v; i++; }
         else if (!strcmp(a, "--gpio-vkz") && v) { gpio_vkz_path = v; i++; }
         else if (!strcmp(a, "--gpio-vkz-chunk") && v) { gpio_vkz_chunk = (size_t)strtoull(v, NULL, 10); i++; }
+        else if (!strcmp(a, "--gpio-vkz-layout") && v) {
+            int w = !strcmp(v, "interleave") || !strcmp(v, "interleaved") ? 0 : atoi(v);
+            if (w != 0 && w != 8 && w != 16 && w != 32 && w != 64 && w != 128 && w != 256) {
+                fprintf(stderr, "error: invalid --gpio-vkz-layout '%s' (interleave, 8, 16, 32, 64, 128 or 256)\n", v);
+                return 2;
+            }
+            vkz_layout = w; i++;
+        }
         else if (!strcmp(a, "--gpio-rate") && v) {
             if (!gpio_parse_rate(v, &gpio_export_rate_hz)) {
                 fprintf(stderr, "error: invalid --gpio-rate '%s' (expected 0..160M, e.g. 250k, 1M, 10MHz)\n", v);

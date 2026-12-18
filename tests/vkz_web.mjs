@@ -12,12 +12,12 @@ const vkz = await VKZ.load();
 // synthetic 3-channel capture: SPI-like bursts between idle gaps (24000 samples)
 const nblocks = 3000, N = 3, raw = new Uint8Array(nblocks * N);
 for (let b = 0; b < nblocks; b++) if (b % 100 < 12) { raw[b * N] = 0xAA; raw[b * N + 1] = b & 1 ? 0xF0 : 0x3C; raw[b * N + 2] = 0xFF; }
-for (const chunk of [0, 64, 4096]) {
-  const z = vkz.encodeRaw(raw, N, 1000000, { ids: [6, 7, 8], chunk });
+for (const [layout, chunk] of [[8, 0], [8, 64], [8, 4096], [16, 4096], [0, 0], [0, 64], [64, 128]]) {
+  const z = vkz.encodeRaw(raw, N, 1000000, { ids: [6, 7, 8], chunk, layout });
   const d = vkz.decodeRaw(z);
   assert.equal(d.nch, N); assert.equal(d.rate, 1000000);
-  assert.deepEqual(d.raw, raw, 'raw round trip, chunk ' + chunk);
-  console.log(`raw -> vkz chunk=${chunk}: ${raw.length} -> ${z.length} B, lossless`);
+  assert.deepEqual(d.raw, raw, 'raw round trip, layout ' + layout + ' chunk ' + chunk);
+  console.log(`raw -> vkz layout=${layout} chunk=${chunk}: ${raw.length} -> ${z.length} B, lossless`);
 }
 const z = vkz.encodeRaw(raw, N, 1000000, { ids: [6, 7, 8] });
 const vcd = vkz.toVcd(z);

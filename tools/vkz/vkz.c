@@ -1,10 +1,10 @@
 /*
  * vkz: VKZ1 prototype CLI.
- *   vkz enc -n CH -r HZ [-i ID,ID,..] [--rep N --lz N --gap N] RAW OUT.vkz
+ *   vkz enc -n CH -r HZ [-i ID,ID,..]  [--layout interleave|8|16|32|64|128|256] [--chunk N] RAW OUT.vkz
  *   vkz dec IN.vkz RAW
  *   vkz tovcd IN.vkz OUT.vcd                       VKZ1 -> VCD
- *   vkz fromvcd [-r HZ] [--chunk N] IN.vcd OUT.vkz   VCD -> VKZ1 (rate derived from timestamps if omitted)
- * Whole-capture pass by default; --chunk N encodes N frames at a time (state carried, ~1% larger at 64K).
+ *   vkz fromvcd [-r HZ] [--layout L] [--chunk N] IN.vcd OUT.vkz   VCD -> VKZ2 (rate derived from timestamps if omitted)
+ * Defaults: per-channel layout with 8-sample symbols, independent 64K-frame chunks; --chunk 0 = one chunk, --layout interleave = frames.
  * Build: cc -O2 -Isrc -o vkz tools/vkz/vkz.c src/components/vkz.c src/components/vkz_vcd.c -lm
  */
 #include "components/vkz.h"
@@ -19,6 +19,13 @@ static uint8_t *rd(const char *p, size_t *n) {
     uint8_t *b = malloc(*n + 1);
     if (fread(b, 1, *n, f) != *n) { perror("read"); exit(2); }
     fclose(f); return b;
+}
+static int parse_layout(const char *s) {
+    if (!strcmp(s, "interleave") || !strcmp(s, "interleaved") || !strcmp(s, "0")) { vkz_layout = 0; return 0; }
+    int w = atoi(s);
+    if (w == 8 || w == 16 || w == 32 || w == 64 || w == 128 || w == 256) { vkz_layout = w; return 0; }
+    fprintf(stderr, "bad --layout '%s' (interleave, 8, 16, 32, 64, 128 or 256)\n", s);
+    return 1;
 }
 static void wr(const char *p, const void *b, size_t n) {
     FILE *f = fopen(p, "wb"); if (!f) { perror(p); exit(2); }
@@ -37,7 +44,7 @@ int main(int argc, char **argv) {
             } else if (!strcmp(argv[a], "--rep") && a + 1 < argc) vkz_tune_rep = atoi(argv[++a]);
             else if (!strcmp(argv[a], "--gap") && a + 1 < argc) vkz_tune_gap = atoi(argv[++a]);
             else if (!strcmp(argv[a], "--chunk") && a + 1 < argc) vkz_chunk_frames = (size_t)atol(argv[++a]);
-            else if (!strcmp(argv[a], "--indep")) vkz_chunk_indep = 1;
+            else if (!strcmp(argv[a], "--layout") && a + 1 < argc) { if (parse_layout(argv[++a])) return 2; }
             else if (!strcmp(argv[a], "--win") && a + 1 < argc) vkz_tune_win = atoi(argv[++a]);
             else if (!strcmp(argv[a], "--lz") && a + 1 < argc) vkz_tune_lz = atoi(argv[++a]);
             else if (nf < 2) files[nf++] = argv[a];
@@ -53,7 +60,7 @@ int main(int argc, char **argv) {
     }
     if (argc == 4 && !strcmp(argv[1], "dec")) {
         size_t n, on; uint8_t *in = rd(argv[2], &n);
-        uint8_t *raw = vkz_decode_raw(in, n, &on, NULL, NULL);
+        uint8_t *raw = vkz_decode_raw(in, n, &on, NULL, NULL, NULL);
         if (!raw) { fprintf(stderr, "bad or corrupt VKZ1 stream\n"); return 1; }
         wr(argv[3], raw, on);
         return 0;
@@ -70,6 +77,7 @@ int main(int argc, char **argv) {
         for (int a = 2; a < argc; a++) {
             if (!strcmp(argv[a], "-r") && a + 1 < argc) rate = (unsigned)strtoul(argv[++a], 0, 10);
             else if (!strcmp(argv[a], "--chunk") && a + 1 < argc) vkz_chunk_frames = (size_t)atol(argv[++a]);
+            else if (!strcmp(argv[a], "--layout") && a + 1 < argc) { if (parse_layout(argv[++a])) return 2; }
             else if (nf < 2) files[nf++] = argv[a];
         }
         if (nf != 2) { fprintf(stderr, "usage: vkz fromvcd [-r HZ] [--chunk N] IN.vcd OUT.vkz\n"); return 2; }

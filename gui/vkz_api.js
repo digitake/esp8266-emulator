@@ -1,10 +1,11 @@
 // Promise API over vkz.js (the VKZ1 codec built to WASM, see `make wasm`).
 //   const vkz = await VKZ.load('vkz.js');          // path to the emscripten module (SINGLE_FILE, no .wasm needed)
-//   vkz.encodeRaw(Uint8Array raw, nch, rateHz, {ids, chunk}) -> Uint8Array   raw = --gpio-raw layout (nch bytes / 8 samples)
+//   vkz.encodeRaw(Uint8Array raw, nch, rateHz, {ids, chunk, layout}) -> Uint8Array   raw = --gpio-raw layout (nch bytes / 8 samples)
 //   vkz.decodeRaw(Uint8Array)  -> { raw, nch, rate }
 //   vkz.toVcd(Uint8Array)      -> string (VCD text, 1 ns timescale)
-//   vkz.fromVcd(string|Uint8Array, {rate, chunk}) -> Uint8Array    (rate 0/omitted: derive from timestamps)
-// chunk = frames per chunk (0/omitted: whole-capture pass, smallest output).
+//   vkz.fromVcd(string|Uint8Array, {rate, chunk, layout}) -> Uint8Array    (rate 0/omitted: derive from timestamps)
+// opt.chunk = frames per independent chunk (default 65536, 0 = whole capture as one chunk);
+// opt.layout = 0 interleaved frames, or 8/16/32/64/128/256 samples per symbol, one channel at a time (default 8).
 (function (root) {
   let loading = null;
   function load(src) {
@@ -27,7 +28,7 @@
     return {
       encodeRaw(raw, nch, rate, opt = {}) {
         const rp = put(raw), ip = opt.ids ? put(Uint8Array.from(opt.ids)) : 0;
-        const p = f('vkzw_encode_raw')(rp, raw.length, nch, rate >>> 0, ip, opt.chunk || 0);
+        const p = f('vkzw_encode_raw')(rp, raw.length, nch, rate >>> 0, ip, opt.chunk === undefined ? 65536 : opt.chunk, opt.layout === undefined ? 8 : opt.layout);
         f('free')(rp); if (ip) f('free')(ip);
         return take(result(p), f('vkzw_out_len')());
       },
@@ -45,7 +46,7 @@
       },
       fromVcd(vcd, opt = {}) {
         const b = u8(vcd), vp = put(b);
-        const p = f('vkzw_from_vcd')(vp, b.length, (opt.rate || 0) >>> 0, opt.chunk || 0); f('free')(vp);
+        const p = f('vkzw_from_vcd')(vp, b.length, (opt.rate || 0) >>> 0, opt.chunk === undefined ? 65536 : opt.chunk, opt.layout === undefined ? 8 : opt.layout); f('free')(vp);
         return take(result(p), f('vkzw_out_len')());
       },
     };
