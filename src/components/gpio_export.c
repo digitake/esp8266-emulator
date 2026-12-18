@@ -23,6 +23,9 @@ uint32_t g_gpio_pin_mask      = GPIO_EXPORT_ALL_PINS;
 static FILE    *vcd_fp = NULL;
 static FILE    *csv_fp = NULL;
 static FILE    *raw_fp = NULL;
+static vkz_stream_t *vkz_zs = NULL;   // chunked streaming encoder (--gpio-vkz-chunk)
+static FILE    *vkz_fp = NULL;
+static size_t   vkz_chunk = 0;       // frames per chunk; 0 = one pass at exit
 static uint64_t export_ch_mask = GPIO_EXPORT_ALL_PINS;
 static uint64_t export_rate_hz = 0;  // 0 = edge-triggered for VCD/CSV; >0 = uniform sample rate
 
@@ -82,8 +85,9 @@ static inline char ch_vcd_id(int ch)
 
 static void raw_buf_flush(void)
 {
-    if (raw_fp && raw_buf_len > 0) {
-        fwrite(raw_buf, 1, raw_buf_len, raw_fp);
+    if ((raw_fp || vkz_zs) && raw_buf_len > 0) {
+        if (raw_fp) fwrite(raw_buf, 1, raw_buf_len, raw_fp);
+        if (vkz_zs && ch_count > 0) vkz_stream_push(vkz_zs, raw_buf, raw_buf_len / (size_t)ch_count);
         raw_bytes_written += raw_buf_len;
         raw_buf_len = 0;
     }
@@ -98,7 +102,7 @@ static inline void raw_emit_block(const uint8_t *blk)
 
 static void raw_emit_repeat(uint64_t levels, uint64_t count)
 {
-    if (!raw_fp || count == 0 || ch_count <= 0) return;
+    if ((!raw_fp && !vkz_zs) || count == 0 || ch_count <= 0) return;
     raw_samples_written += count;
 
     // 1. Finish partial 8-sample block if any
@@ -205,7 +209,7 @@ static void advance_sample_grid(uint64_t tick, bool inclusive)
     csv_emit_mask_diff(first_tick, cur_levels);
 
     uint64_t count = target_next - next_sample_idx;
-    if (raw_fp) {
+    if (raw_fp || vkz_zs) {
         raw_emit_repeat(cur_levels, count);
     }
     next_sample_idx = target_next;
@@ -278,7 +282,7 @@ bool gpio_parse_rate(const char *spec, uint64_t *out_hz)
     return true;
 }
 
-void gpio_export_set_vkz(const char *path) { vkz_out_path = path; }
+void gpio_export_set_vkz(const char *path, size_t chunk_frames) { vkz_out_path = path; vkz_chunk = chunk_frames; }
 
 void gpio_export_set_ext(int hc595_bits, uint32_t hc595_init, bool hc595_oe,
                          bool pcf8574_en, uint8_t pcf8574_init)
@@ -397,16 +401,32 @@ bool gpio_export_open(const char *vcd_path, const char *csv_path, const char *ra
         fputs("tick,time_ns,time_us,pin,level,mode\n", csv_fp);
     }
 
-    if ((raw_path && *raw_path) || (vkz_out_path && *vkz_out_path)) {
-        raw_fp = (raw_path && *raw_path) ? fopen(raw_path, "w+b") : tmpfile();   // read back at close for --gpio-vkz / used
-        if (!raw_fp) {
-            fprintf(stderr, "error: cannot open GPIO raw file '%s' for writing\n", raw_path);
+    bool want_vkz = vkz_out_path && *vkz_out_path;
+    bool stream_vkz = want_vkz && vkz_chunk > 0 && !g_gpio_used_only;   // `used` needs the whole capture
+    if (want_vkz && vkz_chunk > 0 && g_gpio_used_only)
+        fprintf(stderr, "note: --gpio-pins used needs the whole capture; --gpio-vkz-chunk ignored\n");
+    if ((raw_path && *raw_path) || want_vkz) {
+        if (stream_vkz) raw_fp = (raw_path && *raw_path) ? fopen(raw_path, "wb") : NULL;
+        else raw_fp = (raw_path && *raw_path) ? fopen(raw_path, "w+b") : tmpfile();   // read back at close for --gpio-vkz / used
+        if (!raw_fp && !(stream_vkz && !(raw_path && *raw_path))) {
+            fprintf(stderr, "error: cannot open GPIO raw file '%s' for writing\n", raw_path ? raw_path : "(temp)");
             gpio_export_close(0);
             return false;
         }
+        if (stream_vkz) {
+            uint8_t ids[MAX_CH];
+            for (int i = 0; i < ch_count; i++) ids[i] = (uint8_t)ch_list[i];
+            vkz_fp = fopen(vkz_out_path, "wb");
+            vkz_zs = vkz_fp ? vkz_stream_open(vkz_fp, ch_count, (uint32_t)export_rate_hz, ids, vkz_chunk) : NULL;
+            if (!vkz_zs) {
+                fprintf(stderr, "error: cannot open VKZ file '%s' for writing\n", vkz_out_path);
+                gpio_export_close(0);
+                return false;
+            }
+        }
     }
 
-    g_gpio_export_active = (vcd_fp != NULL || csv_fp != NULL || raw_fp != NULL);
+    g_gpio_export_active = (vcd_fp != NULL || csv_fp != NULL || raw_fp != NULL || vkz_zs != NULL);
     return true;
 }
 
@@ -461,7 +481,7 @@ void gpio_export_pcf8574(uint64_t tick, uint8_t pins)
 // --gpio-raw file); with --gpio-vkz encode the result as VKZ1 (channel ID = export channel number, see ch_name).
 static void raw_postprocess(void)
 {
-    if (!g_gpio_used_only && !(vkz_out_path && *vkz_out_path)) return;
+    if (!g_gpio_used_only && !(vkz_out_path && *vkz_out_path && vkz_chunk == 0)) return;
     size_t n = (size_t)raw_bytes_written;
     uint8_t *buf = malloc(n ? n : 1);
     if (!buf) return;
@@ -498,7 +518,7 @@ static void raw_postprocess(void)
             }
         }
     }
-    if (vkz_out_path && *vkz_out_path) {
+    if (vkz_out_path && *vkz_out_path && (vkz_chunk == 0 || g_gpio_used_only)) {
         size_t on = 0;
         uint8_t *o = vkz_encode_raw(buf, n, nch, (uint32_t)export_rate_hz, ids, &on);
         FILE *f = o ? fopen(vkz_out_path, "wb") : NULL;
@@ -531,18 +551,30 @@ void gpio_export_close(uint64_t end_tick)
         fclose(csv_fp);
         csv_fp = NULL;
     }
-    if (raw_fp) {
+    if (raw_fp || vkz_zs) {
+        bool had_raw_file = raw_fp != NULL;
         if (raw_bit_pos > 0) {
             raw_emit_block(raw_cur_byte);
             memset(raw_cur_byte, 0, sizeof raw_cur_byte);
             raw_bit_pos = 0;
         }
         raw_buf_flush();
-        fflush(raw_fp);
-        raw_postprocess();
-        fclose(raw_fp);
-        raw_fp = NULL;
-        if (raw_samples_written > 0) {
+        if (vkz_zs) {
+            size_t vb = 0;
+            int rc = vkz_stream_close(vkz_zs, &vb);
+            vkz_zs = NULL;
+            fclose(vkz_fp); vkz_fp = NULL;
+            fprintf(stderr, "gpio-vkz: %d channels, %llu samples @ %llu Hz, %zu bytes (raw %llu), streamed in %zu-frame chunks%s\n",
+                    ch_count, (unsigned long long)raw_samples_written, (unsigned long long)export_rate_hz, vb,
+                    (unsigned long long)raw_bytes_written, vkz_chunk, rc ? " [WRITE ERROR]" : "");
+        }
+        if (raw_fp) {
+            fflush(raw_fp);
+            raw_postprocess();
+            fclose(raw_fp);
+            raw_fp = NULL;
+        }
+        if (had_raw_file && raw_samples_written > 0) {
             fprintf(stderr, "gpio-raw: %llu samples @ %llu Hz, %llu bytes (%d ch x 8 samples/byte LSB-first:",
                     (unsigned long long)raw_samples_written,
                     (unsigned long long)export_rate_hz,

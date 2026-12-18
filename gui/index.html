@@ -661,7 +661,10 @@ main { display: flex; flex-direction: row; gap: 0; padding: 10px 14px 14px; flex
               <option value="csv_ts">CSV with timestamp (.csv)</option>
               <option value="csv_nots">CSV no timestamp (.csv)</option>
               <option value="raw">RAW 8-bit binary (first 8 shown pins, .bin)</option>
+              <option value="vkz">VKZ1 compressed (shown pins, .vkz)</option>
             </select>
+            <button id="vkzConvBtn" class="small" title="Convert a .vkz file to .vcd, or a .vcd file to .vkz (runs in the browser)">VKZ⇄VCD…</button>
+            <input id="vkzConvIn" type="file" accept=".vkz,.vcd" hidden>
           </div>
           <div class="la-trig-bar">
             <span>Trig Align</span>
@@ -1439,7 +1442,36 @@ document.querySelectorAll('.win').forEach(b => b.onclick = () => {
 setInterval(drawSig, 50);
 
 // Export the shown pins: VCD / CSV (+ts) / CSV (no-ts, uniform) / RAW 8-bit (first 8 shown pins)
-$('laExp').onchange = () => {
+// VKZ1 codec (WASM, built by `make wasm`): loaded on first use
+let vkzLib = null;
+function vkzApi() {
+  if (vkzLib) return vkzLib;
+  vkzLib = new Promise((res, rej) => {
+    const sc = document.createElement('script'); sc.src = 'vkz_api.js';
+    sc.onload = () => VKZ.load('vkz.js').then(res, rej);
+    sc.onerror = () => rej(new Error('vkz.js not found: build it with make wasm'));
+    document.head.appendChild(sc);
+  }).catch(e => { vkzLib = null; throw e; });
+  return vkzLib;
+}
+const dlBlob = (name, blob) => { const a = document.createElement('a'); a.download = name; a.href = URL.createObjectURL(blob); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); };
+$('vkzConvBtn').onclick = () => $('vkzConvIn').click();
+$('vkzConvIn').onchange = async () => {
+  const f = $('vkzConvIn').files[0]; $('vkzConvIn').value = '';
+  if (!f) return;
+  try {
+    const vkz = await vkzApi(), base = f.name.replace(/\.[^.]*$/, '');
+    if (/\.vkz$/i.test(f.name)) {
+      dlBlob(base + '.vcd', new Blob([vkz.toVcd(new Uint8Array(await f.arrayBuffer()))], { type: 'text/plain' }));
+      toast('Converted ' + f.name + ' to VCD');
+    } else {
+      const out = vkz.fromVcd(new Uint8Array(await f.arrayBuffer()));
+      dlBlob(base + '.vkz', new Blob([out], { type: 'application/octet-stream' }));
+      toast('Converted ' + f.name + ' to VKZ1 (' + out.length + ' bytes)');
+    }
+  } catch (e) { toast('VKZ convert failed: ' + e.message); }
+};
+$('laExp').onchange = async () => {
   const fmt = $('laExp').value; $('laExp').value = '';
   if (!fmt) return;
   const s = LA.samples, pins = shownPins();
@@ -1470,6 +1502,23 @@ $('laExp').onchange = () => {
       out += pins.map(p => (mask >> p) & 1).join(',') + '\n';
     }
     dl('logic_capture_uniform.csv', new Blob([out], { type: 'text/csv' }));
+  } else if (fmt === 'vkz') {
+    // uniform samples of the shown pins at 160 MHz / step, bit-packed like --gpio-raw (one byte per channel per 8 samples)
+    const count = Math.min(8000000, Math.floor((tLast - t0) / step) + 1), nb = Math.ceil(count / 8);
+    const raw = new Uint8Array(nb * pins.length);
+    let idx = 0, mask = s[0][1];
+    for (let r = 0, tk = t0; r < count; r++, tk += step) {
+      while (idx + 1 < s.length && s[idx + 1][0] <= tk) { idx++; mask = s[idx][1]; }
+      const blk = (r >> 3) * pins.length, bit = 1 << (r & 7);
+      for (let c = 0; c < pins.length; c++) if ((mask >> pins[c]) & 1) raw[blk + c] |= bit;
+    }
+    try {
+      const vkz = await vkzApi();
+      const out = vkz.encodeRaw(raw, pins.length, Math.round(160e6 / step), { ids: pins });
+      dl('logic_capture.vkz', new Blob([out], { type: 'application/octet-stream' }));
+      toast(`Exported VKZ1: ${raw.length} -> ${out.length} bytes`);
+    } catch (e) { toast('VKZ export failed: ' + e.message); }
+    return;
   } else if (fmt === 'raw') {
     const p8 = pins.slice(0, 8);
     const count = Math.min(1000000, Math.floor((tLast - t0) / step) + 1);

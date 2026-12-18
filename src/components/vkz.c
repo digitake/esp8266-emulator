@@ -302,3 +302,77 @@ uint8_t *vkz_decode_raw(const uint8_t *in, size_t n, size_t *outn, int *nch, uin
     *outn = blocks * N;
     return raw;
 }
+
+/* ---------------- streaming encoder: chunks of frames, LRU/slots/window carried across chunks ---------------- */
+struct vkz_stream {
+    FILE *fp;
+    int N;
+    size_t chunk;        /* frames per encode pass */
+    State st;
+    uint8_t *buf;        /* [carry window | pending frames], B bytes per frame */
+    size_t carry, nbuf;  /* frames of history kept / total frames in buf */
+    size_t bytes;
+    int err;
+};
+
+vkz_stream_t *vkz_stream_open(FILE *fp, int nch, uint32_t rate, const uint8_t *ids, size_t chunk_frames)
+{
+    if (!fp || nch < 1 || nch > 256) return NULL;
+    vkz_stream_t *z = calloc(1, sizeof *z);
+    z->fp = fp; z->N = nch;
+    z->chunk = chunk_frames ? ((chunk_frames + 7) & ~(size_t)7) : 65536;
+    int b = (nch + 7) / 8;
+    z->buf = malloc((z->chunk + MAXD) * (size_t)b);
+    uint8_t h[9 + 256];
+    memcpy(h, "VKZ1", 4);
+    for (int k = 0; k < 4; k++) h[4 + k] = (uint8_t)(rate >> (8 * k));
+    h[8] = (uint8_t)(nch & 255);
+    for (int i = 0; i < nch; i++) h[9 + i] = ids ? ids[i] : (uint8_t)i;
+    if (fwrite(h, 1, 9 + (size_t)nch, fp) != 9 + (size_t)nch) z->err = 1;
+    z->bytes = 9 + (size_t)nch;
+    B = b;
+    st_init(&z->st);
+    return z;
+}
+
+static void stream_encode(vkz_stream_t *z, size_t upto)
+{
+    B = (z->N + 7) / 8;
+    if (upto <= z->carry) return;
+    hist = z->buf;
+    out = NULL; nout = capout = 0;
+    encode_range(&z->st, 0, z->carry, upto);
+    if (nout && fwrite(out, 1, nout, z->fp) != nout) z->err = 1;
+    z->bytes += nout;
+    free(out); out = NULL; nout = capout = 0; hist = NULL;
+    size_t keep = upto < MAXD ? upto : MAXD;
+    memmove(z->buf, z->buf + (upto - keep) * (size_t)B, keep * (size_t)B);
+    z->carry = keep; z->nbuf = keep;
+}
+
+int vkz_stream_push(vkz_stream_t *z, const uint8_t *raw, size_t nblocks)
+{
+    int N = z->N, b = (N + 7) / 8;
+    for (size_t blk = 0; blk < nblocks; blk++) {
+        if (z->nbuf + 8 > z->chunk + MAXD) stream_encode(z, z->nbuf);
+        uint8_t *f = z->buf + z->nbuf * (size_t)b;
+        memset(f, 0, 8 * (size_t)b);
+        for (int c = 0; c < N; c++) {
+            uint8_t v = raw[blk * (size_t)N + c];
+            for (int k = 0; k < 8; k++)
+                if (v >> k & 1) f[k * (size_t)b + (c >> 3)] |= 1 << (c & 7);
+        }
+        z->nbuf += 8;
+    }
+    return z->err ? -1 : 0;
+}
+
+int vkz_stream_close(vkz_stream_t *z, size_t *bytes_out)
+{
+    stream_encode(z, z->nbuf);
+    fflush(z->fp);
+    int err = z->err;
+    if (bytes_out) *bytes_out = z->bytes;
+    free(z->buf); free(z);
+    return err ? -1 : 0;
+}

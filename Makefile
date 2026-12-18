@@ -8,7 +8,7 @@ NET_SRC = src/net.c src/net_profile.c src/host_net.c src/host_dns.c
 COMPONENTS_SRC = src/components/tft_spi.c src/components/spi_flash_chip.c src/components/i2s_slc.c \
 	src/components/uart.c src/components/gpio.c src/components/rtc.c src/components/timers.c src/components/watchdog.c \
 	src/components/spi0_flash.c src/components/hspi.c src/components/ssd1306.c src/components/png_writer.c \
-	src/components/dport_mac.c src/components/icache.c src/components/icache_prof.c src/components/wasm_jit_bridge.c src/components/buzzer.c src/components/logic_analyzer.c src/components/gpio_export.c src/components/vkz.c src/components/gpio_expander.c
+	src/components/dport_mac.c src/components/icache.c src/components/icache_prof.c src/components/wasm_jit_bridge.c src/components/buzzer.c src/components/logic_analyzer.c src/components/gpio_export.c src/components/vkz.c src/components/vkz_vcd.c src/components/gpio_expander.c
 SRC = src/cpu.c src/soc.c src/rom.c src/crypto.c src/main.c src/chip_profile.c $(COMPONENTS_SRC) $(NET_SRC)
 HEADERS = $(wildcard src/*.h src/components/*.h)
 EXE := $(if $(filter Windows_NT,$(OS)),.exe,)
@@ -69,7 +69,20 @@ $(WASM_SITE)/esp8266emu.js: $(SRC) $(HEADERS) gui/index.html gui/flasher.html gu
 	fi
 	touch $(WASM_SITE)/.nojekyll
 
-wasm: $(WASM_SITE)/esp8266emu.js
+VKZ_WASM_FLAGS = -O2 -DNDEBUG -std=gnu11 -Isrc -sMODULARIZE=1 -sEXPORT_NAME=createVkz -sSINGLE_FILE=1 -sENVIRONMENT=web,worker,node \
+	-sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=2gb \
+	-sEXPORTED_FUNCTIONS='["_vkzw_encode_raw","_vkzw_decode_raw","_vkzw_to_vcd","_vkzw_from_vcd","_vkzw_out_len","_vkzw_out_nch","_vkzw_out_rate","_vkzw_error","_vkzw_free","_malloc","_free"]' \
+	-sEXPORTED_RUNTIME_METHODS='["HEAPU8","UTF8ToString"]'
+
+# VKZ1 <-> VCD in the browser: one self-contained vkz.js (+ the gui/vkz_api.js promise wrapper)
+$(WASM_SITE)/vkz.js: src/vkz_wasm.c src/components/vkz.c src/components/vkz_vcd.c src/components/vkz.h src/components/vkz_vcd.h gui/vkz_api.js
+	@mkdir -p $(WASM_SITE)
+	$(EMCC) $(VKZ_WASM_FLAGS) src/vkz_wasm.c src/components/vkz.c src/components/vkz_vcd.c -lm -o $@
+	cp gui/vkz_api.js $(WASM_SITE)/vkz_api.js
+
+wasm-vkz: $(WASM_SITE)/vkz.js
+
+wasm: $(WASM_SITE)/esp8266emu.js $(WASM_SITE)/vkz.js
 
 build/test-host-net: tests/host_net.c src/host_net.c src/host_dns.c $(HEADERS)
 	@mkdir -p build
@@ -163,4 +176,4 @@ test: $(OUT) build/test-peripherals build/test-core build/test-scheduler build/t
 check: $(OUT) test
 	python3 -I scripts/watchdog_check.py --out build/watchdog-check.json
 
-.PHONY: clean test check network gui wasm check-network-backend
+.PHONY: clean test check network gui wasm wasm-vkz check-network-backend

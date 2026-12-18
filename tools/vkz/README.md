@@ -3,9 +3,14 @@
 Prototype encoder/decoder for the user-designed VKZ1 format. Not wired into the
 emulator. Input is the bit-packed `--gpio-raw` file (N bytes per 8-sample block).
 
-    cc -O2 -Isrc -o vkz tools/vkz/vkz.c src/components/vkz.c
+    cc -O2 -Isrc -o vkz tools/vkz/vkz.c src/components/vkz.c src/components/vkz_vcd.c -lm
     vkz enc -n 6 -r 10000000 -i 6,7,8,9,10,11 capture.bin capture.vkz
     vkz dec capture.vkz restored.bin      # cmp capture.bin restored.bin
+    vkz tovcd capture.vkz capture.vcd     # VKZ1 -> VCD
+    vkz fromvcd [-r HZ] capture.vcd capture.vkz   # VCD -> VKZ1 (rate from timestamps if omitted)
+
+`--chunk N` (enc/fromvcd) encodes N frames at a time; `--indep` (enc only, experiment) resets state per chunk.
+Browser build: `make wasm` writes `build/site/vkz.js` + `vkz_api.js` (see gui/vkz_api.js for the API).
 
 Encoder tuning: `--rep N` / `--lz N` = minimum length for slot reuse / explicit LZ,
 `--gap N` = prefer reuse unless explicit LZ is more than N longer.

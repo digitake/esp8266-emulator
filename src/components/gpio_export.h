@@ -4,6 +4,7 @@
 #pragma once
 #include <stdint.h>
 #include <stdbool.h>
+#include <stddef.h>
 
 #define GPIO_EXPORT_ALL_PINS 0x1FFFFu  // GPIO0..GPIO16 (17 pins)
 
@@ -25,7 +26,7 @@ bool gpio_parse_pin_mask(const char *spec, uint32_t *out_mask);
 bool gpio_parse_rate(const char *spec, uint64_t *out_hz);
 
 // Optional: also write the raw capture as a VKZ1 file at close (call before gpio_export_open). NULL = off.
-void gpio_export_set_vkz(const char *path);
+void gpio_export_set_vkz(const char *path, size_t chunk_frames);   // chunk_frames 0 = encode the whole capture at exit
 
 // Optional: configure virtual GPIO expander channels to include in VCD / CSV / raw exports.
 // Call before gpio_export_open(). hc595_bits: 0 (disabled) or 8/16/24/32.

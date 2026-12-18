@@ -47,6 +47,7 @@ int soc_uart_on_pad(int u);
 
 static const char *flash_path, *flash_out, *uart_log_path, *report_path, *profile_path;
 static const char *vcd_out_path, *gpio_csv_path, *gpio_raw_path, *gpio_vkz_path;
+static size_t gpio_vkz_chunk;
 static uint64_t gpio_export_rate_hz = 0;
 static const char *st7735_out_path;
 static int st7735_dc = 5, st7735_cs = 4, st7735_w = 128, st7735_h = 128;
@@ -1935,6 +1936,7 @@ static void usage_exit(int code)
         "  --gpio-raw FILE        export bit-packed raw samples (1 byte per 8 samples per channel, zero waste)\n"
         "  --gpio-rate HZ         sample rate for --gpio-raw (default 1M) & downsampling VCD/CSV (e.g. 250k, 1M, 10M)\n"
         "  --gpio-vkz FILE        export the raw capture as compressed VKZ1 (see tools/vkz/README.md)\n"
+        "  --gpio-vkz-chunk N     stream VKZ1 in chunks of N frames (e.g. 65536) instead of one pass at exit\n"
         "  --gpio-pins LIST       monitor/export only listed GPIO pins/ranges (e.g. 2,4,5 or 12-15 or all);\n"
         "                         `used` = all, but raw/VKZ drop channels that never changed\n"
         "  --report FILE          JSON summary at exit\n"
@@ -2067,6 +2069,7 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--gpio-csv") && v) { gpio_csv_path = v; i++; }
         else if (!strcmp(a, "--gpio-raw") && v) { gpio_raw_path = v; i++; }
         else if (!strcmp(a, "--gpio-vkz") && v) { gpio_vkz_path = v; i++; }
+        else if (!strcmp(a, "--gpio-vkz-chunk") && v) { gpio_vkz_chunk = (size_t)strtoull(v, NULL, 10); i++; }
         else if (!strcmp(a, "--gpio-rate") && v) {
             if (!gpio_parse_rate(v, &gpio_export_rate_hz)) {
                 fprintf(stderr, "error: invalid --gpio-rate '%s' (expected 0..160M, e.g. 250k, 1M, 10MHz)\n", v);
@@ -2322,7 +2325,7 @@ int main(int argc, char **argv)
         if (soc_hc595_is_enabled()) hc_init = soc_hc595_outputs(&hc_bits, &hc_oe);
         bool pcf_en = soc_pcf8574_is_enabled();
         uint8_t pcf_init = pcf_en ? soc_pcf8574_state(NULL, NULL, NULL) : 0xFFu;
-        gpio_export_set_vkz(gpio_vkz_path);
+        gpio_export_set_vkz(gpio_vkz_path, gpio_vkz_chunk);
         gpio_export_set_ext(hc_bits, hc_init, hc_oe, pcf_en, pcf_init);
         if (!gpio_export_open(vcd_out_path, gpio_csv_path, gpio_raw_path, g_gpio_pin_mask, gpio_export_rate_hz, init_lv)) return 2;
     }
