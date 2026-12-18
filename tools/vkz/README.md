@@ -3,7 +3,7 @@
 Prototype encoder/decoder for the user-designed VKZ1 format. Not wired into the
 emulator. Input is the bit-packed `--gpio-raw` file (N bytes per 8-sample block).
 
-    cc -O2 -o vkz vkz.c
+    cc -O2 -Isrc -o vkz tools/vkz/vkz.c src/components/vkz.c
     vkz enc -n 6 -r 10000000 -i 6,7,8,9,10,11 capture.bin capture.vkz
     vkz dec capture.vkz restored.bin      # cmp capture.bin restored.bin
 
@@ -26,3 +26,7 @@ Encoder tuning: `--rep N` / `--lz N` = minimum length for slot reuse / explicit 
   used by LZ / reuse ops; copies that whole earlier match. Used slot moves to front.
 - Stream ends at end of file; the decoder emits whole frames, the raw writer pads
   the final 8-sample block with zeros.
+
+The codec lives in `src/components/vkz.{c,h}`; the emulator writes it with
+`--gpio-vkz FILE` (channel ID = export channel number: GPIO0-16, 17-48 74HC595 Q0-31,
+49 HC595 OE, 50-57 PCF8574 P0-7). `--gpio-pins used` drops channels that never changed.

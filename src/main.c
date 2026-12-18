@@ -46,7 +46,7 @@ uint32_t soc_uart_baud(int u);
 int soc_uart_on_pad(int u);
 
 static const char *flash_path, *flash_out, *uart_log_path, *report_path, *profile_path;
-static const char *vcd_out_path, *gpio_csv_path, *gpio_raw_path;
+static const char *vcd_out_path, *gpio_csv_path, *gpio_raw_path, *gpio_vkz_path;
 static uint64_t gpio_export_rate_hz = 0;
 static const char *st7735_out_path;
 static int st7735_dc = 5, st7735_cs = 4, st7735_w = 128, st7735_h = 128;
@@ -1934,7 +1934,9 @@ static void usage_exit(int code)
         "  --gpio-csv FILE        export timestamped GPIO edges as CSV (tick,time_ns,time_us,pin,level,mode)\n"
         "  --gpio-raw FILE        export bit-packed raw samples (1 byte per 8 samples per channel, zero waste)\n"
         "  --gpio-rate HZ         sample rate for --gpio-raw (default 1M) & downsampling VCD/CSV (e.g. 250k, 1M, 10M)\n"
-        "  --gpio-pins LIST       monitor/export only listed GPIO pins/ranges (e.g. 2,4,5 or 12-15 or all)\n"
+        "  --gpio-vkz FILE        export the raw capture as compressed VKZ1 (see tools/vkz/README.md)\n"
+        "  --gpio-pins LIST       monitor/export only listed GPIO pins/ranges (e.g. 2,4,5 or 12-15 or all);\n"
+        "                         `used` = all, but raw/VKZ drop channels that never changed\n"
         "  --report FILE          JSON summary at exit\n"
         "  --i2s-out FILE         write every I2S-transmitted 32-bit word (raw little-endian) to FILE\n"
         "  --i2s-in FILE          feed FILE's 32-bit words to the I2S receiver (zeros after the end)\n"
@@ -2064,6 +2066,7 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--vcd") && v) { vcd_out_path = v; i++; }
         else if (!strcmp(a, "--gpio-csv") && v) { gpio_csv_path = v; i++; }
         else if (!strcmp(a, "--gpio-raw") && v) { gpio_raw_path = v; i++; }
+        else if (!strcmp(a, "--gpio-vkz") && v) { gpio_vkz_path = v; i++; }
         else if (!strcmp(a, "--gpio-rate") && v) {
             if (!gpio_parse_rate(v, &gpio_export_rate_hz)) {
                 fprintf(stderr, "error: invalid --gpio-rate '%s' (expected 0..160M, e.g. 250k, 1M, 10MHz)\n", v);
@@ -2311,7 +2314,7 @@ int main(int argc, char **argv)
     if (code != RJ_WDT) E.slice_end = E.tick + 160000;
     cpu_fetch_invalidate();
     static bool gpio_export_opened = false;
-    if ((vcd_out_path || gpio_csv_path || gpio_raw_path) && !gpio_export_opened) {
+    if ((vcd_out_path || gpio_csv_path || gpio_raw_path || gpio_vkz_path) && !gpio_export_opened) {
         gpio_export_opened = true;
         uint32_t init_lv = 0;
         for (int p = 0; p <= 16; p++) { int lv = 0; char m = 0; soc_pin_state(p, &lv, &m); if (lv) init_lv |= (1u << p); }
@@ -2319,6 +2322,7 @@ int main(int argc, char **argv)
         if (soc_hc595_is_enabled()) hc_init = soc_hc595_outputs(&hc_bits, &hc_oe);
         bool pcf_en = soc_pcf8574_is_enabled();
         uint8_t pcf_init = pcf_en ? soc_pcf8574_state(NULL, NULL, NULL) : 0xFFu;
+        gpio_export_set_vkz(gpio_vkz_path);
         gpio_export_set_ext(hc_bits, hc_init, hc_oe, pcf_en, pcf_init);
         if (!gpio_export_open(vcd_out_path, gpio_csv_path, gpio_raw_path, g_gpio_pin_mask, gpio_export_rate_hz, init_lv)) return 2;
     }

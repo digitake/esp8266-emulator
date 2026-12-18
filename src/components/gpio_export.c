@@ -1,10 +1,12 @@
 // Streaming GPIO / logic-analyzer file exporter (IEEE 1364 VCD, CSV, and bit-packed raw binary samples)
 // with pin filtering, optional fixed sample-rate resampling, and virtual GPIO expander channels (74HC595 + PCF8574).
 #include "components/gpio_export.h"
+#include "components/vkz.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
+#include <unistd.h>
 
 #define EMU_TICK_HZ   160000000ull
 #define CH_HC595_BASE 17
@@ -13,6 +15,9 @@
 #define MAX_CH        58
 
 bool     g_gpio_export_active = false;
+bool     g_gpio_used_only     = false;
+static const char *vkz_out_path = NULL;
+static const char *raw_out_path = NULL;
 uint32_t g_gpio_pin_mask      = GPIO_EXPORT_ALL_PINS;
 
 static FILE    *vcd_fp = NULL;
@@ -209,8 +214,14 @@ static void advance_sample_grid(uint64_t tick, bool inclusive)
 bool gpio_parse_pin_mask(const char *spec, uint32_t *out_mask)
 {
     if (!spec || !*spec || !out_mask) return false;
+    g_gpio_used_only = false;
     if (!strcmp(spec, "all") || !strcmp(spec, "ALL") || !strcmp(spec, "*")) {
         *out_mask = GPIO_EXPORT_ALL_PINS;
+        return true;
+    }
+    if (!strcmp(spec, "used") || !strcmp(spec, "USED")) {   // everything, minus channels that never changed (raw/VKZ only)
+        *out_mask = GPIO_EXPORT_ALL_PINS;
+        g_gpio_used_only = true;
         return true;
     }
     uint32_t mask = 0;
@@ -267,6 +278,8 @@ bool gpio_parse_rate(const char *spec, uint64_t *out_hz)
     return true;
 }
 
+void gpio_export_set_vkz(const char *path) { vkz_out_path = path; }
+
 void gpio_export_set_ext(int hc595_bits, uint32_t hc595_init, bool hc595_oe,
                          bool pcf8574_en, uint8_t pcf8574_init)
 {
@@ -283,6 +296,7 @@ bool gpio_export_open(const char *vcd_path, const char *csv_path, const char *ra
                       uint32_t pin_mask, uint64_t rate_hz, uint32_t init_levels)
 {
     gpio_export_close(0);
+    raw_out_path = (raw_path && *raw_path) ? raw_path : NULL;
     uint32_t gpio_m = (pin_mask & GPIO_EXPORT_ALL_PINS) ? (pin_mask & GPIO_EXPORT_ALL_PINS) : GPIO_EXPORT_ALL_PINS;
 
     export_ch_mask = (uint64_t)gpio_m;
@@ -328,7 +342,7 @@ bool gpio_export_open(const char *vcd_path, const char *csv_path, const char *ra
 
     // If raw export is requested without explicit rate, default to 1 MHz
     export_rate_hz = rate_hz;
-    if (raw_path && *raw_path && export_rate_hz == 0) {
+    if (((raw_path && *raw_path) || (vkz_out_path && *vkz_out_path)) && export_rate_hz == 0) {
         export_rate_hz = 1000000ull;
     }
 
@@ -383,8 +397,8 @@ bool gpio_export_open(const char *vcd_path, const char *csv_path, const char *ra
         fputs("tick,time_ns,time_us,pin,level,mode\n", csv_fp);
     }
 
-    if (raw_path && *raw_path) {
-        raw_fp = fopen(raw_path, "wb");
+    if ((raw_path && *raw_path) || (vkz_out_path && *vkz_out_path)) {
+        raw_fp = (raw_path && *raw_path) ? fopen(raw_path, "w+b") : tmpfile();   // read back at close for --gpio-vkz / used
         if (!raw_fp) {
             fprintf(stderr, "error: cannot open GPIO raw file '%s' for writing\n", raw_path);
             gpio_export_close(0);
@@ -442,6 +456,62 @@ void gpio_export_pcf8574(uint64_t tick, uint8_t pins)
     export_update_channels(tick, mask, vals, 'e');
 }
 
+
+// Read the finished raw capture back; with `--gpio-pins used` drop channels that never changed (rewriting the
+// --gpio-raw file); with --gpio-vkz encode the result as VKZ1 (channel ID = export channel number, see ch_name).
+static void raw_postprocess(void)
+{
+    if (!g_gpio_used_only && !(vkz_out_path && *vkz_out_path)) return;
+    size_t n = (size_t)raw_bytes_written;
+    uint8_t *buf = malloc(n ? n : 1);
+    if (!buf) return;
+    rewind(raw_fp);
+    if (fread(buf, 1, n, raw_fp) != n) { free(buf); return; }
+    int nch = ch_count;
+    uint8_t ids[MAX_CH];
+    for (int i = 0; i < nch; i++) ids[i] = (uint8_t)ch_list[i];
+    if (g_gpio_used_only && n && nch > 0) {
+        size_t blocks = n / (size_t)nch;
+        uint8_t tailmask = (uint8_t)(raw_samples_written & 7 ? (1u << (raw_samples_written & 7)) - 1u : 0xFFu);
+        int keep[MAX_CH], nk = 0;
+        for (int c = 0; c < nch; c++) {
+            uint8_t first = buf[c];
+            bool constant = (first == 0x00 || first == 0xFF);
+            for (size_t b = 1; constant && b < blocks; b++) {
+                uint8_t want = (b == blocks - 1) ? (uint8_t)(first & tailmask) : first;
+                if (buf[b * (size_t)nch + c] != want) constant = false;
+            }
+            if (blocks == 1) constant = (first & tailmask) == 0 || (first & tailmask) == tailmask;
+            if (!constant) keep[nk++] = c;
+        }
+        if (nk == 0) keep[nk++] = 0;
+        if (nk < nch) {
+            uint8_t *nb = malloc(blocks * (size_t)nk);
+            for (size_t b = 0; b < blocks; b++)
+                for (int k = 0; k < nk; k++) nb[b * (size_t)nk + k] = buf[b * (size_t)nch + keep[k]];
+            for (int k = 0; k < nk; k++) { ids[k] = ids[keep[k]]; ch_list[k] = ch_list[keep[k]]; }
+            free(buf); buf = nb; nch = nk; n = blocks * (size_t)nk;
+            ch_count = nch; raw_bytes_written = n;
+            if (raw_out_path) {
+                rewind(raw_fp);
+                if (fwrite(buf, 1, n, raw_fp) == n) { fflush(raw_fp); if (ftruncate(fileno(raw_fp), (off_t)n)) {} }
+            }
+        }
+    }
+    if (vkz_out_path && *vkz_out_path) {
+        size_t on = 0;
+        uint8_t *o = vkz_encode_raw(buf, n, nch, (uint32_t)export_rate_hz, ids, &on);
+        FILE *f = o ? fopen(vkz_out_path, "wb") : NULL;
+        if (f) {
+            fwrite(o, 1, on, f); fclose(f);
+            fprintf(stderr, "gpio-vkz: %zu channels, %llu samples @ %llu Hz, %zu bytes (raw %zu)\n", (size_t)nch,
+                    (unsigned long long)raw_samples_written, (unsigned long long)export_rate_hz, on, n);
+        } else fprintf(stderr, "error: cannot write VKZ1 file '%s'\n", vkz_out_path);
+        free(o);
+    }
+    free(buf);
+}
+
 void gpio_export_close(uint64_t end_tick)
 {
     if (g_gpio_export_active && export_rate_hz > 0 && end_tick > 0) {
@@ -469,6 +539,7 @@ void gpio_export_close(uint64_t end_tick)
         }
         raw_buf_flush();
         fflush(raw_fp);
+        raw_postprocess();
         fclose(raw_fp);
         raw_fp = NULL;
         if (raw_samples_written > 0) {
