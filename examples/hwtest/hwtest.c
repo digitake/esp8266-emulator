@@ -17,7 +17,10 @@
 #define FRC2          0x60000620u
 #define WDT_CTL       0x60000900u
 #define DPORT_CLKCTL  0x3FF00014u
-#define CPU_HZ        80000000u
+#ifndef MHZ
+#define MHZ 80                                        // 80 (PLL as nosdk8266) or 52 (chip's reset clock, PLL untouched)
+#endif
+#define CPU_HZ        (MHZ * 1000000u)
 
 extern void rom_i2c_writeReg(uint8_t block, uint8_t host, uint8_t reg, uint8_t data);
 extern void Cache_Read_Enable(uint32_t a, uint32_t b, uint32_t c);
@@ -40,9 +43,11 @@ static void pin_gpio_out(int pin) { pin_func(pin, (pin == 0 || pin == 2 || pin =
 static void init(void)
 {
     REG(WDT_CTL) &= ~1u;                                  // hardware watchdog off
+#if MHZ == 80
     rom_i2c_writeReg(103, 4, 1, 0x88);                    // PLL setup as in cnlohr/nosdk8266: 80 MHz CPU, 80 MHz APB
     rom_i2c_writeReg(103, 4, 2, 0x91);
     REG(DPORT_CLKCTL) &= ~1u;
+#endif
     pin_gpio_out(SYNC);
     pin_gpio_out(SIG);
     lo(SYNC); lo(SIG);

@@ -3,14 +3,15 @@
 # `esptool.py write_flash 0x0 hwtestN.bin`). Needs gcc-xtensa-lx106 + binutils-xtensa-lx106 + esptool.
 set -euo pipefail
 cd "$(dirname "$0")"
-OUT="${OUT:-$PWD/out}"; mkdir -p "$OUT"
+MHZ="${MHZ:-80}"
+OUT="${OUT:-$PWD/out$([ "$MHZ" = 80 ] || echo "-$MHZ")}"; mkdir -p "$OUT"
 CC=xtensa-lx106-elf-gcc
 cat > "$OUT/rom.ld" <<'LD'
 PROVIDE ( rom_i2c_writeReg = 0x400072d8 );
 PROVIDE ( Cache_Read_Enable = 0x40004678 );
 LD
 for t in 1 2 3 4 5 6; do
-  $CC -Os -mlongcalls -mtext-section-literals -ffreestanding -fno-builtin -nostdlib -Wall -DTEST=$t \
+  $CC -Os -mlongcalls -mtext-section-literals -ffreestanding -fno-builtin -nostdlib -Wall -DTEST=$t -DMHZ=$MHZ \
       -Wl,--gc-sections -T "$OUT/rom.ld" -T hwtest.ld hwtest.c -o "$OUT/hwtest$t.elf"
   esptool.py --chip esp8266 elf2image --flash_mode dio --flash_freq 40m --flash_size 4MB -o "$OUT/hw$t-" "$OUT/hwtest$t.elf" >/dev/null
   # join the 0x00000 image and the 0x10000 irom image (if any) into one flash file

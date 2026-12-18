@@ -26,3 +26,4 @@ Thumbs.db
 .pio/
 *.patch
 examples/hwtest/out/
+examples/hwtest/out-*/

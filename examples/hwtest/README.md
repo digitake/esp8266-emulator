@@ -4,7 +4,7 @@ Six small images for comparing a real ESP8266 with the emulator on a logic analy
 (needs `gcc-xtensa-lx106 binutils-xtensa-lx106 esptool`); images land in `out/hwtestN.bin`, flash each at **0x0**:
 `esptool write_flash 0x0 hwtestN.bin` (DIO, 40 MHz, 4 MB header). Each image repeats its test forever with a 20 ms gap.
 
-All images start the CPU at 80 MHz / APB 80 MHz (the PLL writes from cnlohr/nosdk8266) and first show on **GPIO5** a 1 ms
+All images default to 80 MHz CPU / APB (the PLL writes from cnlohr/nosdk8266). `MHZ=52 ./build.sh` builds the lower-clock set into `out-52/` without touching the PLL (the chip's reset clock; UART/SPI dividers assume APB = CPU = 52 MHz, as nosdk8266 does). The
 calibration pulse (exactly 80000 CPU cycles), a 0.5 ms low gap, then GPIO5 stays high for the test body. Trigger on the
 rising edge after the gap. The 1 ms pulse tells you the real CPU clock, so a wrong PLL setup is visible at once.
 
