@@ -9,7 +9,10 @@
 #include <string.h>
 
 #define LRU_N 16      /* [GUESS] one MTF list, "LRU k" = first k entries */
+#ifndef REPS
 #define REPS 64       /* 00XXXXXX = slot in LRU of last 64 distinct (len,dist) LZ pairs */
+#endif
+#define REPA (REPS > 0 ? REPS : 1)
 #define MAXD 256
 #define LZ_MIN 2      /* [GUESS] explicit LZ length = L+2 (2..65) */
 #define REP_MIN 2     /* rep length = L+2 (2..17) */
@@ -20,7 +23,7 @@ static size_t nhist;
 
 typedef struct {
     uint8_t s[LRU_N][32];
-    int rep[REPS], replen[REPS];
+    int rep[REPA], replen[REPA];
 } State;
 
 static void st_init(State *st) {
@@ -39,6 +42,7 @@ static void lru_front(State *st, int idx, const uint8_t *sym) { /* idx<0: insert
     memcpy(st->s[0], sym, B);
 }
 static void rep_front(State *st, int slot, int dist, int len) {
+    if (REPS == 0) return;
     int j = slot < 0 ? REPS - 1 : slot;
     memmove(&st->rep[1], &st->rep[0], (size_t)j * sizeof(int));
     memmove(&st->replen[1], &st->replen[0], (size_t)j * sizeof(int));
@@ -200,6 +204,7 @@ static int decode(const uint8_t *in, size_t n, size_t pos, size_t *outn) {
             for (int k = 0; k < len; k++) EMIT(hist + (nhist - d) * B);
             rep_front(&st, rep_find(&st, d, len), d, len);
         } else {               /* 00XXXXXX: reuse (len,dist) of slot X */
+            if (x >= REPS) return -1;
             int d = st.rep[x], len = st.replen[x];
             if ((size_t)d > nhist) return -1;
             for (int k = 0; k < len; k++) EMIT(hist + (nhist - d) * B);
