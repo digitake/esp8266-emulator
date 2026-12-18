@@ -436,7 +436,7 @@
       <span class="spacer"></span>
       <label class="inline"><input id="compressChk" type="checkbox" checked> Compressed</label>
       <label class="inline">Flash baud
-        <select id="flashBaud" title="Speed used only while writing flash. Monitor stays at 115200.">
+        <select id="flashBaud" title="Speed used only while writing flash. The monitor uses its own baud setting.">
           <option value="115200">115200 (safe)</option>
           <option value="230400">230400</option>
           <option value="460800" selected>460800</option>
@@ -452,9 +452,24 @@
 
   <section class="card">
     <div class="row">
-      <h2 style="margin-right:auto">3. Live Terminal &amp; 115200 Serial Monitor</h2>
+      <h2 style="margin-right:auto">3. Live Terminal &amp; Serial Monitor</h2>
       <span id="termStatePill" class="pill">Idle</span>
       <label class="inline"><input id="autoScrollLog" type="checkbox" checked> Auto-scroll</label>
+      <label class="inline">Monitor baud
+        <select id="monitorBaud" title="Serial monitor speed. 74880 shows the ESP8266 ROM boot messages. Flashing always syncs at 115200 first.">
+          <option value="9600">9600</option>
+          <option value="57600">57600</option>
+          <option value="74880">74880 (ROM boot log)</option>
+          <option value="115200" selected>115200</option>
+          <option value="230400">230400</option>
+          <option value="460800">460800</option>
+          <option value="921600">921600</option>
+          <option value="1500000">1500000</option>
+          <option value="2000000">2000000</option>
+          <option value="3000000">3000000</option>
+          <option value="custom">Custom...</option>
+        </select>
+      </label>
       <button id="monitorBtn" disabled>Start Monitor</button>
       <button id="clearLogBtn">Clear Terminal</button>
     </div>
@@ -950,6 +965,12 @@
   const compressChk = $('compressChk');
   let stubRunning = false;
   let currentBaud = 115200;
+  const monitorBaudSel = $('monitorBaud');
+  let customMonBaud = 0;
+  function monBaud() {
+    if (monitorBaudSel.value === 'custom') return customMonBaud || 115200;
+    return parseInt(monitorBaudSel.value, 10) || 115200;
+  }
 
   // Web Serial cannot change baud on an open port, so close and reopen it.
   async function reopenPort(baud) {
@@ -1154,12 +1175,12 @@
   connectBtn.addEventListener('click', async () => {
     try {
       port = await navigator.serial.requestPort();
-      await port.open({ baudRate: 115200, bufferSize: 65536 });
+      await port.open({ baudRate: monBaud(), bufferSize: 65536 });
       writer = port.writable.getWriter();
       startReadLoop();
-      currentBaud = 115200;
-      setStatus('Connected (115200)', 'ok');
-      log('[SERIAL] Port opened at 115200 baud.');
+      currentBaud = monBaud();
+      setStatus(`Connected (${currentBaud})`, 'ok');
+      log(`[SERIAL] Port opened at ${currentBaud} baud.`);
     } catch (e) {
       port = null;
       log(`[ERR] ${e.message}`);
@@ -1185,12 +1206,26 @@
     await hardReset();
   });
 
+  monitorBaudSel.addEventListener('change', async () => {
+    if (monitorBaudSel.value === 'custom') {
+      const v = parseInt(prompt('Monitor baud rate (e.g. 250000):', String(customMonBaud || 115200)), 10);
+      if (!(v >= 300 && v <= 8000000)) { monitorBaudSel.value = '115200'; }
+      else customMonBaud = v;
+    }
+    if (!port || busy) return;
+    try {
+      await reopenPort(monBaud());
+      setStatus(`Connected (${currentBaud})`, 'ok');
+      log(`[SERIAL] Monitor baud set to ${currentBaud}.`);
+    } catch (e) { log(`[ERR] baud change failed: ${e.message}`); }
+  });
+
   monitorBtn.addEventListener('click', () => {
     if (!port || busy) return;
     monitoring = !monitoring;
     rxQueue = [];
     setTermState(monitoring ? 'Monitor ON' : 'Idle', monitoring ? 'ok' : '');
-    log(monitoring ? '--- Serial Monitor ON (115200) ---' : '--- Serial Monitor OFF ---');
+    log(monitoring ? `--- Serial Monitor ON (${currentBaud}) ---` : '--- Serial Monitor OFF ---');
     updateButtons();
   });
 
@@ -1299,10 +1334,10 @@
       setStatus('Flashed OK', 'ok');
       setTermState(autoMonitorChk.checked ? 'Monitor ON' : 'Flashed OK', 'ok');
 
-      if (currentBaud !== 115200) await reopenPort(115200);
+      if (currentBaud !== monBaud()) await reopenPort(monBaud());
       if (autoMonitorChk.checked) {
         monitoring = true;
-        log('--- Serial Monitor ON (115200) ---');
+        log(`--- Serial Monitor ON (${currentBaud}) ---`);
       }
       await hardReset();
     } catch (e) {
@@ -1310,7 +1345,7 @@
       setStatus('Flash failed', 'err');
       setTermState('Flash failed', 'err');
       setProgress(0, 'Failed: ' + e.message);
-      try { if (port && currentBaud !== 115200) await reopenPort(115200); } catch (_) {}
+      try { if (port && currentBaud !== monBaud()) await reopenPort(monBaud()); } catch (_) {}
     } finally {
       busy = false;
       updateButtons();
