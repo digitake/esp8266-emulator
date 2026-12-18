@@ -8,7 +8,8 @@ emulator. Input is the bit-packed `--gpio-raw` file (N bytes per 8-sample block)
     vkz dec capture.vkz restored.bin      # cmp capture.bin restored.bin
 
 Encoder tuning: `--rep N` / `--lz N` = minimum length for slot reuse / explicit LZ,
-`--gap N` = prefer reuse unless explicit LZ is more than N longer.
+`--gap N` = prefer reuse unless explicit LZ is more than N longer,
+`--s N` = minimum length for a short-match-stream entry, `--g2 N` = prefer explicit LZ if longer by more than N.
 
 ## Interpretation (guesses where the spec was open)
 
@@ -22,7 +23,12 @@ Encoder tuning: `--rep N` / `--lz N` = minimum length for slot reuse / explicit 
 - `11xxxxxx`: xxxxxx+1 packed LRU bytes follow (1..64), each yielding 1..6 symbols.
 - `01LLLLLL DDDDDDDD`: copy L+2 symbols (2..65) from D+1 (1..256) symbols back,
   overlap allowed.
-- `00XXXXXX`: reuse slot X of an LRU of the last 64 distinct (length, distance) pairs
-  used by LZ / reuse ops; copies that whole earlier match. Used slot moves to front.
+- `0000XXXX`: reuse slot X of an LRU of the last 16 distinct (length, distance) pairs
+  used by any LZ op; copies that whole earlier match. Used slot moves to front.
+- `0010nnnn`: LZ match stream, 2*(n+1) one-byte matches follow, each `LLLLDDDD` =
+  copy L+2 (2..17) symbols from D+1 (1..16) back. Pairs enter the slot LRU.
+  An odd leftover match is written as a normal `01` LZ op.
+- (`0001xxxx`, `0011xxxx` unused.) The previous 64-slot `00XXXXXX` variant is in git
+  history (commit "00XXXXXX reuses one of last 64").
 - Stream ends at end of file; the decoder emits whole frames, the raw writer pads
   the final 8-sample block with zeros.
