@@ -27,14 +27,16 @@ int gpio_func_of(int pin) { return (pin == 0 || pin == 2 || pin == 4 || pin == 5
 // floating (no pull-up: what the board's own resistors make of it is hardware-dependent), 'u' UART/other function.
 static char mode_now[17];
 
-// Sigma-delta modulator (GPIO_SIGMA_DELTA 0x60000368: bit 16 enable, 15:8 prescaler, 7:0 signed target). It clocks at
-// 80 MHz / (prescaler + 1) and feeds every pin whose GPIO_PINx bit 0 (SOURCE) is set. Density is (target + 128) / 256,
-// produced by an 8-bit accumulator whose carry is the output bit (info/ in pvvx/esp8266web, TRM GPIO chapter).
+// Sigma-delta modulator (GPIO_SIGMA_DELTA 0x60000368: bit 16 enable, 15:8 prescaler, 7:0 target). It clocks at
+// 80 MHz / (prescaler + 1) and feeds every pin whose GPIO_PINx bit 0 (SOURCE) is set. Density is target / 256 with the target
+// read as UNSIGNED 0..255, produced by an 8-bit accumulator whose carry is the output bit. Measured on a real chip (hwtest4,
+// 6 MS/s capture): targets -128, -64, 0, 64, 127, -1, 32, -100 gave 50, 75, 0, 25, 49.6, 99.6, 12.5, 61 %; the TRM's
+// signed (target + 128) / 256 does not match what the hardware does.
 #define SD_REG (peri[(0x300 + 0x68) / 4])
 static uint64_t sd_ref;            // tick the accumulator was last cleared at
 
 static int sd_enabled(void) { return (SD_REG >> 16) & 1; }
-static int sd_density(void) { return (int)(int8_t)(SD_REG & 0xFF) + 128; }          // 0..255 of 256
+static int sd_density(void) { return (int)(SD_REG & 0xFF); }                          // 0..255 of 256
 static int pin_on_sd(int pin) { return pin < 16 && sd_enabled() && (gpio_pin[pin] & 1); }
 
 // Exact output bit at an emulated tick: one modulator clock = 2 * (prescaler + 1) ticks of the 160 MHz timebase.
