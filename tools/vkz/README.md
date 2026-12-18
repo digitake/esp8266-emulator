@@ -1,0 +1,26 @@
+# VKZ1 prototype (waveform compression)
+
+Prototype encoder/decoder for the user-designed VKZ1 format. Not wired into the
+emulator. Input is the bit-packed `--gpio-raw` file (N bytes per 8-sample block).
+
+    cc -O2 -o vkz vkz.c
+    vkz enc -n 6 -r 10000000 -i 6,7,8,9,10,11 capture.bin capture.vkz
+    vkz dec capture.vkz restored.bin      # cmp capture.bin restored.bin
+
+Encoder tuning: `--rep N` / `--lz N` = minimum match length for rep / explicit LZ.
+
+## Interpretation (guesses where the spec was open)
+
+- Header: `VKZ1`, u32 LE sample rate, byte 8 = channel count (0 = 256), then one
+  1-byte ID per channel.
+- Symbol = one frame (all channels at one tick), LSB-first in ceil(N/8) bytes.
+- LRU = one move-to-front list of 16 symbols; "LRU k" = indices 0..k-1. Initial
+  list: symbols 0..15. RAW and LRU symbols move to front; LZ-copied symbols don't.
+- `10xxxxxx`: xxxxxx+1 literal symbols (1..64), inserted at the LRU front.
+- `11xxxxxx`: xxxxxx+1 packed LRU bytes follow (1..64), each yielding 1..6 symbols.
+- `01LLLLLL DDDDDDDD`: copy L+2 symbols (2..65) from D+1 (1..256) symbols back,
+  overlap allowed.
+- `00SSLLLL`: repeat-distance pick. 4-slot LRU of recent LZ distances (initial
+  1,2,3,4); copy LLLL+2 symbols (2..17) at distance rep[SS]; used slot moves to front.
+- Stream ends at end of file; the decoder emits whole frames, the raw writer pads
+  the final 8-sample block with zeros.
