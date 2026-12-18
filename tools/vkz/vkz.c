@@ -38,6 +38,7 @@ int main(int argc, char **argv) {
             else if (!strcmp(argv[a], "--gap") && a + 1 < argc) vkz_tune_gap = atoi(argv[++a]);
             else if (!strcmp(argv[a], "--chunk") && a + 1 < argc) vkz_chunk_frames = (size_t)atol(argv[++a]);
             else if (!strcmp(argv[a], "--indep")) vkz_chunk_indep = 1;
+            else if (!strcmp(argv[a], "--win") && a + 1 < argc) vkz_tune_win = atoi(argv[++a]);
             else if (!strcmp(argv[a], "--lz") && a + 1 < argc) vkz_tune_lz = atoi(argv[++a]);
             else if (nf < 2) files[nf++] = argv[a];
         }

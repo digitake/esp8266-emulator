@@ -12,7 +12,7 @@ emulator. Input is the bit-packed `--gpio-raw` file (N bytes per 8-sample block)
 `--chunk N` (enc/fromvcd) encodes N frames at a time; `--indep` (enc only, experiment) resets state per chunk.
 Browser build: `make wasm` writes `build/site/vkz.js` + `vkz_api.js` (see gui/vkz_api.js for the API).
 
-Encoder tuning: `--rep N` / `--lz N` = minimum length for slot reuse / explicit LZ,
+Encoder tuning: `--win N` = fallback decision window in frames (default 256, 0 = never pack), `--rep N` / `--lz N` = minimum length for slot reuse / explicit LZ,
 `--gap N` = prefer reuse unless explicit LZ is more than N longer.
 Slot count: `-DREPS=n` at compile time (default 32).
 
@@ -24,7 +24,11 @@ Slot count: `-DREPS=n` at compile time (default 32).
   (An XOR-delta variant was tried: only ~1% smaller, dropped.)
 - LRU = one move-to-front list of 16 symbols; "LRU k" = indices 0..k-1. Initial
   list: symbols 0..15. RAW and LRU symbols move to front; LZ-copied symbols don't.
-- `10xxxxxx`: xxxxxx+1 literal symbols (1..64), inserted at the LRU front.
+- `10xxxxxx`: xxxxxx+1 literal symbols (1..63), inserted at the LRU front.
+- `10111111` + (B-1) + B*N bytes: bit-packed fallback, B (1..256) blocks of 8 frames in the
+  `--gpio-raw` layout (one byte per channel per 8 frames, LSB first); doesn't touch the LRU/slots.
+  The encoder picks it per 256-frame window when it is smaller than LRU/LZ/RAW (random data:
+  ~0.1% over raw instead of up to 2.3x).
 - `11xxxxxx`: xxxxxx+1 packed LRU bytes follow (1..64), each yielding 1..6 symbols.
 - `01LLLLLL DDDDDDDD`: copy L+2 symbols (2..65) from D+1 (1..256) symbols back,
   overlap allowed.

@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 extern size_t vkz_chunk_frames; extern int vkz_chunk_indep;   // chunking experiment (0 = off)
+extern int vkz_tune_win;   // frames per bit-packed-fallback window (0 = off)
 extern int vkz_tune_rep, vkz_tune_lz, vkz_tune_gap;   // encoder heuristics
 
 // raw = bit-packed --gpio-raw layout (nch bytes per 8-sample block). ids: one byte per channel or NULL (0..N-1).
