@@ -254,6 +254,8 @@ int main(int argc, char **argv) {
                 for (int k = 0; k < 8; k++)
                     if (v >> k & 1) hist[(blk * 8 + k) * B + (c >> 3)] |= 1 << (c & 7);
             }
+        for (size_t f = total; f-- > 1;)   /* symbol = frame XOR previous frame */
+            for (int z = 0; z < B; z++) hist[f * B + z] ^= hist[(f - 1) * B + z];
         put('V'); put('K'); put('Z'); put('1');
         for (int k = 0; k < 4; k++) put(rate >> (8 * k) & 255);
         put(N & 255);
@@ -270,6 +272,8 @@ int main(int argc, char **argv) {
         B = (N + 7) / 8;
         size_t nf;
         if (decode(in, n, 9 + N, &nf)) { fprintf(stderr, "corrupt stream\n"); return 1; }
+        for (size_t f = 1; f < nf; f++)    /* undo XOR delta */
+            for (int z = 0; z < B; z++) hist[f * B + z] ^= hist[(f - 1) * B + z];
         size_t blocks = (nf + 7) / 8;
         uint8_t *raw = calloc(blocks * N + 1, 1);
         for (size_t f = 0; f < nf; f++)
