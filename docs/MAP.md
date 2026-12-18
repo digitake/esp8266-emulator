@@ -1,6 +1,6 @@
 # Code Map (`docs/MAP.md`)
 
-Generated 2026-12-18 12:30 UTC by `tools/gen_code_map.py` (fingerprint `b55502f203f4`). Read this first, then open only the target file or line range.
+Generated 2026-12-18 12:35 UTC by `tools/gen_code_map.py` (fingerprint `4bfb85674f91`). Read this first, then open only the target file or line range.
 
 ## Architecture (1 paragraph)
 
@@ -112,7 +112,7 @@ Generated 2026-12-18 12:30 UTC by `tools/gen_code_map.py` (fingerprint `b55502f2
 | `src/host_dns.h` | 19 | 0.9 | Local DNS API. |
 | `src/host_net.c` | 245 | 8.1 | libslirp host networking backend. |
 | `src/host_net.h` | 10 | 0.4 | Host networking API. |
-| `src/main.c` | 2512 | 106.5 | CLI runner, stdin cmd loop, JSON events (disp/buzz/la/pins), SDL2 host loop. |
+| `src/main.c` | 2514 | 106.7 | CLI runner, stdin cmd loop, JSON events (disp/buzz/la/pins), SDL2 host loop. |
 | `src/net.c` | 355 | 15.3 | Virtual Wi-Fi/net stack glue. |
 | `src/net.h` | 48 | 1.9 | Virtual net stack API. |
 | `src/net_profile.c` | 296 | 13.4 | Network profile loader. |

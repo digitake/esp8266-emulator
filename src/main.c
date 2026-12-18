@@ -1950,7 +1950,8 @@ static void usage_exit(int code)
         "                         off: deep sleep lasts until a reset command\n"
         "  --icache on|off        flash cache model: miss stalls, Cache_Read_Disable unmaps flash (default on);\n"
         "                         off = flash always readable at 1 cycle per instruction\n"
-        "  --icache-spi           emulate SPI0 flash chip transfers on iCache & PROGMEM refills (+ GPIO6-11 waves)\n"
+        "  --icache-spi           route iCache & PROGMEM refills through the SPI0 flash chip model (+ GPIO6-11 waves); default on\n"
+        "  --no-icache-spi        skip the SPI0 transfer on refills: fixed miss stall only (faster, no QE/deep-power-down effects)\n"
         "  --st7735-out FILE      save virtual HSPI ST7735 framebuffer as PPM\n"
         "  --st7735-dc PIN        ST7735 D/C GPIO pin (default 5)\n"
         "  --st7735-cs PIN        ST7735 CS GPIO pin (default 4, -1 = always active)\n"
@@ -2105,6 +2106,7 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--gpio16-rst") && v) { E.rtc_unwired = !strcmp(v, "off"); i++; }
         else if (!strcmp(a, "--icache") && v) { IC.model = strcmp(v, "off") != 0; i++; }
         else if (!strcmp(a, "--icache-spi")) { IC.model = 1; IC.spi_emu = 1; }
+        else if (!strcmp(a, "--no-icache-spi")) IC.spi_emu = 0;
         else if (!strcmp(a, "--tft-controller") && v) { st7735_ctrl = !strcmp(v,"st7796") ? TFT_CTRL_ST7796 : !strcmp(v,"gc9a01") ? TFT_CTRL_GC9A01 : !strcmp(v,"ili9488") ? TFT_CTRL_ILI9488 : !strcmp(v,"ili9341") ? TFT_CTRL_ILI9341 : !strcmp(v,"st7789") ? TFT_CTRL_ST7789 : TFT_CTRL_ST7735; i++; }
         else if (!strcmp(a, "--ssd1306-controller") && v) { ssd1306_ctrl = !strcmp(v,"sh1106") ? SSD_CTRL_SH1106 : !strcmp(v,"ssd1309") ? SSD_CTRL_SSD1309 : SSD_CTRL_SSD1306; ssd1306_enable = true; i++; }
         else if (!strcmp(a, "--st7735-out") && v) { st7735_out_path = v; i++; }

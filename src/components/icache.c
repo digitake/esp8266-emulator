@@ -3,7 +3,7 @@
 #include "components/spi0_flash.h"
 
 // ---------------------------------------------------------------- flash instruction cache
-icache_t IC = { .model = 1, .ways = 1, .last_line = ~0u };
+icache_t IC = { .model = 1, .spi_emu = 1, .ways = 1, .last_line = ~0u };
 
 static uint8_t *icache_way(unsigned w) { return mem_iram + (w ? ICACHE_WAY1_OFF : ICACHE_WAY0_OFF); }
 
