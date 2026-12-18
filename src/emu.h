@@ -111,6 +111,7 @@ typedef struct {
     int watch_any;                   // --watch list non-empty: check the watch bitmap on every instruction
     int ctrace;                      // --calltrace window set
     uint64_t ctrace_from, ctrace_to; // emulated us since start
+    bool strict_non32;               // --strict-non32: 8/16-bit access to IRAM / flash cache raises EXCCAUSE 3 like real silicon
     uint32_t mtrace_lo, mtrace_hi;   // --mmiotrace address range (0 = off)
     uint64_t setup_calls, loop_calls;   // this boot
     uint64_t setup_total, loop_total;   // all boots
