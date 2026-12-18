@@ -6,6 +6,7 @@
 #include <SDL.h>
 #include "emu.h"
 #include "net.h"
+#include "components/gpio_expander.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -248,6 +249,7 @@ static SDL_Rect g_dbg_panel_rect;
 static SDL_Rect g_dbg_btns[6];
 static SDL_Rect g_dbg_tab_rects[9];
 static SDL_Rect g_brd_pin_rects[17];
+static SDL_Rect g_pcf_pin_rects[8];
 static bool     g_con_follow = true;
 static int      g_con_scroll = 0;
 static int      g_la_pins[LA_CHANNELS] = { 14, 13, 12, 4, 5, 2, 16, 0 };
@@ -596,7 +598,8 @@ typedef enum {
     MI_EMU_SPEED, MI_EMU_HALF, MI_EMU_DOUBLE, MI_EMU_SET_MIPS, MI_EMU_CPU, MI_EMU_LAYOUT, MI_EMU_SCALE, MI_EMU_FPS,
     MI_MOD_ST_EN, MI_MOD_ST_CTRL, MI_MOD_ST_RES, MI_MOD_ST_ROT, MI_MOD_ST_BUS, MI_MOD_ST_DC, MI_MOD_ST_CS, MI_MOD_ST_MOSI, MI_MOD_ST_SCK,
     MI_MOD_SSD_EN, MI_MOD_SSD_CTRL, MI_MOD_SSD_BUS, MI_MOD_SSD_RES, MI_MOD_SSD_ROT, MI_MOD_SSD_COLOR, MI_MOD_SSD_PRESET,
-    MI_MOD_SSD_PIN1, MI_MOD_SSD_PIN2, MI_MOD_SSD_PIN3, MI_MOD_SSD_PIN4, MI_MOD_LA,
+    MI_MOD_SSD_PIN1, MI_MOD_SSD_PIN2, MI_MOD_SSD_PIN3, MI_MOD_SSD_PIN4,
+    MI_MOD_HC595_EN, MI_MOD_HC595_BUS, MI_MOD_HC595_CNT, MI_MOD_PCF_EN, MI_MOD_PCF_ADDR, MI_MOD_LA,
     MI_IO_BZ_SLOT, MI_IO_BZ_EN, MI_IO_BZ_TYPE, MI_IO_BZ_PIN, MI_IO_BZ_FREQ, MI_IO_BZ_POL,
     MI_IO_BTN_SLOT, MI_IO_BTN_EN, MI_IO_BTN_PIN, MI_IO_BTN_LVL, MI_IO_BTN_KEY,
     MI_IO_SER_MODE, MI_IO_SER_SLOT, MI_IO_SER_KEY, MI_IO_MOUSE_CAP, MI_IO_MOUSE_SENS, MI_IO_MOUSE_INVY,
@@ -663,6 +666,12 @@ static const MenuEntry MENU_MOD[] = {
     { MI_MOD_SSD_PIN2, true },
     { MI_MOD_SSD_PIN3, true },
     { MI_MOD_SSD_PIN4, true },
+    { MI_SEP, true },
+    { MI_MOD_HC595_EN, true },
+    { MI_MOD_HC595_BUS, true },
+    { MI_MOD_HC595_CNT, true },
+    { MI_MOD_PCF_EN, true },
+    { MI_MOD_PCF_ADDR, true },
     { MI_SEP, true },
     { MI_MOD_LA, false },
 };
@@ -907,6 +916,31 @@ static void format_menu_label(MenuItemId id, char *buf, size_t cap)
         else if (ol.cs_pin < 0)          snprintf(buf, cap, "  CS Pin:     < Always Active >");
         else                             snprintf(buf, cap, "  CS Pin:     < %s >", gpio_pin_label(ol.cs_pin));
         break;
+    case MI_MOD_HC595_EN: {
+        hc595_cfg_t hc; soc_hc595_get_config(&hc);
+        snprintf(buf, cap, "74HC595 Exp:  [%s]", hc.enabled ? "ON " : "OFF");
+        break;
+    }
+    case MI_MOD_HC595_BUS: {
+        hc595_cfg_t hc; soc_hc595_get_config(&hc);
+        snprintf(buf, cap, "  595 Bus:    < %s >", hc.bus_mode == HC595_BUS_HSPI ? "Hardware HSPI" : "Bit-bang SPI");
+        break;
+    }
+    case MI_MOD_HC595_CNT: {
+        hc595_cfg_t hc; soc_hc595_get_config(&hc);
+        snprintf(buf, cap, "  595 Chips:  < %dx (%d bits) >", hc.count, hc.count * 8);
+        break;
+    }
+    case MI_MOD_PCF_EN: {
+        pcf8574_cfg_t pcf; soc_pcf8574_get_config(&pcf);
+        snprintf(buf, cap, "PCF8574 I2C:  [%s]", pcf.enabled ? "ON " : "OFF");
+        break;
+    }
+    case MI_MOD_PCF_ADDR: {
+        pcf8574_cfg_t pcf; soc_pcf8574_get_config(&pcf);
+        snprintf(buf, cap, "  PCF Addr:   < 0x%02X >", pcf.addr);
+        break;
+    }
     case MI_MOD_LA:
         snprintf(buf, cap, "Logic Analyzer (8-Ch)...   [%s] F3", soc_la_is_enabled() ? "RUN" : "OFF");
         break;
@@ -1404,6 +1438,47 @@ static int handle_menu_click(MenuItemId id, int dir, uint64_t now_ns)
         map_sync_watcher();
         return GUI_ACT_NONE;
 
+    case MI_MOD_HC595_EN: {
+        hc595_cfg_t hc; soc_hc595_get_config(&hc);
+        hc.enabled = !hc.enabled;
+        soc_hc595_config(&hc);
+        gui_toast(hc.enabled ? "74HC595 enabled (see Board tab)" : "74HC595 disabled", now_ns);
+        return GUI_ACT_NONE;
+    }
+    case MI_MOD_HC595_BUS: {
+        hc595_cfg_t hc; soc_hc595_get_config(&hc);
+        hc.bus_mode = (hc.bus_mode == HC595_BUS_HSPI) ? HC595_BUS_SPI : HC595_BUS_HSPI;
+        hc.enabled = true;
+        soc_hc595_config(&hc);
+        return GUI_ACT_NONE;
+    }
+    case MI_MOD_HC595_CNT: {
+        hc595_cfg_t hc; soc_hc595_get_config(&hc);
+        hc.count = (hc.count % 4) + 1;
+        hc.enabled = true;
+        soc_hc595_config(&hc);
+        return GUI_ACT_NONE;
+    }
+    case MI_MOD_PCF_EN: {
+        pcf8574_cfg_t pcf; soc_pcf8574_get_config(&pcf);
+        pcf.enabled = !pcf.enabled;
+        soc_pcf8574_config(&pcf);
+        gui_toast(pcf.enabled ? "PCF8574 enabled (see Board tab)" : "PCF8574 disabled", now_ns);
+        return GUI_ACT_NONE;
+    }
+    case MI_MOD_PCF_ADDR: {
+        static const uint8_t addrs[16] = {
+            0x20,0x21,0x22,0x23,0x24,0x25,0x26,0x27,
+            0x38,0x39,0x3A,0x3B,0x3C,0x3D,0x3E,0x3F
+        };
+        pcf8574_cfg_t pcf; soc_pcf8574_get_config(&pcf);
+        int idx = 0;
+        for (int k = 0; k < 16; k++) if (addrs[k] == pcf.addr) { idx = (k + 1) & 15; break; }
+        pcf.addr = addrs[idx];
+        pcf.enabled = true;
+        soc_pcf8574_config(&pcf);
+        return GUI_ACT_NONE;
+    }
     case MI_MOD_LA:
         g_dbg_panel = true;
         g_dbg_tab = 6;
@@ -2698,6 +2773,61 @@ static void gui_draw_menubar_and_overlays(int win_w, int win_h, uint64_t wall_no
                 else snprintf(pl, sizeof pl, "G%-2d %s %s", p, ms, lv ? "HI" : "LO");
                 draw_text(g_ren, pr.x + 4, pr.y + 7, pl, 1, is_flash ? dim : (drv >= 0) ? gold : lv ? green : fg);
             }
+            cy += 6 * (ch + 3) + 6;
+            memset(g_pcf_pin_rects, 0, sizeof g_pcf_pin_rects);
+            if (soc_hc595_is_enabled()) {
+                int hbits = 8; bool hoe = true;
+                uint32_t hv = soc_hc595_outputs(&hbits, &hoe);
+                char hdr[64];
+                snprintf(hdr, sizeof hdr, "74HC595 (%db, 0x%0*X, OE:%s):", hbits, hbits / 4, hv, hoe ? "ON" : "HiZ");
+                draw_text(g_ren, px + 8, cy, hdr, 1, cyan);
+                cy += 11;
+                int lcols = 8;
+                int lw = (pw - 12 - (lcols - 1) * 2) / lcols;
+                int lh = 15;
+                int rows = (hbits + 7) / 8;
+                for (int i = 0; i < hbits; i++) {
+                    int r = i / lcols, c = i % lcols;
+                    SDL_Rect lr = { px + 6 + c * (lw + 2), cy + r * (lh + 2), lw, lh };
+                    bool hi = hoe && (((hv >> i) & 1u) != 0);
+                    SDL_SetRenderDrawColor(g_ren, hi ? 20 : 16, hi ? 64 : 22, hi ? 36 : 32, 255);
+                    SDL_RenderFillRect(g_ren, &lr);
+                    SDL_SetRenderDrawColor(g_ren, hi ? 74 : 46, hi ? 222 : 58, hi ? 128 : 76, 255);
+                    SDL_RenderDrawRect(g_ren, &lr);
+                    char ql[8]; snprintf(ql, sizeof ql, "Q%d", i);
+                    draw_text(g_ren, lr.x + 3, lr.y + 4, ql, 1, hi ? green : dim);
+                }
+                cy += rows * (lh + 2) + 5;
+            }
+            if (soc_pcf8574_is_enabled()) {
+                uint8_t platch = 0, pext = 0, paddr = 0;
+                uint8_t pv = soc_pcf8574_state(&platch, &pext, &paddr);
+                char hdr[72];
+                snprintf(hdr, sizeof hdr, "PCF8574 0x%02X (val 0x%02X, click P0-P7 = pull LOW):", paddr, pv);
+                draw_text(g_ren, px + 8, cy, hdr, 1, cyan);
+                cy += 11;
+                int pcols = 4;
+                int pw_c = (pw - 18) / pcols;
+                int ph_c = 20;
+                for (int i = 0; i < 8; i++) {
+                    int r = i / pcols, c = i % pcols;
+                    SDL_Rect pr = { px + 6 + c * (pw_c + 2), cy + r * (ph_c + 2), pw_c, ph_c };
+                    g_pcf_pin_rects[i] = pr;
+                    bool hi = ((pv >> i) & 1u) != 0;
+                    int ext_v = soc_pcf8574_get_input(i);
+                    bool hov = (g_mouse_x >= pr.x && g_mouse_x < pr.x + pr.w && g_mouse_y >= pr.y && g_mouse_y < pr.y + pr.h);
+                    if (hi) SDL_SetRenderDrawColor(g_ren, hov ? 34 : 20, hov ? 78 : 54, hov ? 54 : 38, 255);
+                    else    SDL_SetRenderDrawColor(g_ren, hov ? 32 : 20, hov ? 44 : 26, hov ? 64 : 36, 255);
+                    SDL_RenderFillRect(g_ren, &pr);
+                    if (ext_v == 0) SDL_SetRenderDrawColor(g_ren, 250, 204, 21, 255);
+                    else if (hi)    SDL_SetRenderDrawColor(g_ren, 74, 222, 128, 255);
+                    else            SDL_SetRenderDrawColor(g_ren, 48, 60, 80, 255);
+                    SDL_RenderDrawRect(g_ren, &pr);
+                    char pl[20];
+                    snprintf(pl, sizeof pl, "P%d %s", i, ext_v == 0 ? "BTN0" : hi ? "HI" : "LO");
+                    draw_text(g_ren, pr.x + 4, pr.y + 6, pl, 1, ext_v == 0 ? gold : hi ? green : fg);
+                }
+            }
         } else if (g_dbg_tab == 8) {
             // ---- TAB 8: SERIAL CONSOLE (UART0 TX LOG + RX SEND LINE) ----
             int sx = px + 6;
@@ -3458,6 +3588,22 @@ int gui_poll_and_render(uint64_t wall_now_ns)
                                 gui_toast(m, wall_now_ns);
                                 hit_dbg = true;
                                 break;
+                            }
+                        }
+                    
+                        if (!hit_dbg && soc_pcf8574_is_enabled()) {
+                            for (int p = 0; p < 8; p++) {
+                                SDL_Rect pr = g_pcf_pin_rects[p];
+                                if (pr.w > 0 && g_mouse_x >= pr.x && g_mouse_x < pr.x + pr.w && g_mouse_y >= pr.y && g_mouse_y < pr.y + pr.h) {
+                                    int cur = soc_pcf8574_get_input(p);
+                                    int nxt = (cur == 0) ? -1 : 0;
+                                    soc_pcf8574_set_input(p, nxt);
+                                    char m[64];
+                                    snprintf(m, sizeof m, "PCF8574 P%d -> %s", p, nxt == 0 ? "Pulled LOW" : "Released");
+                                    gui_toast(m, wall_now_ns);
+                                    hit_dbg = true;
+                                    break;
+                                }
                             }
                         }
                     }

@@ -279,6 +279,22 @@ main { display: flex; flex-direction: row; gap: 0; padding: 10px 14px 14px; flex
   .ro b { font-size: 14px; }
 }
 
+/* virtual GPIO expanders (74HC595 + PCF8574) */
+.ext-sec { border: 1px solid var(--border, #2a3345); border-radius: 6px; padding: 7px 8px; margin-bottom: 8px; background: rgba(15,23,42,.35); }
+.ext-sec:last-child { margin-bottom: 0; }
+.ext-hdr { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; margin-bottom: 6px; }
+.ext-hdr label { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; cursor: pointer; }
+.ext-hdr select, .ext-hdr input[type=number] { font-size: 11px; padding: 2px 4px; width: auto; }
+.ext-hdr input[type=number] { width: 44px; }
+.ext-stat { margin-left: auto; font-family: ui-monospace, monospace; font-size: 11px; color: #94a3b8; }
+.ext-leds { display: flex; flex-wrap: wrap; gap: 4px; }
+.ext-led { min-width: 28px; padding: 3px 4px; border-radius: 4px; border: 1px solid #334155; background: #0f172a; color: #64748b; font: 600 10px/1.1 ui-monospace, monospace; text-align: center; user-select: none; }
+.ext-led.hi { background: #14532d; border-color: #4ade80; color: #dcfce7; box-shadow: 0 0 6px rgba(74,222,128,.35); }
+.ext-led.off { opacity: .45; }
+.pcf-pad { min-width: 44px; padding: 4px 5px; border-radius: 4px; border: 1px solid #334155; background: #0f172a; color: #94a3b8; font: 600 10px/1.2 ui-monospace, monospace; text-align: center; cursor: pointer; user-select: none; }
+.pcf-pad.hi { background: #14532d; border-color: #4ade80; color: #dcfce7; }
+.pcf-pad.drv { border-color: #facc15; box-shadow: 0 0 0 1px rgba(250,204,21,.4); }
+.pcf-pad small { display: block; font-weight: 400; font-size: 9px; opacity: .8; }
 /* added modules: displays, buzzers, pushbuttons, serial kb/mouse, 8-ch logic analyzer */
 .rcol { display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow: auto; }
 .rcol .console-card { flex: 1; min-height: 220px; }
@@ -542,6 +558,40 @@ main { display: flex; flex-direction: row; gap: 0; padding: 10px 14px 14px; flex
       <div class="body">
         <div class="io-list" id="buzzList"></div>
         <div class="io-list" id="btnList" style="margin-top:6px"></div>
+      </div>
+    </section>
+
+    <section class="card" id="extgpiocard">
+      <h2>GPIO Expanders <span class="right"><span id="extGpioSummary" style="font-size:11px;color:#94a3b8">74HC595 · PCF8574</span></span></h2>
+      <div class="body">
+        <div class="ext-sec">
+          <div class="ext-hdr">
+            <label><input type="checkbox" id="hcEn"> 74HC595</label>
+            <select id="hcBus" title="Shift bus"><option value="spi">Bit-bang SPI</option><option value="hspi">HW HSPI</option></select>
+            <select id="hcCnt" title="Daisy-chained chips"><option value="1">1× (8b)</option><option value="2">2× (16b)</option><option value="3">3× (24b)</option><option value="4">4× (32b)</option></select>
+            <span>DS</span><input id="hcData" type="number" min="0" max="16" value="13">
+            <span>CLK</span><input id="hcClk" type="number" min="0" max="16" value="14">
+            <span>LAT</span><input id="hcLat" type="number" min="0" max="16" value="15">
+            <span>OE</span><input id="hcOe" type="number" min="-1" max="16" value="-1" title="-1 = tied LOW (always enabled)">
+            <span class="ext-stat" id="hcStat">OFF</span>
+          </div>
+          <div class="ext-leds" id="hcLeds"></div>
+        </div>
+        <div class="ext-sec">
+          <div class="ext-hdr">
+            <label><input type="checkbox" id="pcfEn"> PCF8574</label>
+            <span>SDA</span><input id="pcfSda" type="number" min="0" max="15" value="4">
+            <span>SCL</span><input id="pcfScl" type="number" min="0" max="15" value="5">
+            <select id="pcfAddr" title="7-bit I2C address">
+              <option value="32">0x20</option><option value="33">0x21</option><option value="34">0x22</option><option value="35">0x23</option>
+              <option value="36">0x24</option><option value="37">0x25</option><option value="38">0x26</option><option value="39">0x27</option>
+              <option value="56">0x38 (A)</option><option value="57">0x39 (A)</option><option value="58">0x3A (A)</option><option value="59">0x3B (A)</option>
+              <option value="60">0x3C (A)</option><option value="61">0x3D (A)</option><option value="62">0x3E (A)</option><option value="63">0x3F (A)</option>
+            </select>
+            <span class="ext-stat" id="pcfStat">OFF · click P0–P7 to pull LOW</span>
+          </div>
+          <div class="ext-leds" id="pcfPads"></div>
+        </div>
       </div>
     </section>
 
@@ -1572,6 +1622,7 @@ function onEvent(e) {
     case 'fw': S.fw = e; renderNet(); break;
     case 'halt': S.halt = e.m; renderBoot(); emuLine('HALT: ' + e.m); break;
     case 'disp': onDispEvent(e); break;
+    case 'extgpio': onExtGpioEvent(e); break;
     case 'esp32_parts': renderEsp32Parts(e.parts || []); break;
     case 'buzz': onBuzzEvent(e); break;
     case 'la': onLaEvent(e); break;
@@ -2155,9 +2206,115 @@ window.addEventListener('blur', () => {
   if (serDown.size) { serDown.clear(); sendSerMask(); }
 });
 
+const extState = {
+  hc: { bits: 8, val: 0, lv: '00000000', oe: true },
+  pcf: { addr: 0x20, val: 0xff, latch: 0xff, ext: 0xff, lv: '11111111' },
+  pcfDriven: [false, false, false, false, false, false, false, false]
+};
+
+function renderExtGpio() {
+  const hcOn = $('hcEn') && $('hcEn').checked;
+  const bits = Math.max(8, Math.min(32, (+$('hcCnt').value || 1) * 8));
+  const hcWrap = $('hcLeds');
+  if (hcWrap) {
+    if (!hcOn) {
+      hcWrap.innerHTML = '';
+      $('hcStat').textContent = 'OFF';
+    } else {
+      const v = extState.hc.val >>> 0;
+      const oe = extState.hc.oe !== false;
+      const hexW = bits / 4;
+      $('hcStat').textContent = '0x' + v.toString(16).toUpperCase().padStart(hexW, '0') + (oe ? ' · OE ON' : ' · OE Hi-Z');
+      let html = '';
+      for (let i = 0; i < bits; i++) {
+        const hi = oe && (((v >>> i) & 1) !== 0);
+        html += `<span class="ext-led${hi ? ' hi' : ''}${oe ? '' : ' off'}" title="Q${i}">Q${i}</span>`;
+      }
+      hcWrap.innerHTML = html;
+    }
+  }
+  const pcfOn = $('pcfEn') && $('pcfEn').checked;
+  const pcfWrap = $('pcfPads');
+  if (pcfWrap) {
+    if (!pcfOn) {
+      pcfWrap.innerHTML = '';
+      $('pcfStat').textContent = 'OFF · click P0–P7 to pull LOW';
+    } else {
+      const v = extState.pcf.val & 0xff;
+      const l = extState.pcf.latch & 0xff;
+      const addr = (+$('pcfAddr').value || 0x20) & 0x7f;
+      $('pcfStat').textContent = `0x${addr.toString(16).toUpperCase()} · val 0x${v.toString(16).toUpperCase().padStart(2,'0')} · latch 0x${l.toString(16).toUpperCase().padStart(2,'0')}`;
+      let html = '';
+      for (let i = 0; i < 8; i++) {
+        const hi = ((v >> i) & 1) !== 0;
+        const drv = extState.pcfDriven[i];
+        const lbit = ((l >> i) & 1) ? 'H' : 'L';
+        html += `<button type="button" class="pcf-pad${hi ? ' hi' : ''}${drv ? ' drv' : ''}" data-pp="${i}" title="Click to ${drv ? 'release' : 'pull LOW'} P${i}">P${i}<small>${drv ? 'BTN0' : (hi ? 'HI' : 'LO')}·${lbit}</small></button>`;
+      }
+      pcfWrap.innerHTML = html;
+    }
+  }
+}
+
+function onExtGpioEvent(e) {
+  if (e.hc595) extState.hc = e.hc595;
+  if (e.pcf8574) extState.pcf = e.pcf8574;
+  renderExtGpio();
+}
+
+function syncHc595() {
+  cmd({
+    cmd: 'hc595',
+    enabled: $('hcEn').checked,
+    bus: $('hcBus').value,
+    data: +$('hcData').value,
+    clk: +$('hcClk').value,
+    latch: +$('hcLat').value,
+    oe: +$('hcOe').value,
+    count: +$('hcCnt').value
+  });
+  renderExtGpio();
+}
+
+function syncPcf8574() {
+  cmd({
+    cmd: 'pcf8574',
+    enabled: $('pcfEn').checked,
+    sda: +$('pcfSda').value,
+    scl: +$('pcfScl').value,
+    addr: +$('pcfAddr').value
+  });
+  if ($('pcfEn').checked) {
+    for (let i = 0; i < 8; i++) {
+      if (extState.pcfDriven[i]) cmd({ cmd: 'pcf_in', pin: i, level: 0 });
+    }
+  }
+  renderExtGpio();
+}
+
+['hcEn', 'hcBus', 'hcCnt', 'hcData', 'hcClk', 'hcLat', 'hcOe'].forEach(id => {
+  if ($(id)) $(id).addEventListener('change', syncHc595);
+});
+['pcfEn', 'pcfSda', 'pcfScl', 'pcfAddr'].forEach(id => {
+  if ($(id)) $(id).addEventListener('change', syncPcf8574);
+});
+if ($('pcfPads')) {
+  $('pcfPads').addEventListener('click', ev => {
+    const b = ev.target.closest('[data-pp]');
+    if (!b) return;
+    const pin = +b.dataset.pp;
+    extState.pcfDriven[pin] = !extState.pcfDriven[pin];
+    cmd({ cmd: 'pcf_in', pin, level: extState.pcfDriven[pin] ? 0 : -1 });
+    renderExtGpio();
+  });
+}
+renderExtGpio();
+
 function syncAllModulesToEmu() {
   if ($('stEn').checked) syncSt7735();
   if ($('ssdEn').checked) syncSsd1306();
+  if ($('hcEn') && $('hcEn').checked) syncHc595();
+  if ($('pcfEn') && $('pcfEn').checked) syncPcf8574();
   syncBuzzers();
   cmd({ cmd: 'la_div', div: LA.div });
   const [edges, dur_us] = $('laCap').value.split(',').map(Number);
@@ -2178,6 +2335,7 @@ drawSig();
     { id: 'boardcard',   label: 'Board'          },
     { id: 'dispcard',    label: 'Displays'       },
     { id: 'iocard',      label: 'Buzzers & Btns' },
+    { id: 'extgpiocard', label: 'GPIO Expanders' },
     { id: 'serinCard',   label: 'Serial Input'   },
     { id: 'bootcard',    label: 'Boot'           },
     { id: 'sigcard',     label: 'Signals'        },
@@ -2189,7 +2347,7 @@ drawSig();
   function defaultLayout() {
     return {
       cols: [
-        { weight: 1.0, items: ['boardcard', 'dispcard', 'iocard', 'serinCard', 'bootcard', 'sigcard', 'netcard'] },
+        { weight: 1.0, items: ['boardcard', 'dispcard', 'iocard', 'extgpiocard', 'serinCard', 'bootcard', 'sigcard', 'netcard'] },
         { weight: 1.45, items: ['consolecard'] }
       ]
     };
@@ -2227,7 +2385,7 @@ drawSig();
   function isVisibleExpanded(id) { return isEnabled(id) && !isCollapsed(id); }
   function syncWatchFromLayout(force) {
     const next = {
-      pins: isVisibleExpanded('boardcard') || isVisibleExpanded('sigcard'),
+      pins: isVisibleExpanded('boardcard') || isVisibleExpanded('sigcard') || isVisibleExpanded('extgpiocard'),
       serial: isVisibleExpanded('consolecard'),
       buzz: isVisibleExpanded('iocard'),
       net: isVisibleExpanded('netcard'),

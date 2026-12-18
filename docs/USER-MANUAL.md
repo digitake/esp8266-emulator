@@ -769,6 +769,14 @@ options at the end of this table are accepted as well.
 | `--gpio-raw FILE` | none | Export uniform raw binary GPIO samples (`1 byte/sample` packed `uint8_t` for `1–8` pins; `2 bytes/sample` packed `uint16_t` LE for `9–16` pins; when all `17` pins `GPIO0–16` are selected, writes `2 bytes/sample` `uint16_t` LE for `GPIO0–15` plus companion `FILE.gpio16` packed at **8 samples/byte** LSB-first for RTC `GPIO16` — `2.125 B/sample` total); opens in PulseView / `sigrok-cli -I binary` / NumPy |
 | `--gpio-rate HZ` | `0` (`1M` for raw) | Sample rate up to `160M` (supports `k`/`M`/`Hz` suffixes, e.g. `250k`, `1M`, `10MHz`). Sets uniform rate for `--gpio-raw` and quantizes/downsamples `--vcd`/`--gpio-csv` (`0` = full 160 MHz edge-triggered) |
 | `--gpio-pins LIST` | `all` | Monitor/export only listed GPIO pins or ranges (e.g. `2,4,5`, `12-15`, `0,2,12-15`, or `all`); filters `--vcd`, `--gpio-csv`, `--gpio-raw`, and stdout NDJSON `edges` so unrelated pins do not clutter captures |
+| `--hc595` | off | Enable virtual 74HC595 SPI/bit-bang shift register GPIO expander (`8–32` extra outputs) |
+| `--hc595-bus MODE` | `spi` | 74HC595 shift bus: `spi` (bit-bang GPIO DATA/CLK) or `hspi` (hardware HSPI TX + GPIO LATCH) |
+| `--hc595-data PIN`, `--hc595-clk PIN`, `--hc595-latch PIN` | `13`, `14`, `15` | 74HC595 `DS`/`SHCP`/`STCP` GPIO pins |
+| `--hc595-oe PIN` | `-1` | 74HC595 active-low `OE` GPIO pin (`-1` = tied low / always enabled) |
+| `--hc595-count N` | `1` | Number of daisy-chained 74HC595 chips (`1–4` = `8–32` outputs) |
+| `--pcf8574` | off | Enable virtual PCF8574/PCF8574A I2C 8-bit quasi-bidirectional GPIO expander (full write + read + ACK) |
+| `--pcf8574-sda PIN`, `--pcf8574-scl PIN` | `4`, `5` | PCF8574 I2C `SDA` and `SCL` GPIO pins |
+| `--pcf8574-addr HEX` | `0x20` | PCF8574 7-bit I2C address (`0x20–0x27` for PCF8574, `0x38–0x3F` for PCF8574A) |
 | `--no-stdin` | off | Do not read commands from stdin |
 | `--quiet` | off | No JSON event stream; short summary on stderr |
 | `--strict` | off | Halt at the first unimplemented ROM entry |
@@ -803,6 +811,23 @@ build/esp8266emu --flash examples/minespclone/minespclone_nonos.bin \
 - Open `spi_1M.bin` in PulseView (**Import Raw Binary Data**, `1 MHz`, 1 byte/sample; exact bit-to-GPIO mapping is printed to `stderr` at exit) or `numpy.fromfile("spi_1M.bin", dtype=np.uint8)`.
 - Omit `--vcd`/`--gpio-csv` and pass `--gpio-pins 4,5` alone to filter the live NDJSON `edges` stream on `stdout`.
 
+### Virtual GPIO Expanders (`--hc595`, `--pcf8574`)
+
+To expand past the ESP8266's 17 native pins without slowing down runs that don't use expanders (zero overhead when disabled):
+
+- **74HC595 (SPI / bit-bang shift register, 8–32 extra outputs):**
+  ```sh
+  # Two daisy-chained 74HC595s (16 outputs) on bit-bang GPIO13/14/15:
+  build/esp8266emu --flash app.bin --hc595 --hc595-count 2
+  # Or driven by hardware HSPI MOSI/SCK + GPIO15 latch:
+  build/esp8266emu --flash app.bin --hc595-bus hspi --hc595-latch 15 --hc595-count 2
+  ```
+- **PCF8574 / PCF8574A (I2C 8-bit quasi-bidirectional expander, write + read):**
+  ```sh
+  build/esp8266emu --flash app.bin --pcf8574 --pcf8574-sda 4 --pcf8574-scl 5 --pcf8574-addr 0x20
+  ```
+  Firmware can write `P0–P7` over I2C and read back quasi-bidirectional inputs (external buttons/sensors driven via `pcf_in <0..7> <0|1|z>` on stdin). Changes stream as `{"t":"extgpio", ...}` NDJSON events on `stdout`.
+
 ### Commands on stdin
 
 | Command | Effect |
@@ -814,6 +839,10 @@ build/esp8266emu --flash examples/minespclone/minespclone_nonos.bin \
 | `speed X` | Change speed |
 | `pins` | Print the current pin state now |
 | `gpio_pins LIST\|all` | Update the monitored GPIO pin filter at runtime (e.g. `gpio_pins 4,5,12-15` or `gpio_pins all`) |
+| `hc595 EN [BUS DATA CLK LATCH OE COUNT]` | Enable/configure 74HC595 at runtime (`BUS`: `spi` or `hspi`, `COUNT`: `1..4`) |
+| `pcf8574 EN [SDA SCL ADDR]` | Enable/configure PCF8574/PCF8574A at runtime (e.g. `pcf8574 1 4 5 0x20`) |
+| `pcf_in PIN LEVEL` | Drive PCF8574 external input `PIN` (`0..7`) to `0`, `1`, or `z`/`-1` (release) |
+| `extgpio_snap` | Emit current 74HC595 / PCF8574 state immediately as an `extgpio` JSON event |
 | `trace` | Toggle `--trace` |
 | `quit` | Stop, save flash and write the report |
 
@@ -851,6 +880,7 @@ synthetic image, shortened:
 | `uart` | `u`, `w`, `d` | UART number, whether the TX pin was routed to the pad, bytes in hex |
 | `pins` | `lv`, `md` | 17 levels (`0`/`1`) and modes for GPIO0–16: `o` output, `p` input with pull-up, `z` input without pull-up, `u` other function |
 | `edges` | `e` | `[time_us, pin, level, mode]` for every change |
+| `extgpio` | `hc595`, `pcf8574` | Virtual GPIO expander state (`hc595`: `bits`, `val`, `lv`, `oe`; `pcf8574`: `addr`, `val`, `latch`, `ext`, `lv`) |
 | `stage` | `s`, `boot`, `reason` | Boot stage: `rom`, `eboot`, `app`, `sdk`, `setup`, `loop` or `halted` |
 | `stat` | counters | Periodic speed, counters and baud rates |
 | `log` | `m` | Emulator message |

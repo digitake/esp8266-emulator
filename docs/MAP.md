@@ -1,6 +1,6 @@
 # Code Map (`docs/MAP.md`)
 
-Generated 2026-12-18 03:03 UTC by `tools/gen_code_map.py` (fingerprint `4ba9a4bd4353`). Read this first, then open only the target file or line range.
+Generated 2026-12-18 03:53 UTC by `tools/gen_code_map.py` (fingerprint `d2dcbb58886a`). Read this first, then open only the target file or line range.
 
 ## Architecture (1 paragraph)
 
@@ -39,10 +39,10 @@ Generated 2026-12-18 03:03 UTC by `tools/gen_code_map.py` (fingerprint `4ba9a4bd
 | `examples/tft_scroller/main_scroller.cpp` | 9 | 0.3 | Test / example / support file. |
 | `gui/esp32_worker.js` | 849 | 27.0 | ESM worker bridging Espressif esp-emu WASM co-sim (SSD1306/TFT/modules). |
 | `gui/flasher.html` | 1684 | 64.3 | Web Serial ROM-SLIP flasher (synced from Minespclone). |
-| `gui/index.html` | 2818 | 153.2 | Zero-build SPA web UI (ESP8266/ESP32 switch, TFT/OLED, Signals/LA, console). |
-| `gui/server.py` | 1090 | 49.3 | Zero-dep Python stdlib HTTP/SSE server for native CLI. |
+| `gui/index.html` | 2976 | 160.7 | Zero-build SPA web UI (ESP8266/ESP32 switch, TFT/OLED, Signals/LA, console). |
+| `gui/server.py` | 1112 | 50.4 | Zero-dep Python stdlib HTTP/SSE server for native CLI. |
 | `gui/wasm_jit.js` | 1373 | 61.6 | Test / example / support file. |
-| `gui/wasm_worker.js` | 443 | 13.0 | Web worker for native ESP8266 WASM build. |
+| `gui/wasm_worker.js` | 468 | 14.0 | Web worker for native ESP8266 WASM build. |
 | `scripts/build_reference.py` | 314 | 13.7 | Test / example / support file. |
 | `scripts/elfsyms.py` | 36 | 1.5 | Test / example / support file. |
 | `scripts/evidence.py` | 140 | 6.2 | Test / example / support file. |
@@ -63,11 +63,13 @@ Generated 2026-12-18 03:03 UTC by `tools/gen_code_map.py` (fingerprint `4ba9a4bd
 | `src/components/buzzer.h` | 5 | 0.1 | Buzzer hooks. |
 | `src/components/dport_mac.c` | 142 | 5.6 | DPORT, eFuse, WDEV, MAC TX completion. |
 | `src/components/dport_mac.h` | 9 | 0.3 | DPORT/MAC hooks. |
-| `src/components/gpio.c` | 219 | 7.9 | GPIO, GPIO16, IO_MUX, sigma-delta, pin levels, soc_set_input. |
+| `src/components/gpio.c` | 222 | 8.0 | GPIO, GPIO16, IO_MUX, sigma-delta, pin levels, soc_set_input. |
 | `src/components/gpio.h` | 22 | 1.1 | GPIO component hooks. |
+| `src/components/gpio_expander.c` | 335 | 10.3 | Test / example / support file. |
+| `src/components/gpio_expander.h` | 49 | 1.9 | Test / example / support file. |
 | `src/components/gpio_export.c` | 459 | 15.7 | Test / example / support file. |
 | `src/components/gpio_export.h` | 38 | 1.8 | Test / example / support file. |
-| `src/components/hspi.c` | 204 | 9.1 | SPI1 master (MOSI/MISO, DOUTDIN, dual/quad, SPI_FWRITE_DUAL, clock timing). |
+| `src/components/hspi.c` | 207 | 9.2 | SPI1 master (MOSI/MISO, DOUTDIN, dual/quad, SPI_FWRITE_DUAL, clock timing). |
 | `src/components/hspi.h` | 12 | 0.5 | HSPI component hooks. |
 | `src/components/i2s_slc.c` | 394 | 13.8 | I2S + SLC DMA (128-word FIFOs, descriptor chains, INUM_SLC). |
 | `src/components/i2s_slc.h` | 33 | 1.6 | I2S/SLC hooks. |
@@ -86,7 +88,7 @@ Generated 2026-12-18 03:03 UTC by `tools/gen_code_map.py` (fingerprint `4ba9a4bd
 | `src/components/spi_flash_chip.h` | 25 | 1.2 | SPI flash chip API. |
 | `src/components/ssd1306.c` | 530 | 19.0 | I2C/SPI/bit-bang SSD1306 OLED with 1/2/3/4-bit mixing. |
 | `src/components/ssd1306.h` | 9 | 0.3 | SSD1306 component hooks. |
-| `src/components/tft_spi.c` | 312 | 10.0 | MIPI DBI SPI TFT (ST7735/ST7789/ILI9341/ILI9488 up to 480x480, MADCTL MV, RGB565/666). |
+| `src/components/tft_spi.c` | 316 | 10.2 | MIPI DBI SPI TFT (ST7735/ST7789/ILI9341/ILI9488 up to 480x480, MADCTL MV, RGB565/666). |
 | `src/components/tft_spi.h` | 26 | 0.7 | SPI TFT constants (TFT_MAX_W/H, TFT_CTRL_*) & bus hooks. |
 | `src/components/timers.c` | 116 | 3.5 | FRC1/FRC2 hardware timers. |
 | `src/components/timers.h` | 9 | 0.3 | Timer component hooks. |
@@ -100,12 +102,12 @@ Generated 2026-12-18 03:03 UTC by `tools/gen_code_map.py` (fingerprint `4ba9a4bd
 | `src/crypto.c` | 195 | 8.6 | Minimal crypto stubs for SDK Wi-Fi/TLS. |
 | `src/crypto.h` | 15 | 1.0 | Test / example / support file. |
 | `src/emu.h` | 449 | 20.0 | Public structs & C API (CPU, SoC, displays, buzzers, LA, console, debugger). |
-| `src/gui_sdl.c` | 3842 | 185.7 | Native SDL2 GUI, audio mixer, 9-tab debugger, serial KB/mouse capture. |
+| `src/gui_sdl.c` | 3988 | 192.6 | Native SDL2 GUI, audio mixer, 9-tab debugger, serial KB/mouse capture. |
 | `src/host_dns.c` | 313 | 10.7 | Local DNS responder for virtual network. |
 | `src/host_dns.h` | 19 | 0.9 | Local DNS API. |
 | `src/host_net.c` | 245 | 8.1 | libslirp host networking backend. |
 | `src/host_net.h` | 10 | 0.4 | Host networking API. |
-| `src/main.c` | 2350 | 97.4 | CLI runner, stdin cmd loop, JSON events (disp/buzz/la/pins), SDL2 host loop. |
+| `src/main.c` | 2473 | 103.7 | CLI runner, stdin cmd loop, JSON events (disp/buzz/la/pins), SDL2 host loop. |
 | `src/net.c` | 355 | 15.3 | Virtual Wi-Fi/net stack glue. |
 | `src/net.h` | 48 | 1.9 | Virtual net stack API. |
 | `src/net_profile.c` | 296 | 13.4 | Network profile loader. |
@@ -127,6 +129,7 @@ Generated 2026-12-18 03:03 UTC by `tools/gen_code_map.py` (fingerprint `4ba9a4bd
 | `tests/scheduler.c` | 74 | 2.6 | Test / example / support file. |
 | `tests/spiflash.c` | 168 | 7.5 | Test / example / support file. |
 | `tests/test_chip_cli.py` | 59 | 2.9 | Test / example / support file. |
+| `tests/test_gpio_expander.c` | 238 | 6.4 | Test / example / support file. |
 | `tests/test_gui.py` | 755 | 38.7 | Test / example / support file. |
 | `tests/test_network_profile.py` | 189 | 8.6 | Test / example / support file. |
 | `tests/test_network_services.py` | 172 | 9.6 | Test / example / support file. |
