@@ -665,8 +665,8 @@ main { display: flex; flex-direction: row; gap: 0; padding: 10px 14px 14px; flex
               <option value="raw">RAW 8-bit binary (first 8 shown pins, .bin)</option>
               <option value="vkz">VKZ1 compressed (shown pins, .vkz)</option>
             </select>
-            <button id="vkzConvBtn" class="small" title="Convert a .vkz file to .vcd, or a .vcd file to .vkz (runs in the browser)">VKZ⇄VCD…</button>
-            <input id="vkzConvIn" type="file" accept=".vkz,.vcd" hidden>
+            <button id="vkzConvBtn" class="small" title="Convert a .vkz file to .vcd, or a .vcd file or a Saleae Logic digital .csv export to .vkz (runs in the browser)">VKZ⇄VCD…</button>
+            <input id="vkzConvIn" type="file" accept=".vkz,.vcd,.csv" hidden>
           </div>
           <div class="la-trig-bar">
             <span>Trig Align</span>
@@ -1493,7 +1493,8 @@ $('vkzConvIn').onchange = async () => {
       dlBlob(base + '.vcd', new Blob([vkz.toVcd(new Uint8Array(await f.arrayBuffer()))], { type: 'text/plain' }));
       toast('Converted ' + f.name + ' to VCD');
     } else {
-      const out = vkz.fromVcd(new Uint8Array(await f.arrayBuffer()));
+      const bytes = new Uint8Array(await f.arrayBuffer());
+      const out = /\.csv$/i.test(f.name) ? vkz.fromCsv(bytes) : vkz.fromVcd(bytes);
       dlBlob(base + '.vkz', new Blob([out], { type: 'application/octet-stream' }));
       toast('Converted ' + f.name + ' to VKZ1 (' + out.length + ' bytes)');
     }

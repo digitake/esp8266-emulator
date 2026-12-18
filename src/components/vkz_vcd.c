@@ -228,3 +228,94 @@ fail:
     free(vid); free(vch); free(ev); free(raw);
     return res;
 }
+
+/* ------------------------------------------------------------------ Saleae CSV -> VKZ */
+/* "Time [s],Channel 0,Channel 1,..." with one row per value change (Saleae Logic digital export). */
+static const double csv_rates[] = { 1, 1.25, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 12, 16, 24, 32, 48 };
+
+uint8_t *csv_to_vkz(const char *csv, size_t len, uint32_t rate_hz, size_t *out_len, char *err, size_t err_len)
+{
+    double *tt = NULL; uint8_t *lv = NULL, *raw = NULL, *res = NULL;
+    size_t nrow = 0, cap = 0;
+    int N = 0; uint8_t ids[256];
+    const char *p = csv, *end = csv + len;
+    /* header */
+    const char *eol = memchr(p, '\n', (size_t)(end - p));
+    if (!eol) FAIL("CSV has no data rows");
+    {
+        char hdr[4096]; size_t hl = (size_t)(eol - p); if (hl >= sizeof hdr) hl = sizeof hdr - 1;
+        memcpy(hdr, p, hl); hdr[hl] = 0;
+        char *save = hdr, *fld; int col = 0;
+        for (int more = 1; more;) {
+            fld = save; char *comma = strchr(save, ',');
+            if (comma) { *comma = 0; save = comma + 1; } else more = 0;
+            if (col++ == 0) continue;   /* time column */
+            if (N >= 256) FAIL("more than 256 channels");
+            while (*fld == ' ' || *fld == '"') fld++;
+            size_t l = strlen(fld); while (l && (fld[l - 1] == '"' || fld[l - 1] == '\r' || fld[l - 1] == ' ')) fld[--l] = 0;
+            int cid = name_to_id(NULL, fld);
+            for (int i = 0; i < N; i++) if (cid >= 0 && ids[i] == cid) cid = -1;
+            if (cid < 0) { cid = N; for (int i = 0; i < N; i++) if (ids[i] == cid) { cid = 64 + N; break; } }
+            ids[N++] = (uint8_t)cid;
+        }
+        if (N < 1) FAIL("CSV header has no channel columns");
+    }
+    p = eol + 1;
+    size_t capl = 0;   /* levels: N bytes per row */
+    while (p < end) {
+        while (p < end && (*p == '\n' || *p == '\r')) p++;
+        if (p >= end) break;
+        char *e1; double t = strtod(p, &e1);
+        if (e1 == p) FAIL("row %zu: bad time", nrow + 2);
+        if (nrow == cap) { cap = cap ? cap * 2 : 1 << 16; tt = realloc(tt, cap * sizeof *tt); }
+        if (nrow * (size_t)N + (size_t)N > capl) { capl = cap * (size_t)N; lv = realloc(lv, capl); }
+        p = e1;
+        for (int c = 0; c < N; c++) {
+            if (p >= end || *p != ',') FAIL("row %zu: expected %d channel values", nrow + 2, N);
+            p++;
+            while (p < end && *p == ' ') p++;
+            lv[nrow * (size_t)N + c] = (uint8_t)(*p == '1');
+            while (p < end && *p != ',' && *p != '\n' && *p != '\r') p++;
+        }
+        tt[nrow++] = t;
+    }
+    if (nrow == 0) FAIL("CSV has no data rows");
+    for (size_t i = 1; i < nrow; i++) if (tt[i] < tt[i - 1]) FAIL("row %zu: time goes backwards", i + 2);
+    {
+        double t0 = tt[0];
+        if (rate_hz == 0) {   /* lowest common Saleae-style rate on whose grid every timestamp lies (timestamps are rounded to 1 ns) */
+            double best = 0;
+            for (int e = 3; e <= 9 && !best; e++)
+                for (size_t m = 0; m < sizeof csv_rates / sizeof *csv_rates && !best; m++) {
+                    double f = csv_rates[m] * pow(10, e), tol = 0.6e-9 * f + 1e-6;
+                    int ok = 1;
+                    for (size_t i = 0; i < nrow && ok; i++) { double x = (tt[i] - t0) * f; if (fabs(x - floor(x + 0.5)) > tol) ok = 0; }
+                    if (ok) best = f;
+                }
+            if (!best) FAIL("timestamps do not fit a common sample rate; pass the sample rate");
+            rate_hz = (uint32_t)(best + 0.5);
+        }
+        double f = (double)rate_hz;
+        uint64_t last = (uint64_t)floor((tt[nrow - 1] - t0) * f + 0.5);
+        uint64_t nframes = last + 1;
+        if (nframes > (1ull << 29)) FAIL("capture would be %llu frames at %u Hz; pass a lower sample rate", (unsigned long long)nframes, rate_hz);
+        size_t blocks = (nframes + 7) / 8;
+        raw = calloc(blocks * (size_t)N + 1, 1);
+        uint8_t cur[256] = {0}; uint64_t since[256] = {0};
+        for (size_t i = 0; i < nrow; i++) {
+            uint64_t k = (uint64_t)floor((tt[i] - t0) * f + 0.5);
+            for (int c = 0; c < N; c++) {
+                uint8_t v = lv[i * (size_t)N + c];
+                if (v == cur[c]) continue;
+                if (cur[c]) set_range(raw, N, c, since[c], k);
+                cur[c] = v; since[c] = k;
+            }
+        }
+        for (int c = 0; c < N; c++) if (cur[c]) set_range(raw, N, c, since[c], blocks * 8);
+        res = vkz_encode_raw(raw, blocks * (size_t)N, N, rate_hz, ids, out_len);
+        if (!res) FAIL("encoder failed");
+    }
+fail:
+    free(tt); free(lv); free(raw);
+    return res;
+}

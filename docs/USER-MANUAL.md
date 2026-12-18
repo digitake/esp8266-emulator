@@ -824,12 +824,13 @@ cc -O2 -Isrc -o vkz tools/vkz/vkz.c src/components/vkz.c src/components/vkz_vcd.
 vkz tovcd cap.vkz cap.vcd            # VKZ1 -> VCD (1 ns timescale, value changes only)
 vkz fromvcd cap.vcd cap.vkz          # VCD -> VKZ1, sample rate derived from the timestamps
 vkz fromvcd -r 10000000 --layout interleave --chunk 0 cap.vcd cap.vkz   # explicit rate, interleaved frames, one chunk
+vkz fromcsv digital.csv cap.vkz      # Saleae Logic digital CSV export (one row per change) -> VKZ2, sample rate detected
 ```
 
 Defaults are per-channel 8-sample symbols and independent 64K-frame chunks; `--layout interleave|8|16|...` and `--chunk N` (0 = one chunk) change that. `fromvcd` reads one-bit signals
-(x/z count as 0); names like `GPIO6`, `Q3` (in an `hc595` scope) get the matching export channel ID, other names get IDs from 64.
+(x/z count as 0); `fromcsv` expects `Time [s],Channel 0,...` rows and, with no `-r`, picks the lowest standard Saleae rate (1 kHz to 48 GHz) whose grid every timestamp lies on (a 1.92 s, 628k-row export at 24 MHz: 11.9 MB CSV -> 68 KB); channel IDs are the column positions. Names like `GPIO6`, `Q3` (in an `hc595` scope) get the matching export channel ID, other names get IDs from 64.
 The web UI has the same converter: `make wasm` also builds `vkz.js` (+ `vkz_api.js`), the Signals panel's **VKZ⇄VCD…** button
-converts a `.vkz` or `.vcd` file in the browser, and **Export… → VKZ1** saves the shown pins as a `.vkz`.
+converts a `.vkz`, `.vcd` or Saleae `.csv` file in the browser, and **Export… → VKZ1** saves the shown pins as a `.vkz`.
 `node tests/vkz_web.mjs build/site` checks the WASM build.
 
 ### Virtual GPIO Expanders (`--hc595`, `--pcf8574`)

@@ -4,6 +4,7 @@
  *   vkz dec IN.vkz RAW
  *   vkz tovcd IN.vkz OUT.vcd                       VKZ1 -> VCD
  *   vkz fromvcd [-r HZ] [--layout L] [--chunk N] IN.vcd OUT.vkz   VCD -> VKZ2 (rate derived from timestamps if omitted)
+ *   vkz fromcsv [-r HZ] [--layout L] [--chunk N] IN.csv OUT.vkz   Saleae Logic digital CSV export -> VKZ2 (rate detected if omitted)
  * Defaults: per-channel layout with 8-sample symbols, independent 64K-frame chunks; --chunk 0 = one chunk, --layout interleave = frames.
  * Build: cc -O2 -Isrc -o vkz tools/vkz/vkz.c src/components/vkz.c src/components/vkz_vcd.c -lm
  */
@@ -123,6 +124,25 @@ int main(int argc, char **argv) {
         fprintf(stderr, "%zu -> %zu bytes\n", n, on);
         return 0;
     }
-    fprintf(stderr, "usage: vkz enc|dec|tovcd|fromvcd ...\n");
+    if (argc >= 4 && !strcmp(argv[1], "fromcsv")) {
+        unsigned rate = 0; const char *files[2]; int nf = 0;
+        for (int a = 2; a < argc; a++) {
+            if (!strcmp(argv[a], "-r") && a + 1 < argc) rate = (unsigned)strtoul(argv[++a], 0, 10);
+            else if (!strcmp(argv[a], "--chunk") && a + 1 < argc) vkz_chunk_frames = (size_t)atol(argv[++a]);
+            else if (!strcmp(argv[a], "--layout") && a + 1 < argc) { if (parse_layout(argv[++a])) return 2; }
+            else if (!strcmp(argv[a], "--no-reset")) vkz_reset = 0;
+            else if (!strcmp(argv[a], "--no-crc")) vkz_crc = 0;
+            else if (!strcmp(argv[a], "--note") && a + 1 < argc) { if (parse_note(argv[++a])) return 2; }
+            else if (nf < 2) files[nf++] = argv[a];
+        }
+        if (nf != 2) { fprintf(stderr, "usage: vkz fromcsv [-r HZ] [--chunk N] [--layout L] IN.csv OUT.vkz\n"); return 2; }
+        size_t n, on; char err[200]; uint8_t *in = rd(files[0], &n);
+        uint8_t *o = csv_to_vkz((const char *)in, n, rate, &on, err, sizeof err);
+        if (!o) { fprintf(stderr, "error: %s\n", err); return 1; }
+        wr(files[1], o, on);
+        fprintf(stderr, "%zu -> %zu bytes\n", n, on);
+        return 0;
+    }
+    fprintf(stderr, "usage: vkz enc|dec|tovcd|fromvcd|fromcsv ...\n");
     return 2;
 }
