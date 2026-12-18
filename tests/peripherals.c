@@ -225,11 +225,11 @@ static void sigma_delta(void)
     soc_pin_state(2, &lv, &md);
     CHECK(md == 's' && lv == 1);
     int ones = 0;
-    for (int i = 1; i <= 256; i++) ones += soc_sd_bit_at(E.tick + (40ull * i + 12) / 13);
+    for (int i = 1; i <= 256; i++) ones += soc_sd_bit_at(E.tick + 2ull * i);
     CHECK(ones == 192);                                // 192 of 256 clocks high
-    mem_st32(0x60000368, (1u << 16) | (1u << 8) | 0x80);  // target 0x80 -> 50 %, prescaler 1 -> 26 MHz
+    mem_st32(0x60000368, (1u << 16) | (1u << 8) | 0x80);  // target 0x80 -> 50 %, prescaler 1 -> 40 MHz
     ones = 0;
-    for (int i = 1; i <= 256; i++) ones += soc_sd_bit_at(E.tick + (80ull * i + 12) / 13);
+    for (int i = 1; i <= 256; i++) ones += soc_sd_bit_at(E.tick + 4ull * i);
     CHECK(ones == 128);
     mem_st32(0x60000368, (1u << 16) | 0x00);           // target 0 -> 0 %
     soc_pin_state(2, &lv, &md);
