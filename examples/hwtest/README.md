@@ -16,6 +16,10 @@ rising edge after the gap. The 1 ms pulse tells you the real CPU clock, so a wro
 | 4 | Sigma-delta on GPIO4, targets -128..127, modulator 312 kHz / 1 MHz / 2 MHz | 4, 5 | 24 MHz |
 | 5 | FRC1/FRC2 rates (/1, /16, /256): GPIO4 toggles every 1000 timer counts | 4, 5 | 1 MHz |
 | 6 | iCache: 9 KB of straight-line GPIO4 toggles run from IRAM, then from flash cold, then warm | 4, 5 | 24 MHz |
+| 9 | Slow sigma-delta: prescaler 255..0, several targets, 5 ms each (modulator clock measured at 52 MHz) | 4, 5 | 24 MHz |
+| 10 | iCache layout probe: data loads from flash 0x40280000+, GPIO4 pulse per load (wide = miss); stride walks + aliasing at S = 1 KB..256 KB. Probe flash CS (GPIO11) as an extra channel | 4, 5, CS | 24 MHz |
+| 11 | I2S TX from the CPU FIFO: 16 words at 1 MHz, 2 MHz, 500 kHz BCK; GPIO15 BCK, GPIO2 WS, GPIO3 DATA; variant n announced by n pulses on GPIO4 | 15, 2, 3, 4, 5 | 24 MHz |
+| 12 | Same as 11 but fed by SLC DMA (descriptor in DRAM); GPIO4 pulse after DMA done, 3 pulses on timeout | 15, 2, 3, 4, 5 | 24 MHz |
 
 `hwtest0.bin` runs all six tests back to back in one image (no reflashing): before test k the firmware sends k short
 20 us pulses on GPIO5, then the usual calibration pulse and test body. The cycle (about 0.3 s) repeats; capture pins 1, 2, 4, 5, 12-15

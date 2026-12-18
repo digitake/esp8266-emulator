@@ -32,6 +32,7 @@ uint32_t __udivsi3(uint32_t n, uint32_t d)
 
 extern void rom_i2c_writeReg(uint8_t block, uint8_t host, uint8_t reg, uint8_t data);
 extern void software_reset(void);
+extern void rom_i2c_writeReg_Mask(uint8_t block, uint8_t host, uint8_t reg, uint8_t msb, uint8_t lsb, uint8_t data);
 extern void Cache_Read_Enable(uint32_t a, uint32_t b, uint32_t c);
 
 static inline uint32_t ccount(void) { uint32_t c; __asm__ volatile("rsr %0, ccount" : "=a"(c)); return c; }
@@ -366,6 +367,79 @@ static void body10(void)
         probe(a); probe(a + s); probe(a); probe(a + 2 * s); probe(a + s);
         delay_us(100);
     }
+}
+#endif
+
+// ---- TESTS 11/12: I2S transmitter (11: words written by the CPU into the TX FIFO; 12: same words fed by the SLC DMA from a descriptor).
+// Pins (Arduino-core I2S map, IOMUX function 1): GPIO15 = BCK (D8), GPIO2 = WS (D4), GPIO3 = DATA (RX pin). Capture BCK, WS, DATA, GPIO5, GPIO4.
+// Variants (announced by n 20 us pulses on GPIO4): 1) 1 MHz BCK 16-bit stereo, 2) 2 MHz BCK, 3) 500 kHz BCK. Each sends 16 words
+// (32 bits each: 0x5A5A0034, 0xA5A50134, 0x5A5A0234 ...) then stops. Test 12 reports on GPIO4: 1 short pulse after DMA completion, 3 pulses on timeout.
+#if TEST == 11 || TEST == 12
+#define I2S_BASE 0x60000E00u
+#define SLC_BASE 0x60000B00u
+#define I2S_R(o) REG(I2S_BASE + (o))
+#define SLC_R(o) REG(SLC_BASE + (o))
+static uint32_t i2s_words[16];
+static void i2s_pins(void)
+{
+    pin_func(15, 1); pin_func(2, 1); pin_func(3, 1);
+    rom_i2c_writeReg_Mask(0x67, 4, 4, 7, 7, 1);           // enable the audio clock output of the BBPLL (as the Arduino core does)
+}
+static void i2s_cfg(uint32_t clkm, uint32_t bck)
+{
+    I2S_R(0x08) = 0xF;                                    // reset TX/RX and both FIFOs
+    I2S_R(0x08) = 0;
+    I2S_R(0x08) = (clkm << 16) | (bck << 22);             // BITS_MOD = 0 (16 bit), master, stereo
+    I2S_R(0x20) = 0;                                      // FIFO_CONF: CPU-fed FIFO (DSCR_EN = bit 12 is set for DMA)
+    I2S_R(0x2C) = 0;
+}
+static void i2s_pulses(int n) { for (int i = 0; i < n; i++) { hi(SIG); delay_us(20); lo(SIG); delay_us(20); } }
+#if TEST == 12
+static uint32_t __attribute__((aligned(4))) dma_desc[3];
+static void dma_send(void)
+{
+    SLC_R(0x00) = 3; SLC_R(0x00) = 0;                     // reset TX/RX links
+    SLC_R(0x10) = 0xFFFFFFFFu; SLC_R(0x0C) = 0;           // clear + disable SLC interrupts
+    SLC_R(0x00) = 1u << 12;                               // SLC mode 1 (as the Arduino core)
+    dma_desc[0] = (1u << 31) | (1u << 30) | (64u << 12) | 64u;   // owner = DMA, eof, datalen 64 (16 words), blocksize 64
+    dma_desc[1] = (uint32_t)i2s_words;
+    dma_desc[2] = 0;
+    I2S_R(0x20) = 1u << 12;                               // FIFO_CONF.DSCR_EN
+    SLC_R(0x24) = (1u << 29) | ((uint32_t)dma_desc & 0xFFFFF);   // RX link start (memory -> I2S TX)
+}
+#endif
+#if TEST == 12
+#define BODY_I2S body12
+#else
+#define BODY_I2S body11
+#endif
+static void BODY_I2S(void)
+{
+    static const uint32_t cfg[3][2] = { { 10, 16 }, { 5, 16 }, { 20, 16 } };    // 160 MHz / (clkm * bck) = 1 MHz, 2 MHz, 0.5 MHz
+    for (int i = 0; i < 16; i++) i2s_words[i] = ((i & 1) ? 0xA5A50000u : 0x5A5A0000u) + (i << 8) + 0x34u;
+    i2s_pins();
+    for (int v = 0; v < 3; v++) {
+        i2s_pulses(v + 1);
+        i2s_cfg(cfg[v][0], cfg[v][1]);
+#if TEST == 11
+        for (int i = 0; i < 16; i++) I2S_R(0x00) = i2s_words[i];
+#else
+        dma_send();
+#endif
+        delay_us(50);
+        I2S_R(0x08) |= 1u << 8;                           // TX_START
+#if TEST == 12
+        uint32_t t = ccount() + cpu_mhz * 4000u;
+        while (!(SLC_R(0x04) & (1u << 16))) {             // SLC_RX_DONE
+            if ((int32_t)(ccount() - t) >= 0) { i2s_pulses(3); break; }
+        }
+        if ((int32_t)(ccount() - t) < 0) i2s_pulses(1);
+#endif
+        delay_ms(2);                                      // 16 words * 32 bits = 512 BCK = 512 us at 1 MHz; 1.02 ms at 500 kHz
+        I2S_R(0x08) &= ~(1u << 8);
+        delay_ms(1);
+    }
+    pin_func(15, 3); pin_func(2, 0); pin_func(3, 3);
 }
 #endif
 
