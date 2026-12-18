@@ -1,0 +1,41 @@
+# Hardware test firmware (bare metal, no SDK)
+
+Six small images for comparing a real ESP8266 with the emulator on a logic analyzer. Build with `./build.sh`
+(needs `gcc-xtensa-lx106 binutils-xtensa-lx106 esptool`); images land in `out/hwtestN.bin`, flash each at **0x0**:
+`esptool write_flash 0x0 hwtestN.bin` (DIO, 40 MHz, 4 MB header). Each image repeats its test forever with a 20 ms gap.
+
+All images default to 80 MHz CPU / APB (the PLL writes from cnlohr/nosdk8266). `MHZ=52 ./build.sh` (or `MHZ=160`) builds the lower-clock set into `out-52/` without touching the PLL (the chip's reset clock; UART/SPI dividers assume APB = CPU = 52 MHz, as nosdk8266 does). The
+calibration pulse (80000 CPU cycles, or 52000 in the 52 MHz build), a 0.5 ms low gap, then GPIO5 stays high for the test body. Trigger on the
+rising edge after the gap. The 1 ms pulse tells you the real CPU clock, so a wrong PLL setup is visible at once.
+
+| N | Test | Pins to capture | Min. sample rate |
+|---|------|-----------------|------------------|
+| 1 | GPIO timing: 100/10/1 us square waves, back-to-back writes, 5-bit counter | 4, 5, 12-15 | 24 MHz |
+| 2 | UART0 (GPIO1) and UART1 (GPIO2): 115200/9600/4800, 8N1, 8E1, 8O1, 8N2, 7N1, 5N1, inverted TXD, 2 ms break | 1, 2, 5 | 2 MHz (decode 9600 at 1 MHz) |
+| 3 | HSPI: GPIO14 CLK, 13 MOSI, 12 MISO, 15 CS; 100 kHz-20 MHz, 8/32/64 bit, cmd+addr+dummy+data, CPOL/CPHA, duplex | 12-15, 5 | 100 MHz is ideal; 24 MHz ok up to the 4 MHz steps |
+| 4 | Sigma-delta on GPIO4, targets -128..127, modulator 312 kHz / 1 MHz / 2 MHz | 4, 5 | 24 MHz |
+| 5 | FRC1/FRC2 rates (/1, /16, /256): GPIO4 toggles every 1000 timer counts | 4, 5 | 1 MHz |
+| 6 | iCache: 9 KB of straight-line GPIO4 toggles run from IRAM, then from flash cold, then warm | 4, 5 | 24 MHz |
+
+`hwtest0.bin` runs all six tests back to back in one image (no reflashing): before test k the firmware sends k short
+20 us pulses on GPIO5, then the usual calibration pulse and test body. The cycle (about 0.3 s) repeats; capture pins 1, 2, 4, 5, 12-15
+(8 channels) at 24 MHz in short windows, or only the pins of the test you want.
+
+`hwtest7.bin` is the clock sweep: it runs the whole set at **52 MHz** (reset clock), then **80 MHz**, then **160 MHz** (CPU 160, APB 80; the
+non-overclocked settings of cnlohr/nosdk8266, whose README lists 115/173/189/231/320/346 MHz as warranty-voiding or unreliable, so they are left out),
+then does a software reset to get back to 52 MHz. Clock step j (1 = 52, 2 = 80, 3 = 160) is announced by j long (200 us) pulses on GPIO5, then the
+usual k-short-pulse test markers. The 1 ms calibration pulse in every frame shows the real CPU clock at that step.
+
+`hwtest8.bin` is the stress sweep: four rounds of the safe clocks (52, 80, 160 MHz), then one low-to-high ramp through every bootable setting from
+the nosdk8266 table (52, 80, 115, 160, 173, 231, 320 MHz; 189 and 346 are left out: "frequently will not boot" / no register values), then a software
+reset, and it starts over (the round counter lives in RTC user memory, so a power cycle restarts at round 0). Clock step i (1-based table index:
+1 = 52, 2 = 80, 3 = 115, 4 = 160, 5 = 173, 6 = 231, 7 = 320) is announced by i pulses on GPIO5, 200 us wide in the safe rounds and 500 us wide in the ramp.
+Every frame still has the 1 ms calibration pulse. Peripheral clock assumed per step is from the nosdk8266 README (115 -> APB 115, 173 -> 173, 231 -> 115,
+320 -> 80; Minespclone's own table uses 160 for 320), so a wrong UART/SPI timing at a step shows which assumption is off. If the board hangs at a step
+(nosdk8266 says 173+ MHz may need a >0.2 s power-off to boot), power-cycle it; the last announced step is the one that failed.
+
+Notes
+- Test 3 runs the 10 and 20 MHz steps too; at 24 MHz capture they are too coarse to decode, treat them as a check that the clock exists.
+- The emulator does not yet drive HSPI CLK/MOSI/CS pin waveforms (it decodes bytes only), so test 3 is mainly a reference for what real hardware does.
+- MISO (GPIO12) is left floating in the duplex transfer, so the read-back value is meaningless.
+- Test 6 needs the flash image to be exactly the one built here (code at flash offset 0x10000).

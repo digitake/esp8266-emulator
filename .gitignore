@@ -25,3 +25,5 @@ Thumbs.db
 # PlatformIO build output
 .pio/
 *.patch
+examples/hwtest/out/
+examples/hwtest/out-*/

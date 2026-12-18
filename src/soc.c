@@ -266,6 +266,7 @@ void soc_reset(bool keep_rtc)
     memset(peri, 0, sizeof peri);
     if (keep_rtc) memcpy(&peri[0x700 / 4], rtc_regs, sizeof rtc_regs);
     memset(dport, 0, sizeof dport);
+    cpu_set_freq(80);                       // DPORT CLK_CTL is back to 0: the CPU is no longer at 160 MHz
     spi0_reset();
     icache_flush();
     icache_sync();                         // cache off: the boot ROM loads images with SPIRead
