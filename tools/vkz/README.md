@@ -26,8 +26,14 @@ changed. Browser build: `make wasm` writes `build/site/vkz.js` + `vkz_api.js` (A
     9      layout: 0 = interleaved frames; n >= 1 = per-channel, symbol = 8 << (n-1) samples of ONE channel (1 = 8 ... 6 = 256)
     10     chunk size hint: 2^k frames (0 = whole capture in one chunk); informational
     11     flags: bit 0 = chunks reset (1: every chunk starts with fresh LRU, slots and LZ window; 0: all of that carries over
-           from the previous chunk, so chunks must be decoded in order); bits 1-7 reserved, 0 (decoders reject them)
-    12..   one byte channel ID per channel
+           from the previous chunk, so chunks must be decoded in order)
+           bit 1 = every chunk is followed by a CRC32 (IEEE, u32 LE, not counted in the payload length) of its decoded raw bytes
+                   (nblocks*N bytes in the --gpio-raw layout); a mismatch makes the decoder fail
+           bit 2 = initial levels present: ceil(N/8) bytes after the channel IDs, bit c = level of channel c before sample 0
+           bit 3 = extension block present: varint length, then TLVs (type u8, varint length, data); type 1 = UTF-8 note;
+                   decoders skip unknown types
+           bits 4-7 reserved, 0 (decoders reject them)
+    12..   one byte channel ID per channel, then (flag-selected) initial levels, then extension block
     then chunks: varint(frames) varint(payload bytes) payload        (varint = LEB128, 7 bits per byte, LSB first)
 
 With flag bit 0 set (the default) every chunk is coded independently (fresh LRU, slots and window): a decoder can start at any chunk and a damaged chunk

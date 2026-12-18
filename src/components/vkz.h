@@ -6,6 +6,13 @@
 
 extern size_t vkz_chunk_frames;   // frames per independent chunk (default 65536; 0 = whole capture as one chunk)
 extern int vkz_reset;             // 1 (default) = every chunk starts with fresh LRU/slots/window (header flag bit 0); 0 = state carries across chunks
+extern int vkz_crc;               // 1 (default) = CRC32 after every chunk, over the chunk's decoded raw bytes (header flag bit 1)
+extern const uint8_t *vkz_init_levels;          // encoder: NULL, or ceil(N/8) bytes = channel levels before the first sample (flag bit 2)
+extern const uint8_t *vkz_ext; extern size_t vkz_ext_len;   // encoder: header extension TLVs (type u8, varint len, data), flag bit 3
+// decoder results of the last vkz_decode_raw call:
+extern uint8_t vkz_dec_init[32]; extern int vkz_dec_has_init;
+extern uint8_t *vkz_dec_ext; extern size_t vkz_dec_ext_len;   // owned by the library, valid until the next decode
+extern int vkz_dec_crc_ok;        // 0 = decode failed because a chunk CRC did not match
 extern int vkz_layout;            // 0 = interleaved frames; 8/16/32/64/128/256 = per-channel, symbol = that many samples of one channel (default 8)
 extern int vkz_tune_win;   // frames per bit-packed-fallback window (0 = off)
 extern int vkz_tune_rep, vkz_tune_lz, vkz_tune_gap;   // encoder heuristics

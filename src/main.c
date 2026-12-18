@@ -1939,6 +1939,7 @@ static void usage_exit(int code)
         "  --gpio-vkz FILE        export the raw capture as compressed VKZ1 (see tools/vkz/README.md)\n"
         "  --gpio-vkz-chunk N     VKZ chunk size in frames, each chunk coded independently and streamed (default 65536; 0 = one chunk, written at exit)\n"
         "  --gpio-vkz-noreset     do not reset LRU/slots/LZ window at each chunk (header flag bit 0 = 0; default: reset)\n"
+        "  --gpio-vkz-nocrc       leave out the per-chunk CRC32 (header flag bit 1 = 0)\n"
         "  --gpio-vkz-layout L    interleave (whole frames) or 8|16|32|64|128|256 samples per symbol, one channel at a time (default 8)\n"
         "  --gpio-pins LIST       monitor/export only listed GPIO pins/ranges (e.g. 2,4,5 or 12-15 or all);\n"
         "                         `used` = all, but raw/VKZ drop channels that never changed\n"
@@ -2074,6 +2075,7 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--gpio-vkz") && v) { gpio_vkz_path = v; i++; }
         else if (!strcmp(a, "--gpio-vkz-chunk") && v) { gpio_vkz_chunk = (size_t)strtoull(v, NULL, 10); i++; }
         else if (!strcmp(a, "--gpio-vkz-noreset")) vkz_reset = 0;
+        else if (!strcmp(a, "--gpio-vkz-nocrc")) vkz_crc = 0;
         else if (!strcmp(a, "--gpio-vkz-layout") && v) {
             int w = !strcmp(v, "interleave") || !strcmp(v, "interleaved") ? 0 : atoi(v);
             if (w != 0 && w != 8 && w != 16 && w != 32 && w != 64 && w != 128 && w != 256) {

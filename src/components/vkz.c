@@ -334,6 +334,23 @@ static int get_varint(const uint8_t *in, size_t n, size_t *pos, size_t *v) {
     *v = r; return 0;
 }
 
+int vkz_crc = 1;                   /* header flag bit 1: every chunk is followed by a CRC32 of its decoded raw bytes */
+const uint8_t *vkz_init_levels = NULL;   /* header flag bit 2 when set: ceil(N/8) bytes, channel level before the first sample */
+const uint8_t *vkz_ext = NULL; size_t vkz_ext_len = 0;   /* header flag bit 3 when len > 0: TLV extension block (type u8, varint len, data)* */
+uint8_t vkz_dec_init[32]; int vkz_dec_has_init = 0;
+uint8_t *vkz_dec_ext = NULL; size_t vkz_dec_ext_len = 0;
+int vkz_dec_crc_ok = 1;            /* set by the decoder: file had CRCs and all matched (1 also when no CRCs) */
+#define EXT_MAX 65535
+
+static uint32_t crc32_buf(const uint8_t *p, size_t n) {
+    static uint32_t t[256]; static int init;
+    if (!init) { for (uint32_t i = 0; i < 256; i++) { uint32_t c = i; for (int k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320u ^ (c >> 1) : c >> 1; t[i] = c; } init = 1; }
+    uint32_t c = 0xFFFFFFFFu;
+    while (n--) c = t[(c ^ *p++) & 255] ^ (c >> 8);
+    return ~c;
+}
+static void put_crc(uint8_t *d, uint32_t v) { for (int k = 0; k < 4; k++) d[k] = (uint8_t)(v >> (8 * k)); }
+
 int vkz_reset = 1;                 /* header flag bit 0: 1 = every chunk starts with fresh LRU/slots/window; 0 = state carries across chunks */
 
 typedef struct { State st; uint8_t *tail; size_t ntail; } Carry;   /* state handed from one chunk to the next when not resetting */
@@ -350,9 +367,13 @@ static size_t make_header(uint8_t *h, int N, uint32_t rate, const uint8_t *ids, 
     h[8] = (uint8_t)(N & 255);
     h[9] = (uint8_t)layout_code(layout_w);
     h[10] = (uint8_t)chunk_code(chunk);
-    h[11] = vkz_reset ? 1 : 0; /* flags: bit 0 = chunks reset; other bits reserved (0) */
+    size_t el = vkz_ext && vkz_ext_len > EXT_MAX ? 0 : vkz_ext_len;
+    h[11] = (uint8_t)((vkz_reset ? 1 : 0) | (vkz_crc ? 2 : 0) | (vkz_init_levels ? 4 : 0) | (vkz_ext && el ? 8 : 0)); /* flags; bits 4-7 reserved (0) */
     for (int i = 0; i < N; i++) h[12 + i] = ids ? ids[i] : (uint8_t)i;
-    return 12 + (size_t)N;
+    size_t n = 12 + (size_t)N;
+    if (vkz_init_levels) { memcpy(h + n, vkz_init_levels, (size_t)(N + 7) / 8); n += (size_t)(N + 7) / 8; }
+    if (vkz_ext && el) { n += put_varint(h + n, el); memcpy(h + n, vkz_ext, el); n += el; }
+    return n;
 }
 
 static void set_geometry(int N, int w) { if (w == 0) { B = (N + 7) / 8; NCH = N; } else { B = w / 8; NCH = w; } }
@@ -415,7 +436,7 @@ uint8_t *vkz_encode_raw(const uint8_t *raw, size_t rn, int N, uint32_t rate, con
     if (N < 1 || N > 256) return NULL;
     size_t blocks = rn / (size_t)N, cb = chunk_blocks(vkz_chunk_frames, blocks);
     int w = vkz_layout;
-    uint8_t h[12 + 256];
+    uint8_t h[12 + 256 + 32 + 3 + EXT_MAX];
     size_t hl = make_header(h, N, rate, ids, w, vkz_chunk_frames);
     size_t cap = hl + 1024, len = 0;
     uint8_t *res = malloc(cap);
@@ -428,9 +449,10 @@ uint8_t *vkz_encode_raw(const uint8_t *raw, size_t rn, int N, uint32_t rate, con
         set_geometry(N, w);
         encode_chunk(raw + a * (size_t)N, nb, N, w, vkz_reset ? NULL : &cy);
         uint8_t vh[20]; size_t vl = put_varint(vh, nb * 8); vl += put_varint(vh + vl, nout);
-        if (len + vl + nout > cap) { cap = (len + vl + nout) * 2; res = realloc(res, cap); }
+        if (len + vl + nout + 4 > cap) { cap = (len + vl + nout + 4) * 2; res = realloc(res, cap); }
         memcpy(res + len, vh, vl); len += vl;
         memcpy(res + len, out, nout); len += nout;
+        if (vkz_crc) { put_crc(res + len, crc32_buf(raw + a * (size_t)N, nb * (size_t)N)); len += 4; }
         free(out); out = NULL; nout = capout = 0;
     }
     free(cy.tail);
@@ -446,12 +468,24 @@ uint8_t *vkz_decode_raw(const uint8_t *in, size_t n, size_t *outn, int *nch, uin
     int N = in[8] ? in[8] : 256, w = 0;
     size_t pos = 9;
     int reset = 1;
-    if (v2) { if (n < 12 || (in[11] & ~1)) return NULL; reset = in[11] & 1; w = code_width(in[9]); pos = 12; } /* unknown flag bits: reject */
+    int fl = v2 && n > 11 ? in[11] : 0;
+    if (v2) { if (n < 12 || (fl & ~15)) return NULL; reset = fl & 1; w = code_width(in[9]); pos = 12; } /* unknown flag bits: reject */
     if (w < 0 || w > 256 || n < pos + (size_t)N) return NULL;
     if (rate) *rate = in[4] | in[5] << 8 | in[6] << 16 | (uint32_t)in[7] << 24;
     if (nch) *nch = N;
     if (ids_out) memcpy(ids_out, in + pos, (size_t)N);
     pos += (size_t)N;
+    vkz_dec_has_init = 0; vkz_dec_crc_ok = 1; free(vkz_dec_ext); vkz_dec_ext = NULL; vkz_dec_ext_len = 0;
+    if (fl & 4) {
+        size_t il = (size_t)(N + 7) / 8;
+        if (n < pos + il) return NULL;
+        memset(vkz_dec_init, 0, sizeof vkz_dec_init); memcpy(vkz_dec_init, in + pos, il); vkz_dec_has_init = 1; pos += il;
+    }
+    if (fl & 8) {
+        size_t el;
+        if (get_varint(in, n, &pos, &el) || el > EXT_MAX || n < pos + el) return NULL;
+        vkz_dec_ext = malloc(el + 1); memcpy(vkz_dec_ext, in + pos, el); vkz_dec_ext_len = el; pos += el;
+    }
     size_t cap = 1 << 16, len = 0;
     uint8_t *raw = malloc(cap);
     int bad = 0;
@@ -488,8 +522,15 @@ uint8_t *vkz_decode_raw(const uint8_t *in, size_t n, size_t *outn, int *nch, uin
                     }
         }
         free(hist); hist = NULL;
-        len += nblocks * (size_t)N;
         pos += plen;
+        if (fl & 2) {
+            uint8_t cb[4];
+            if (pos + 4 > n) { bad = 1; break; }
+            memcpy(cb, in + pos, 4); pos += 4;
+            uint8_t want[4]; put_crc(want, crc32_buf(dst, nblocks * (size_t)N));
+            if (memcmp(cb, want, 4)) { vkz_dec_crc_ok = 0; bad = 1; break; }
+        }
+        len += nblocks * (size_t)N;
     }
     free(cy.tail);
     if (bad) { free(raw); return NULL; }
@@ -504,7 +545,7 @@ struct vkz_stream {
     size_t capblk, nblk;   /* chunk capacity / fill, in 8-frame blocks */
     uint8_t *raw;
     size_t bytes;
-    int err, reset;
+    int err, reset, crc;
     Carry cy;
 };
 
@@ -517,6 +558,7 @@ static void stream_flush(vkz_stream_t *z) {
     uint8_t vh[20]; size_t vl = put_varint(vh, z->nblk * 8); vl += put_varint(vh + vl, nout);
     if (fwrite(vh, 1, vl, z->fp) != vl || (nout && fwrite(out, 1, nout, z->fp) != nout)) z->err = 1;
     z->bytes += vl + nout;
+    if (z->crc) { uint8_t cb[4]; put_crc(cb, crc32_buf(z->raw, z->nblk * (size_t)z->N)); if (fwrite(cb, 1, 4, z->fp) != 4) z->err = 1; z->bytes += 4; }
     free(out); out = NULL; nout = capout = 0;
     z->nblk = 0;
 }
@@ -525,10 +567,10 @@ vkz_stream_t *vkz_stream_open(FILE *fp, int nch, uint32_t rate, const uint8_t *i
 {
     if (!fp || nch < 1 || nch > 256) return NULL;
     vkz_stream_t *z = calloc(1, sizeof *z);
-    z->fp = fp; z->N = nch; z->w = vkz_layout; z->reset = vkz_reset; carry_init(&z->cy);
+    z->fp = fp; z->N = nch; z->w = vkz_layout; z->reset = vkz_reset; z->crc = vkz_crc; carry_init(&z->cy);
     z->capblk = chunk_blocks(chunk_frames ? chunk_frames : 65536, 0);
     z->raw = malloc(z->capblk * (size_t)nch);
-    uint8_t h[12 + 256];
+    uint8_t h[12 + 256 + 32 + 3 + EXT_MAX];
     size_t hl = make_header(h, nch, rate, ids, z->w, chunk_frames ? chunk_frames : 65536);
     if (fwrite(h, 1, hl, fp) != hl) z->err = 1;
     z->bytes = hl;
