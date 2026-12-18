@@ -32,6 +32,8 @@ int main(int argc, char **argv) {
                 for (char *t = strtok(argv[++a], ","); t && nid < 256; t = strtok(NULL, ",")) ids[nid++] = (uint8_t)atoi(t);
             } else if (!strcmp(argv[a], "--rep") && a + 1 < argc) vkz_tune_rep = atoi(argv[++a]);
             else if (!strcmp(argv[a], "--gap") && a + 1 < argc) vkz_tune_gap = atoi(argv[++a]);
+            else if (!strcmp(argv[a], "--chunk") && a + 1 < argc) vkz_chunk_frames = (size_t)atol(argv[++a]);
+            else if (!strcmp(argv[a], "--indep")) vkz_chunk_indep = 1;
             else if (!strcmp(argv[a], "--lz") && a + 1 < argc) vkz_tune_lz = atoi(argv[++a]);
             else if (nf < 2) files[nf++] = argv[a];
         }

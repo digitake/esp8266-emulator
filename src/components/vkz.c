@@ -107,9 +107,9 @@ static int try_pack(State *st, size_t i, size_t total, int *byte, int *which) {
     return best;
 }
 
-static void encode(size_t total) {
-    State st; st_init(&st);
-    size_t i = 0;
+static void encode_range(State *stp, size_t base, size_t start, size_t total) {
+    State st = *stp;
+    size_t i = start;
     uint8_t lrubuf[64]; int nlru = 0;
     uint8_t rawbuf[64 * 32]; int nraw = 0;
 #define FLUSH_LRU() do { if (nlru) { put(0xC0 | (nlru - 1)); for (int q = 0; q < nlru; q++) put(lrubuf[q]); nlru = 0; } } while (0)
@@ -121,15 +121,15 @@ static void encode(size_t total) {
         size_t run0 = 0; int l0 = st.replen[0], d0 = st.rep[0];
         if (REPS > 0) {
             size_t pos = i;
-            while (pos + l0 <= total && (size_t)d0 <= pos && match_len(pos, total, d0, l0) == l0) { run0++; pos += l0; }
+            while (pos + l0 <= total && (size_t)d0 <= pos - base && match_len(pos, total, d0, l0) == l0) { run0++; pos += l0; }
         }
         for (int s = 1; s < REPS; s++) {
             int d = st.rep[s], l = st.replen[s];
-            if ((size_t)d > i || l > maxl || l <= bl) continue;
+            if ((size_t)d > i - base || l > maxl || l <= bl) continue;
             if (match_len(i, total, d, l) == l) { bl = l; bd = d; bslot = s; }
         }
         int ll = 0, ld = 0;
-        int maxd = i < MAXD ? (int)i : MAXD;
+        int maxd = (i - base) < MAXD ? (int)(i - base) : MAXD;
         for (int d = 1; d <= maxd; d++) {
             if (memcmp(hist + i * B, hist + (i - d) * B, B)) continue;
             int l = match_len(i, total, d, maxl);
@@ -181,6 +181,19 @@ static void encode(size_t total) {
         }
     }
     FLUSH_LRU(); FLUSH_RAW();
+    *stp = st;
+}
+
+/* chunking experiment: frames per chunk (0 = whole capture); indep = reset LRU/slots/window per chunk */
+size_t vkz_chunk_frames = 0; int vkz_chunk_indep = 0;
+static void encode(size_t total) {
+    State st; st_init(&st);
+    size_t step = vkz_chunk_frames ? vkz_chunk_frames : total;
+    for (size_t a = 0; a < total; a += step) {
+        size_t b = a + step < total ? a + step : total;
+        if (vkz_chunk_indep) st_init(&st);
+        encode_range(&st, vkz_chunk_indep ? a : 0, a, b);
+    }
 }
 
 /* ---------------- decoder ---------------- */
