@@ -4,7 +4,7 @@ Six small images for comparing a real ESP8266 with the emulator on a logic analy
 (needs `gcc-xtensa-lx106 binutils-xtensa-lx106 esptool`); images land in `out/hwtestN.bin`, flash each at **0x0**:
 `esptool write_flash 0x0 hwtestN.bin` (DIO, 40 MHz, 4 MB header). Each image repeats its test forever with a 20 ms gap.
 
-All images default to 80 MHz CPU / APB (the PLL writes from cnlohr/nosdk8266). `MHZ=52 ./build.sh` builds the lower-clock set into `out-52/` without touching the PLL (the chip's reset clock; UART/SPI dividers assume APB = CPU = 52 MHz, as nosdk8266 does). The
+All images default to 80 MHz CPU / APB (the PLL writes from cnlohr/nosdk8266). `MHZ=52 ./build.sh` (or `MHZ=160`) builds the lower-clock set into `out-52/` without touching the PLL (the chip's reset clock; UART/SPI dividers assume APB = CPU = 52 MHz, as nosdk8266 does). The
 calibration pulse (80000 CPU cycles, or 52000 in the 52 MHz build), a 0.5 ms low gap, then GPIO5 stays high for the test body. Trigger on the
 rising edge after the gap. The 1 ms pulse tells you the real CPU clock, so a wrong PLL setup is visible at once.
 
@@ -20,6 +20,11 @@ rising edge after the gap. The 1 ms pulse tells you the real CPU clock, so a wro
 `hwtest0.bin` runs all six tests back to back in one image (no reflashing): before test k the firmware sends k short
 20 us pulses on GPIO5, then the usual calibration pulse and test body. The cycle (about 0.3 s) repeats; capture pins 1, 2, 4, 5, 12-15
 (8 channels) at 24 MHz in short windows, or only the pins of the test you want.
+
+`hwtest7.bin` is the clock sweep: it runs the whole set at **52 MHz** (reset clock), then **80 MHz**, then **160 MHz** (CPU 160, APB 80; the
+non-overclocked settings of cnlohr/nosdk8266, whose README lists 115/173/189/231/320/346 MHz as warranty-voiding or unreliable, so they are left out),
+then does a software reset to get back to 52 MHz. Clock step j (1 = 52, 2 = 80, 3 = 160) is announced by j long (200 us) pulses on GPIO5, then the
+usual k-short-pulse test markers. The 1 ms calibration pulse in every frame shows the real CPU clock at that step.
 
 Notes
 - Test 3 runs the 10 and 20 MHz steps too; at 24 MHz capture they are too coarse to decode, treat them as a check that the clock exists.

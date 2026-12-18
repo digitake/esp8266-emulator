@@ -18,17 +18,26 @@
 #define WDT_CTL       0x60000900u
 #define DPORT_CLKCTL  0x3FF00014u
 #ifndef MHZ
-#define MHZ 80                                        // 80 (PLL as nosdk8266) or 52 (chip's reset clock, PLL untouched)
+#define MHZ 80                                        // 52 (chip's reset clock, PLL untouched), 80 or 160 (PLL as nosdk8266)
 #endif
-#define CPU_HZ        (MHZ * 1000000u)
+// Runtime clocks: CPU MHz and APB MHz (UART/SPI/FRC1 run from APB: 52 at reset, 80 after the PLL, also with the CPU at 160).
+static uint32_t cpu_mhz = 52, apb_mhz = 52;
+// The lx106 core has no divider and picolibc is not linked: minimal 32-bit unsigned division for the few divisions we need.
+uint32_t __udivsi3(uint32_t n, uint32_t d)
+{
+    uint32_t q = 0, r = 0;
+    for (int i = 31; i >= 0; i--) { r = (r << 1) | ((n >> i) & 1); if (r >= d) { r -= d; q |= 1u << i; } }
+    return q;
+}
 
 extern void rom_i2c_writeReg(uint8_t block, uint8_t host, uint8_t reg, uint8_t data);
+extern void software_reset(void);
 extern void Cache_Read_Enable(uint32_t a, uint32_t b, uint32_t c);
 
 static inline uint32_t ccount(void) { uint32_t c; __asm__ volatile("rsr %0, ccount" : "=a"(c)); return c; }
 static inline void wait_until(uint32_t t) { while ((int32_t)(ccount() - t) < 0) {} }
 static void delay_cyc(uint32_t n) { wait_until(ccount() + n); }
-static void delay_us(uint32_t us) { delay_cyc(us * (CPU_HZ / 1000000u)); }
+static void delay_us(uint32_t us) { delay_cyc(us * cpu_mhz); }
 static void delay_ms(uint32_t ms) { while (ms--) delay_us(1000); }
 
 #define hi(p) REG(GPIO_OUT_W1TS) = 1u << (p)
@@ -40,25 +49,31 @@ static const uint8_t iomux_off[16] = { 0x34, 0x18, 0x38, 0x14, 0x3C, 0x40, 0x1C,
 static void pin_func(int pin, int func) { REG(IOMUX(iomux_off[pin])) = ((func & 3) << 4) | ((func & 4) << 6); }
 static void pin_gpio_out(int pin) { pin_func(pin, (pin == 0 || pin == 2 || pin == 4 || pin == 5) ? 0 : 3); REG(GPIO_EN_W1TS) = 1u << pin; }
 
+// 52: nothing to do (only valid straight after reset). 80 / 160: PLL as in cnlohr/nosdk8266; 160 doubles the CPU only (DPORT bit 0).
+static void set_clock(uint32_t mhz)
+{
+    if (mhz == 52) { cpu_mhz = apb_mhz = 52; return; }
+    rom_i2c_writeReg(103, 4, 1, 0x88);
+    rom_i2c_writeReg(103, 4, 2, 0x91);
+    if (mhz == 160) REG(DPORT_CLKCTL) |= 1u; else REG(DPORT_CLKCTL) &= ~1u;
+    cpu_mhz = mhz; apb_mhz = 80;
+}
+
 static void init(void)
 {
     REG(WDT_CTL) &= ~1u;                                  // hardware watchdog off
-#if MHZ == 80
-    rom_i2c_writeReg(103, 4, 1, 0x88);                    // PLL setup as in cnlohr/nosdk8266: 80 MHz CPU, 80 MHz APB
-    rom_i2c_writeReg(103, 4, 2, 0x91);
-    REG(DPORT_CLKCTL) &= ~1u;
-#endif
+    set_clock(MHZ);
     pin_gpio_out(SYNC);
     pin_gpio_out(SIG);
     lo(SYNC); lo(SIG);
 }
 
-static void frame_start(void) { delay_ms(2); hi(SYNC); delay_cyc(CPU_HZ / 1000); lo(SYNC); delay_us(500); hi(SYNC); }
+static void frame_start(void) { delay_ms(2); hi(SYNC); delay_cyc(cpu_mhz * 1000u); lo(SYNC); delay_us(500); hi(SYNC); }
 static void frame_end(void) { lo(SYNC); }
 
 // ---- TEST 1: GPIO timing. GPIO4 square waves from 100 us down to the fastest the CPU can write, then a binary
 // counter on GPIO4,12,13,14,15 stepping every 10 us.
-#if TEST == 1 || TEST == 0
+#if TEST == 1 || TEST == 0 || TEST == 7
 static void body1(void)
 {
     static const uint32_t half_us[] = { 100, 10, 1 };
@@ -82,8 +97,8 @@ static void body1(void)
 #endif
 
 // ---- TEST 2: UART TX. UART0 on GPIO1, UART1 on GPIO2. Several baud rates and frame formats.
-#if TEST == 2 || TEST == 0
-#define BAUD(b) (CPU_HZ / (b))                            // CLKDIV for a baud rate (compile-time constant: no divider in the CPU)
+#if TEST == 2 || TEST == 0 || TEST == 7
+#define BAUD(b) ((apb_mhz * 1000000u) / (b))              // CLKDIV for a baud rate
 static void uart_send(uint32_t base, uint32_t div, uint32_t conf0, const uint8_t *s, int n)
 {
     REG(base + 0x14) = div;                               // CLKDIV: APB clocks per bit
@@ -94,7 +109,7 @@ static void uart_send(uint32_t base, uint32_t div, uint32_t conf0, const uint8_t
         REG(base + 0x00) = s[i];
     }
     while (((REG(base + 0x1C) >> 16) & 0xFF) != 0) {}    // FIFO empty; last frame still shifting out
-    delay_cyc(div * 14u);
+    delay_cyc((div * 14u * cpu_mhz) / apb_mhz);
 }
 // CONF0: bit0 parity odd, bit1 parity enable, 3:2 data bits (0..3 = 5..8), 5:4 stop (1 = 1, 2 = 1.5, 3 = 2), 8 break, 22 TXD invert
 static void body2(void)
@@ -121,7 +136,7 @@ static void body2(void)
 #endif
 
 // ---- TEST 3: HSPI master on GPIO14 (CLK), 13 (MOSI), 12 (MISO), 15 (CS). Clock rates, modes, command/address/data.
-#if TEST == 3 || TEST == 0
+#if TEST == 3 || TEST == 0 || TEST == 7
 static void spi_clock(uint32_t pre, uint32_t n)           // SCLK = 80 MHz / (pre * n)
 {
     REG(SPI1 + 0x18) = ((pre - 1) << 18) | ((n - 1) << 12) | (((n >> 1) - 1) << 6) | (n - 1);
@@ -180,7 +195,7 @@ static void body3(void)
 #endif
 
 // ---- TEST 4: sigma-delta modulator on GPIO4: targets -128..127 at modulator clocks 80 MHz/(prescaler+1).
-#if TEST == 4 || TEST == 0
+#if TEST == 4 || TEST == 0 || TEST == 7
 static void body4(void)
 {
     static const struct { uint32_t pre; int8_t t; } steps[] = {
@@ -199,7 +214,7 @@ static void body4(void)
 #endif
 
 // ---- TEST 5: FRC1/FRC2 timer counting rates. GPIO4 toggles every 1000 timer counts, polling the counter.
-#if TEST == 5 || TEST == 0
+#if TEST == 5 || TEST == 0 || TEST == 7
 static void frc2_run(uint32_t ctrl, int toggles)
 {
     REG(FRC2 + 0x08) = 0;                                 // stop
@@ -238,7 +253,7 @@ static void body5(void)
 
 // ---- TEST 6: instruction cache. The same toggling code runs from IRAM, then from flash (cold, then warm cache).
 // 1500 toggle pairs = ~9 KB of straight-line code, so every 32-byte cache line it crosses is a visible miss.
-#if TEST == 6 || TEST == 0
+#if TEST == 6 || TEST == 0 || TEST == 7
 #define T1  "s32i %0, %1, 0\n"
 #define T2  "s32i %2, %1, 4\n"
 #define P4  T1 T2 T1 T2
@@ -273,9 +288,21 @@ void __attribute__((section(".entry"), noreturn)) entry(void)
 {
     init();
     for (;;) {
-#if TEST == 0
-        // all tests in one image: test k is announced by k short (20 us) pulses on GPIO5, then the usual calibration frame
 #define RUN(k) do { for (int i = 0; i < (k); i++) { hi(SYNC); delay_us(20); lo(SYNC); delay_us(20); } frame_start(); body##k(); frame_end(); delay_ms(20); } while (0)
+#if TEST == 7
+        // clock sweep: 52 MHz (reset state), 80, 160 MHz (valid, non-overclocked PLL settings of cnlohr/nosdk8266); the whole
+        // test set at each step. Step j is announced by j long (200 us) pulses on GPIO5, then the per-test k short pulses.
+        static const uint8_t clk[3] = { 52, 80, 160 };
+        for (int j = 0; j < 3; j++) {
+            set_clock(clk[j]);
+            delay_ms(1);
+            for (int i = 0; i <= j; i++) { hi(SYNC); delay_us(200); lo(SYNC); delay_us(200); }
+            RUN(1); RUN(2); RUN(3); RUN(4); RUN(5); RUN(6);
+            delay_ms(20);
+        }
+        software_reset();                                 // back to the 52 MHz reset state
+#elif TEST == 0
+        // all tests in one image: test k is announced by k short (20 us) pulses on GPIO5, then the usual calibration frame
         RUN(1); RUN(2); RUN(3); RUN(4); RUN(5); RUN(6);
         delay_ms(50);
 #else
