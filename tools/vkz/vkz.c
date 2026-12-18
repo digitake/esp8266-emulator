@@ -13,7 +13,7 @@
 #include <string.h>
 
 #define LRU_N 16      /* [GUESS] one MTF list, "LRU k" = first k entries */
-#define REPS 16       /* 0000XXXX = slot in LRU of last 16 distinct (len,dist) LZ pairs */
+#define REPS 64       /* 00XXXXXX = slot in LRU of last 64 distinct (len,dist) LZ pairs */
 #define MAXD 256
 #define LZ_MIN 2      /* [GUESS] explicit LZ length = L+2 (2..65) */
 #define REP_MIN 2     /* rep length = L+2 (2..17) */
@@ -72,7 +72,7 @@ static void put(int b) {
     out[nout++] = (uint8_t)b;
 }
 
-static int tune_rep = 3, tune_lz = 10, tune_gap = 0, tune_s = 9, tune_g2 = 2;
+static int tune_rep = 5, tune_lz = 10, tune_gap = 0;
 
 static int match_len(size_t i, size_t total, int d, int max) {
     int l = 0;
@@ -112,9 +112,6 @@ static void encode(size_t total) {
     size_t i = 0;
     uint8_t lrubuf[64]; int nlru = 0;
     uint8_t rawbuf[64 * 32]; int nraw = 0;
-    uint8_t pend[32]; int npend = 0; /* short-match stream: (len-2)<<4 | (dist-1) */
-#define FLUSH_PEND() do { if (npend) { int e = npend & ~1; if (e) { put(0x20 | (e / 2 - 1)); for (int q = 0; q < e; q++) put(pend[q]); } \
-    if (npend & 1) { int l = (pend[npend - 1] >> 4) + 2, dd = (pend[npend - 1] & 15) + 1; put(0x40 | (l - LZ_MIN)); put(dd - 1); } npend = 0; } } while (0)
 #define FLUSH_LRU() do { if (nlru) { put(0xC0 | (nlru - 1)); for (int q = 0; q < nlru; q++) put(lrubuf[q]); nlru = 0; } } while (0)
 #define FLUSH_RAW() do { if (nraw) { put(0x80 | (nraw - 1)); for (int q = 0; q < nraw; q++) for (int z = 0; z < B; z++) put(rawbuf[q * B + z]); nraw = 0; } } while (0)
     while (i < total) {
@@ -135,34 +132,19 @@ static void encode(size_t total) {
         }
         int use_rep = bl >= tune_rep && bl + tune_gap >= ll;
         if (use_rep) {
-            FLUSH_PEND(); FLUSH_LRU(); FLUSH_RAW();
+            FLUSH_LRU(); FLUSH_RAW();
             put(bslot);
             rep_front(&st, bslot, bd, bl);
             i += bl;
             continue;
         }
-        int ls = 0, ds = 0;
-        for (int d = 1; d <= 16 && (size_t)d <= i; d++) {
-            if (memcmp(hist + i * B, hist + (i - d) * B, B)) continue;
-            int l = match_len(i, total, d, maxl < 17 ? maxl : 17);
-            if (l > ls) { ls = l; ds = d; }
-        }
-        if (ls >= tune_s && !(ll >= tune_lz && ll > ls + tune_g2)) {
-            FLUSH_LRU(); FLUSH_RAW();
-            pend[npend++] = (uint8_t)(((ls - 2) << 4) | (ds - 1));
-            rep_front(&st, rep_find(&st, ds, ls), ds, ls);
-            i += ls;
-            if (npend == 32) FLUSH_PEND();
-            continue;
-        }
         if (ll >= tune_lz) {
-            FLUSH_PEND(); FLUSH_LRU(); FLUSH_RAW();
+            FLUSH_LRU(); FLUSH_RAW();
             put(0x40 | (ll - LZ_MIN)); put(ld - 1);
             rep_front(&st, rep_find(&st, ld, ll), ld, ll);
             i += ll;
             continue;
         }
-        FLUSH_PEND();
         int byte, which;
         int n = try_pack(&st, i, total, &byte, &which);
         if (n) {
@@ -182,7 +164,7 @@ static void encode(size_t total) {
             i++;
         }
     }
-    FLUSH_PEND(); FLUSH_LRU(); FLUSH_RAW();
+    FLUSH_LRU(); FLUSH_RAW();
 }
 
 /* ---------------- decoder ---------------- */
@@ -221,21 +203,12 @@ static int decode(const uint8_t *in, size_t n, size_t pos, size_t *outn) {
             if ((size_t)d > nhist) return -1;
             for (int k = 0; k < len; k++) EMIT(hist + (nhist - d) * B);
             rep_front(&st, rep_find(&st, d, len), d, len);
-        } else if (x < 16) {   /* 0000XXXX: reuse (len,dist) of slot X */
+        } else {               /* 00XXXXXX: reuse (len,dist) of slot X */
             int d = st.rep[x], len = st.replen[x];
             if ((size_t)d > nhist) return -1;
             for (int k = 0; k < len; k++) EMIT(hist + (nhist - d) * B);
             rep_front(&st, x, d, len);
-        } else if ((x & 0x30) == 0x20) { /* 0010nnnn: 2*(n+1) one-byte matches */
-            int cnt = ((x & 15) + 1) * 2;
-            if (pos + cnt > n) return -1;
-            for (int q = 0; q < cnt; q++) {
-                int len = (in[pos] >> 4) + 2, d = (in[pos] & 15) + 1; pos++;
-                if ((size_t)d > nhist) return -1;
-                for (int k = 0; k < len; k++) EMIT(hist + (nhist - d) * B);
-                rep_front(&st, rep_find(&st, d, len), d, len);
-            }
-        } else return -1;
+        }
     }
     *outn = nhist;
     return 0;
@@ -265,8 +238,6 @@ int main(int argc, char **argv) {
                 char *s = argv[++a];
                 for (char *t = strtok(s, ","); t && nid < 256; t = strtok(NULL, ",")) ids[nid++] = (uint8_t)atoi(t);
             } else if (!strcmp(argv[a], "--rep") && a + 1 < argc) tune_rep = atoi(argv[++a]);
-            else if (!strcmp(argv[a], "--s") && a + 1 < argc) tune_s = atoi(argv[++a]);
-            else if (!strcmp(argv[a], "--g2") && a + 1 < argc) tune_g2 = atoi(argv[++a]);
             else if (!strcmp(argv[a], "--gap") && a + 1 < argc) tune_gap = atoi(argv[++a]);
             else if (!strcmp(argv[a], "--lz") && a + 1 < argc) tune_lz = atoi(argv[++a]);
             else if (nf < 2) files[nf++] = argv[a];
