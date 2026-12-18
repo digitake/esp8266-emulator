@@ -1,6 +1,6 @@
 # Code Map (`docs/MAP.md`)
 
-Generated 2026-12-18 03:53 UTC by `tools/gen_code_map.py` (fingerprint `d2dcbb58886a`). Read this first, then open only the target file or line range.
+Generated 2026-12-18 04:14 UTC by `tools/gen_code_map.py` (fingerprint `9369d1852c05`). Read this first, then open only the target file or line range.
 
 ## Architecture (1 paragraph)
 
@@ -65,15 +65,15 @@ Generated 2026-12-18 03:53 UTC by `tools/gen_code_map.py` (fingerprint `d2dcbb58
 | `src/components/dport_mac.h` | 9 | 0.3 | DPORT/MAC hooks. |
 | `src/components/gpio.c` | 222 | 8.0 | GPIO, GPIO16, IO_MUX, sigma-delta, pin levels, soc_set_input. |
 | `src/components/gpio.h` | 22 | 1.1 | GPIO component hooks. |
-| `src/components/gpio_expander.c` | 335 | 10.3 | Test / example / support file. |
+| `src/components/gpio_expander.c` | 342 | 10.8 | Test / example / support file. |
 | `src/components/gpio_expander.h` | 49 | 1.9 | Test / example / support file. |
-| `src/components/gpio_export.c` | 459 | 15.7 | Test / example / support file. |
-| `src/components/gpio_export.h` | 38 | 1.8 | Test / example / support file. |
+| `src/components/gpio_export.c` | 488 | 16.4 | Test / example / support file. |
+| `src/components/gpio_export.h` | 48 | 2.5 | Test / example / support file. |
 | `src/components/hspi.c` | 207 | 9.2 | SPI1 master (MOSI/MISO, DOUTDIN, dual/quad, SPI_FWRITE_DUAL, clock timing). |
 | `src/components/hspi.h` | 12 | 0.5 | HSPI component hooks. |
 | `src/components/i2s_slc.c` | 394 | 13.8 | I2S + SLC DMA (128-word FIFOs, descriptor chains, INUM_SLC). |
 | `src/components/i2s_slc.h` | 33 | 1.6 | I2S/SLC hooks. |
-| `src/components/icache.c` | 118 | 5.1 | Flash instruction cache (DPORT 0x0C/0x24, miss ticks). |
+| `src/components/icache.c` | 127 | 5.4 | Flash instruction cache (DPORT 0x0C/0x24, miss ticks). |
 | `src/components/icache.h` | 6 | 0.2 | icache hooks. |
 | `src/components/icache_prof.c` | 235 | 6.8 | Test / example / support file. |
 | `src/components/icache_prof.h` | 64 | 1.7 | Test / example / support file. |
@@ -82,8 +82,8 @@ Generated 2026-12-18 03:53 UTC by `tools/gen_code_map.py` (fingerprint `d2dcbb58
 | `src/components/png_writer.c` | 108 | 3.5 | Zero-dep PNG writer for TFT/OLED snapshots. |
 | `src/components/rtc.c` | 88 | 3.9 | RTC timer (absolute E.tick), deep sleep (0x708/0x744), wake. |
 | `src/components/rtc.h` | 13 | 0.6 | RTC component hooks. |
-| `src/components/spi0_flash.c` | 153 | 7.7 | SPI0 flash controller & spi_flash_* helpers. |
-| `src/components/spi0_flash.h` | 9 | 0.4 | SPI0 flash controller API. |
+| `src/components/spi0_flash.c` | 260 | 11.9 | SPI0 flash controller & spi_flash_* helpers. |
+| `src/components/spi0_flash.h` | 10 | 0.5 | SPI0 flash controller API. |
 | `src/components/spi_flash_chip.c` | 104 | 3.9 | SPI flash chip model (commands, status/QE/WEL, USR path). |
 | `src/components/spi_flash_chip.h` | 25 | 1.2 | SPI flash chip API. |
 | `src/components/ssd1306.c` | 530 | 19.0 | I2C/SPI/bit-bang SSD1306 OLED with 1/2/3/4-bit mixing. |
@@ -101,13 +101,13 @@ Generated 2026-12-18 03:53 UTC by `tools/gen_code_map.py` (fingerprint `d2dcbb58
 | `src/cpu.c` | 970 | 40.8 | Xtensa LX106 interpreter, disassembler, breakpoints, PC profiler. |
 | `src/crypto.c` | 195 | 8.6 | Minimal crypto stubs for SDK Wi-Fi/TLS. |
 | `src/crypto.h` | 15 | 1.0 | Test / example / support file. |
-| `src/emu.h` | 449 | 20.0 | Public structs & C API (CPU, SoC, displays, buzzers, LA, console, debugger). |
+| `src/emu.h` | 451 | 20.1 | Public structs & C API (CPU, SoC, displays, buzzers, LA, console, debugger). |
 | `src/gui_sdl.c` | 3988 | 192.6 | Native SDL2 GUI, audio mixer, 9-tab debugger, serial KB/mouse capture. |
 | `src/host_dns.c` | 313 | 10.7 | Local DNS responder for virtual network. |
 | `src/host_dns.h` | 19 | 0.9 | Local DNS API. |
 | `src/host_net.c` | 245 | 8.1 | libslirp host networking backend. |
 | `src/host_net.h` | 10 | 0.4 | Host networking API. |
-| `src/main.c` | 2473 | 103.7 | CLI runner, stdin cmd loop, JSON events (disp/buzz/la/pins), SDL2 host loop. |
+| `src/main.c` | 2489 | 104.7 | CLI runner, stdin cmd loop, JSON events (disp/buzz/la/pins), SDL2 host loop. |
 | `src/net.c` | 355 | 15.3 | Virtual Wi-Fi/net stack glue. |
 | `src/net.h` | 48 | 1.9 | Virtual net stack API. |
 | `src/net_profile.c` | 296 | 13.4 | Network profile loader. |
@@ -129,8 +129,9 @@ Generated 2026-12-18 03:53 UTC by `tools/gen_code_map.py` (fingerprint `d2dcbb58
 | `tests/scheduler.c` | 74 | 2.6 | Test / example / support file. |
 | `tests/spiflash.c` | 168 | 7.5 | Test / example / support file. |
 | `tests/test_chip_cli.py` | 59 | 2.9 | Test / example / support file. |
-| `tests/test_gpio_expander.c` | 238 | 6.4 | Test / example / support file. |
+| `tests/test_gpio_expander.c` | 301 | 8.8 | Test / example / support file. |
 | `tests/test_gui.py` | 755 | 38.7 | Test / example / support file. |
+| `tests/test_icache_spi.c` | 160 | 5.4 | Test / example / support file. |
 | `tests/test_network_profile.py` | 189 | 8.6 | Test / example / support file. |
 | `tests/test_network_services.py` | 172 | 9.6 | Test / example / support file. |
 | `tests/test_reference_build.py` | 40 | 1.8 | Test / example / support file. |

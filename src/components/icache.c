@@ -57,9 +57,18 @@ static const uint8_t *icache_line(uint32_t a, int data)
     if (!E.flash || fo >= E.flash_size) return NULL;
     unsigned w = IC.ways > 1 ? IC.victim[set] : 0;
     uint8_t *dst = icache_way(w) + set * ICACHE_LINE;
-    uint32_t n = E.flash_size - fo < ICACHE_LINE ? E.flash_size - fo : ICACHE_LINE;
-    memcpy(dst, E.flash + fo, n);
-    memset(dst + n, 0xFF, ICACHE_LINE - n);
+    if (__builtin_expect(IC.spi_emu, 0)) {
+        uint32_t ctrl = peri[SPI0_CTRL_REG];
+        uint32_t tpc_spi = ((ctrl & 0x1000u) ? 1u : (((ctrl >> 8) & 0xFu) + 1u)) * 2u;
+        spi0_icache_read(fo, dst, ICACHE_LINE, E.tick, tpc_spi);
+        IC.spi_xfers++;
+        IC.spi_bytes += ICACHE_LINE;
+        if (data) IC.data_spi_xfers++;
+    } else {
+        uint32_t n = E.flash_size - fo < ICACHE_LINE ? E.flash_size - fo : ICACHE_LINE;
+        memcpy(dst, E.flash + fo, n);
+        memset(dst + n, 0xFF, ICACHE_LINE - n);
+    }
     IC.tag[w][set] = tag;
     IC.victim[set] = (uint8_t)(w ^ 1);
     IC.last_line = ~0u;                 // the refill may have evicted the CPU's fast-path line
