@@ -7,3 +7,4 @@
 #define SPI0_USER_REG  (SPI0 + 7)
 
 void spi0_reset(void);                       // after the peri[] backing store was cleared
+void spi0_icache_read(uint32_t flash_off, uint8_t *dst, uint32_t n, uint64_t start_tick, uint32_t ticks_per_clk);

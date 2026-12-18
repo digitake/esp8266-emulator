@@ -148,7 +148,9 @@ typedef struct {
     uint32_t tag[2][ICACHE_SETS];   // (vaddr >> 5) | 0x80000000 when valid
     uint8_t victim[ICACHE_SETS];    // way to refill next (LRU of two)
     uint32_t miss_ticks;      // stall per miss, 160 MHz ticks
+    uint8_t  spi_emu;         // 1 = refill via SPI0 flash_chip_xfer() (+ GPIO6..11 waveforms when exported)
     uint64_t hits, misses, data_misses, stall_ticks, refused;
+    uint64_t spi_xfers, data_spi_xfers, spi_bytes;
 } icache_t;
 extern icache_t IC;
 const uint8_t *icache_fetch(uint32_t pc);   // NULL: not readable (IC.fault says whether the cache was off)
