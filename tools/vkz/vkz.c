@@ -1,6 +1,6 @@
 /*
  * vkz: VKZ1 prototype CLI.
- *   vkz enc -n CH -r HZ [-i ID,ID,..]  [--layout interleave|8|16|32|64|128|256] [--chunk N] RAW OUT.vkz
+ *   vkz enc -n CH -r HZ [-i ID,ID,..]  [--layout interleave|8|16|32|64|128|256] [--chunk N] [--no-reset] RAW OUT.vkz
  *   vkz dec IN.vkz RAW
  *   vkz tovcd IN.vkz OUT.vcd                       VKZ1 -> VCD
  *   vkz fromvcd [-r HZ] [--layout L] [--chunk N] IN.vcd OUT.vkz   VCD -> VKZ2 (rate derived from timestamps if omitted)
@@ -45,6 +45,7 @@ int main(int argc, char **argv) {
             else if (!strcmp(argv[a], "--gap") && a + 1 < argc) vkz_tune_gap = atoi(argv[++a]);
             else if (!strcmp(argv[a], "--chunk") && a + 1 < argc) vkz_chunk_frames = (size_t)atol(argv[++a]);
             else if (!strcmp(argv[a], "--layout") && a + 1 < argc) { if (parse_layout(argv[++a])) return 2; }
+            else if (!strcmp(argv[a], "--no-reset")) vkz_reset = 0;
             else if (!strcmp(argv[a], "--win") && a + 1 < argc) vkz_tune_win = atoi(argv[++a]);
             else if (!strcmp(argv[a], "--lz") && a + 1 < argc) vkz_tune_lz = atoi(argv[++a]);
             else if (nf < 2) files[nf++] = argv[a];
@@ -78,6 +79,7 @@ int main(int argc, char **argv) {
             if (!strcmp(argv[a], "-r") && a + 1 < argc) rate = (unsigned)strtoul(argv[++a], 0, 10);
             else if (!strcmp(argv[a], "--chunk") && a + 1 < argc) vkz_chunk_frames = (size_t)atol(argv[++a]);
             else if (!strcmp(argv[a], "--layout") && a + 1 < argc) { if (parse_layout(argv[++a])) return 2; }
+            else if (!strcmp(argv[a], "--no-reset")) vkz_reset = 0;
             else if (nf < 2) files[nf++] = argv[a];
         }
         if (nf != 2) { fprintf(stderr, "usage: vkz fromvcd [-r HZ] [--chunk N] IN.vcd OUT.vkz\n"); return 2; }

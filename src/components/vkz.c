@@ -241,9 +241,10 @@ static void encode_range(State *stp, size_t base, size_t start, size_t total) {
 
 /* ---------------- decoder ---------------- */
 /* Decode one payload (in[pos..n)) of B-byte / NCH-bit symbols into hist/nhist (caller frees hist). */
-static int decode(const uint8_t *in, size_t n, size_t pos, size_t *outn) {
-    State st; st_init(&st);
-    size_t cap = 1 << 16; hist = malloc(cap * B); nhist = 0;
+static int decode(const uint8_t *in, size_t n, size_t pos, size_t *outn, State *stp, const uint8_t *tail, size_t ntail) {
+    State st = *stp;
+    size_t cap = 1 << 16; hist = malloc(cap * B); nhist = ntail;
+    if (ntail) memcpy(hist, tail, ntail * B);
 #define EMIT(sym) do { if (nhist == cap) { cap *= 2; hist = realloc(hist, cap * B); } memcpy(hist + nhist * B, (sym), B); nhist++; } while (0)
     while (pos < n) {
         int c = in[pos++];
@@ -312,7 +313,8 @@ static int decode(const uint8_t *in, size_t n, size_t pos, size_t *outn) {
             rep_front(&st, x, d, len);
         }
     }
-    *outn = nhist;
+    *outn = nhist - ntail;   /* new symbols start at hist + ntail*B */
+    *stp = st;
     return 0;
 }
 
@@ -332,16 +334,28 @@ static int get_varint(const uint8_t *in, size_t n, size_t *pos, size_t *v) {
     *v = r; return 0;
 }
 
+int vkz_reset = 1;                 /* header flag bit 0: 1 = every chunk starts with fresh LRU/slots/window; 0 = state carries across chunks */
+
+typedef struct { State st; uint8_t *tail; size_t ntail; } Carry;   /* state handed from one chunk to the next when not resetting */
+static void carry_init(Carry *cy) { st_init(&cy->st); cy->tail = NULL; cy->ntail = 0; }
+static void carry_keep(Carry *cy, const uint8_t *h, size_t nh) {   /* keep the last MAXD symbols */
+    size_t k = nh < MAXD ? nh : MAXD;
+    uint8_t *t = malloc(k * B + 1); memcpy(t, h + (nh - k) * B, k * B);
+    free(cy->tail); cy->tail = t; cy->ntail = k;
+}
+
 static size_t make_header(uint8_t *h, int N, uint32_t rate, const uint8_t *ids, int layout_w, size_t chunk) {
     memcpy(h, "VKZ2", 4);
     for (int k = 0; k < 4; k++) h[4 + k] = (uint8_t)(rate >> (8 * k));
     h[8] = (uint8_t)(N & 255);
     h[9] = (uint8_t)layout_code(layout_w);
     h[10] = (uint8_t)chunk_code(chunk);
-    h[11] = 0; /* flags: reserved, must be 0 */
+    h[11] = vkz_reset ? 1 : 0; /* flags: bit 0 = chunks reset; other bits reserved (0) */
     for (int i = 0; i < N; i++) h[12 + i] = ids ? ids[i] : (uint8_t)i;
     return 12 + (size_t)N;
 }
+
+static void set_geometry(int N, int w) { if (w == 0) { B = (N + 7) / 8; NCH = N; } else { B = w / 8; NCH = w; } }
 
 /* raw blocks (N bytes per 8 frames) -> symbol array for the chosen layout; returns malloc'd symbols, sets nsym, B, NCH */
 static uint8_t *raw_to_symbols(const uint8_t *raw, size_t nblocks, int N, int w, size_t *nsym) {
@@ -370,12 +384,24 @@ static uint8_t *raw_to_symbols(const uint8_t *raw, size_t nblocks, int N, int w,
 }
 
 /* Encode one chunk of raw blocks; the payload is left in the global `out` buffer (caller resets it). */
-static void encode_chunk(const uint8_t *raw, size_t nblocks, int N, int w) {
+static void encode_chunk(const uint8_t *raw, size_t nblocks, int N, int w, Carry *cy) {
     size_t nsym; uint8_t *sym = raw_to_symbols(raw, nblocks, N, w, &nsym);
-    State st; st_init(&st);
-    hist = sym;
-    encode_range(&st, 0, 0, nsym);
-    hist = NULL; free(sym);
+    if (!cy) {
+        State st; st_init(&st);
+        hist = sym;
+        encode_range(&st, 0, 0, nsym);
+        hist = NULL; free(sym);
+        return;
+    }
+    size_t nt = cy->ntail;                      /* continue: previous symbols stay reachable for LZ, state is inherited */
+    uint8_t *all = malloc((nt + nsym) * B + 1);
+    if (nt) memcpy(all, cy->tail, nt * B);
+    memcpy(all + nt * B, sym, nsym * B);
+    free(sym);
+    hist = all;
+    encode_range(&cy->st, 0, nt, nt + nsym);
+    carry_keep(cy, all, nt + nsym);
+    hist = NULL; free(all);
 }
 
 static size_t chunk_blocks(size_t chunk_frames, size_t total_blocks) {
@@ -394,16 +420,20 @@ uint8_t *vkz_encode_raw(const uint8_t *raw, size_t rn, int N, uint32_t rate, con
     size_t cap = hl + 1024, len = 0;
     uint8_t *res = malloc(cap);
     memcpy(res, h, hl); len = hl;
+    Carry cy; carry_init(&cy);
     for (size_t a = 0; a < blocks; a += cb) {
         size_t nb = a + cb <= blocks ? cb : blocks - a;
         out = NULL; nout = capout = 0;
-        encode_chunk(raw + a * (size_t)N, nb, N, w);
+        if (vkz_reset) cy.ntail = 0, st_init(&cy.st);
+        set_geometry(N, w);
+        encode_chunk(raw + a * (size_t)N, nb, N, w, vkz_reset ? NULL : &cy);
         uint8_t vh[20]; size_t vl = put_varint(vh, nb * 8); vl += put_varint(vh + vl, nout);
         if (len + vl + nout > cap) { cap = (len + vl + nout) * 2; res = realloc(res, cap); }
         memcpy(res + len, vh, vl); len += vl;
         memcpy(res + len, out, nout); len += nout;
         free(out); out = NULL; nout = capout = 0;
     }
+    free(cy.tail);
     *outn = len;
     return res;
 }
@@ -415,7 +445,8 @@ uint8_t *vkz_decode_raw(const uint8_t *in, size_t n, size_t *outn, int *nch, uin
     if (!v2 && memcmp(in, "VKZ1", 4)) return NULL;
     int N = in[8] ? in[8] : 256, w = 0;
     size_t pos = 9;
-    if (v2) { if (n < 12 || in[11]) return NULL; w = code_width(in[9]); pos = 12; } /* unknown flag bits: reject */
+    int reset = 1;
+    if (v2) { if (n < 12 || (in[11] & ~1)) return NULL; reset = in[11] & 1; w = code_width(in[9]); pos = 12; } /* unknown flag bits: reject */
     if (w < 0 || w > 256 || n < pos + (size_t)N) return NULL;
     if (rate) *rate = in[4] | in[5] << 8 | in[6] << 16 | (uint32_t)in[7] << 24;
     if (nch) *nch = N;
@@ -424,6 +455,7 @@ uint8_t *vkz_decode_raw(const uint8_t *in, size_t n, size_t *outn, int *nch, uin
     size_t cap = 1 << 16, len = 0;
     uint8_t *raw = malloc(cap);
     int bad = 0;
+    Carry cy; carry_init(&cy);
     while (pos < n && !bad) {
         size_t frames, plen;
         if (v2) {
@@ -432,7 +464,10 @@ uint8_t *vkz_decode_raw(const uint8_t *in, size_t n, size_t *outn, int *nch, uin
         int ww = v2 ? w : 0;
         size_t nsym;
         if (ww == 0) { B = (N + 7) / 8; NCH = N; } else { B = ww / 8; NCH = ww; }
-        if (decode(in, pos + plen, pos, &nsym)) { free(hist); hist = NULL; bad = 1; break; }
+        if (reset || !v2) { st_init(&cy.st); cy.ntail = 0; }
+        if (decode(in, pos + plen, pos, &nsym, &cy.st, cy.tail, cy.ntail)) { free(hist); hist = NULL; bad = 1; break; }
+        const uint8_t *sy = hist + cy.ntail * B;
+        if (!reset && v2) { /* keep last symbols for the next chunk */ uint8_t *hh = hist; carry_keep(&cy, hh, cy.ntail + nsym); }
         size_t nblocks;
         if (!v2) { frames = nsym; nblocks = (nsym + 7) / 8; } else nblocks = frames / 8;
         if (len + nblocks * (size_t)N > cap) { cap = (len + nblocks * (size_t)N) * 2; raw = realloc(raw, cap); }
@@ -441,7 +476,7 @@ uint8_t *vkz_decode_raw(const uint8_t *in, size_t n, size_t *outn, int *nch, uin
             if (nsym < frames) bad = 1;
             else for (size_t f = 0; f < frames; f++)
                 for (int c = 0; c < N; c++)
-                    if (hist[f * B + (c >> 3)] >> (c & 7) & 1) dst[(f / 8) * (size_t)N + c] |= (uint8_t)(1 << (f & 7));
+                    if (sy[f * B + (c >> 3)] >> (c & 7) & 1) dst[(f / 8) * (size_t)N + c] |= (uint8_t)(1 << (f & 7));
         } else {
             int bs = ww / 8; size_t per = (nblocks + (size_t)bs - 1) / (size_t)bs;
             if (nsym != per * (size_t)N) bad = 1;
@@ -449,13 +484,14 @@ uint8_t *vkz_decode_raw(const uint8_t *in, size_t n, size_t *outn, int *nch, uin
                 for (size_t j = 0; j < per; j++)
                     for (int m = 0; m < bs; m++) {
                         size_t blk = j * (size_t)bs + (size_t)m;
-                        if (blk < nblocks) dst[blk * (size_t)N + c] = hist[((size_t)c * per + j) * B + m];
+                        if (blk < nblocks) dst[blk * (size_t)N + c] = sy[((size_t)c * per + j) * B + m];
                     }
         }
         free(hist); hist = NULL;
         len += nblocks * (size_t)N;
         pos += plen;
     }
+    free(cy.tail);
     if (bad) { free(raw); return NULL; }
     *outn = len;
     return raw;
@@ -468,13 +504,16 @@ struct vkz_stream {
     size_t capblk, nblk;   /* chunk capacity / fill, in 8-frame blocks */
     uint8_t *raw;
     size_t bytes;
-    int err;
+    int err, reset;
+    Carry cy;
 };
 
 static void stream_flush(vkz_stream_t *z) {
     if (!z->nblk) return;
     out = NULL; nout = capout = 0;
-    encode_chunk(z->raw, z->nblk, z->N, z->w);
+    if (z->reset) z->cy.ntail = 0, st_init(&z->cy.st);
+    set_geometry(z->N, z->w);
+    encode_chunk(z->raw, z->nblk, z->N, z->w, z->reset ? NULL : &z->cy);
     uint8_t vh[20]; size_t vl = put_varint(vh, z->nblk * 8); vl += put_varint(vh + vl, nout);
     if (fwrite(vh, 1, vl, z->fp) != vl || (nout && fwrite(out, 1, nout, z->fp) != nout)) z->err = 1;
     z->bytes += vl + nout;
@@ -486,7 +525,7 @@ vkz_stream_t *vkz_stream_open(FILE *fp, int nch, uint32_t rate, const uint8_t *i
 {
     if (!fp || nch < 1 || nch > 256) return NULL;
     vkz_stream_t *z = calloc(1, sizeof *z);
-    z->fp = fp; z->N = nch; z->w = vkz_layout;
+    z->fp = fp; z->N = nch; z->w = vkz_layout; z->reset = vkz_reset; carry_init(&z->cy);
     z->capblk = chunk_blocks(chunk_frames ? chunk_frames : 65536, 0);
     z->raw = malloc(z->capblk * (size_t)nch);
     uint8_t h[12 + 256];
@@ -514,6 +553,6 @@ int vkz_stream_close(vkz_stream_t *z, size_t *bytes_out)
     fflush(z->fp);
     int err = z->err;
     if (bytes_out) *bytes_out = z->bytes;
-    free(z->raw); free(z);
+    free(z->cy.tail); free(z->raw); free(z);
     return err ? -1 : 0;
 }

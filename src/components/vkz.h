@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 extern size_t vkz_chunk_frames;   // frames per independent chunk (default 65536; 0 = whole capture as one chunk)
+extern int vkz_reset;             // 1 (default) = every chunk starts with fresh LRU/slots/window (header flag bit 0); 0 = state carries across chunks
 extern int vkz_layout;            // 0 = interleaved frames; 8/16/32/64/128/256 = per-channel, symbol = that many samples of one channel (default 8)
 extern int vkz_tune_win;   // frames per bit-packed-fallback window (0 = off)
 extern int vkz_tune_rep, vkz_tune_lz, vkz_tune_gap;   // encoder heuristics

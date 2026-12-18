@@ -25,12 +25,13 @@ changed. Browser build: `make wasm` writes `build/site/vkz.js` + `vkz_api.js` (A
     8      channel count (0 = 256)
     9      layout: 0 = interleaved frames; n >= 1 = per-channel, symbol = 8 << (n-1) samples of ONE channel (1 = 8 ... 6 = 256)
     10     chunk size hint: 2^k frames (0 = whole capture in one chunk); informational
-    11     flags (reserved, 0; decoders reject files with any bit set)
+    11     flags: bit 0 = chunks reset (1: every chunk starts with fresh LRU, slots and LZ window; 0: all of that carries over
+           from the previous chunk, so chunks must be decoded in order); bits 1-7 reserved, 0 (decoders reject them)
     12..   one byte channel ID per channel
     then chunks: varint(frames) varint(payload bytes) payload        (varint = LEB128, 7 bits per byte, LSB first)
 
-Every chunk is coded independently (fresh LRU, slots and window): a decoder can start at any chunk and a damaged chunk
-does not affect the others. `VKZ1` files (9-byte header, one interleaved payload to end of file) are still read.
+With flag bit 0 set (the default) every chunk is coded independently (fresh LRU, slots and window): a decoder can start at any chunk and a damaged chunk
+does not affect the others. With it clear the state carries over (`--no-reset`, `--gpio-vkz-noreset`): slightly smaller, but decode must run from the start. `VKZ1` files (9-byte header, one interleaved payload to end of file) are still read.
 
 Symbols: interleaved = one frame (all channels at one tick, LSB-first in ceil(N/8) bytes). Per-channel = W consecutive
 samples of one channel (W/8 bytes in `--gpio-raw` byte order), channel 0's whole chunk first, then channel 1, and so on.
