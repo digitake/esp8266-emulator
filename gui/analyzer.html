@@ -1,0 +1,752 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Logic analyzer - ESP8266 Emulator</title>
+<style>
+:root {
+  --bg: #0e1015; --panel: #161920; --panel2: #1c2029; --line: #272c37; --text: #dde2ea; --muted: #8a93a6;
+  --dim: #5d6576; --green: #39d98a; --amber: #ffb547; --red: #ff6464; --blue: #5aa8ff; --violet: #b18cff;
+  --mono: ui-monospace, "Cascadia Mono", "JetBrains Mono", Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, "Segoe UI", Roboto, sans-serif; }
+button, select, input { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 3px 9px; }
+button { cursor: pointer; }
+button:hover { border-color: #3a4152; }
+button.active { border-color: var(--blue); color: var(--blue); }
+input[type=number], input[type=text] { width: 84px; font: 12px var(--mono); padding: 2px 5px; }
+input[type=checkbox] { padding: 0; }
+header { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-bottom: 1px solid var(--line); background: #11141a; flex-wrap: wrap; }
+header b { font-weight: 650; }
+header a { color: var(--blue); text-decoration: none; font-size: 13px; }
+.spacer { flex: 1; }
+.lbl { font-size: 12px; color: var(--muted); display: inline-flex; gap: 4px; align-items: center; }
+main { display: flex; height: calc(100% - 46px); min-height: 0; }
+#side { width: 300px; flex: none; border-right: 1px solid var(--line); overflow: auto; padding: 10px; background: var(--panel); }
+#view { flex: 1; min-width: 0; overflow: auto; padding: 10px; }
+h3 { margin: 12px 0 6px; font-size: 11px; letter-spacing: .8px; text-transform: uppercase; color: var(--dim); }
+h3:first-child { margin-top: 0; }
+.chrow { display: flex; align-items: center; gap: 5px; margin-bottom: 3px; }
+.chrow input[type=text] { flex: 1; width: auto; min-width: 0; }
+.chrow input[type=color] { width: 22px; height: 20px; padding: 0; border: 0; background: none; }
+.chrow .n { font: 10.5px var(--mono); color: var(--dim); min-width: 44px; text-align: right; }
+.dec { border: 1px solid var(--line); border-radius: 8px; padding: 7px; margin-bottom: 7px; background: var(--panel2); }
+.dec .hd { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; font-weight: 600; }
+.dec .grid { display: grid; grid-template-columns: auto 1fr; gap: 3px 6px; align-items: center; font-size: 12px; color: var(--muted); }
+.dec select, .dec input[type=number] { width: 100%; font-size: 12px; padding: 1px 4px; }
+.dec .out { margin-top: 6px; font: 11px/1.4 var(--mono); color: var(--text); max-height: 110px; overflow: auto; white-space: pre-wrap; word-break: break-all; background: #0b0d11; border-radius: 6px; padding: 4px 6px; }
+.dec .out:empty { display: none; }
+#plotwrap { position: relative; }
+canvas { width: 100%; display: block; background: #0b0d11; border-radius: 8px; user-select: none; cursor: crosshair; }
+canvas.pan { cursor: grabbing; }
+.bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; }
+#readout { font: 12px/1.5 var(--mono); color: var(--muted); margin-top: 8px; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 2px 14px; }
+#readout b { color: var(--text); font-weight: 500; }
+#info { font: 12px var(--mono); color: var(--muted); margin: 6px 0; min-height: 18px; }
+#msg { color: var(--amber); }
+#empty { padding: 50px 20px; text-align: center; color: var(--muted); border: 2px dashed var(--line); border-radius: 14px; }
+#drop { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; z-index: 50; background: rgba(14,16,21,.85); }
+#drop.show { display: flex; }
+#drop div { border: 2px dashed var(--blue); border-radius: 18px; padding: 40px 54px; font-size: 18px; }
+#tip { position: fixed; display: none; pointer-events: none; z-index: 40; background: #1c2029; border: 1px solid #3a4152; border-radius: 6px; padding: 4px 8px; font: 11.5px/1.4 var(--mono); white-space: pre; }
+.hint { font-size: 11.5px; color: var(--dim); line-height: 1.5; }
+</style>
+</head>
+<body>
+<header>
+  <b>Logic analyzer</b>
+  <a href="./" id="back">&larr; Emulator</a>
+  <button id="openBtn" title="VKZ1/VKZ2 (.vkz), VCD, CSV (Saleae digital export, emulator export), RAW 8-bit (.bin)">Open capture&hellip;</button>
+  <input type="file" id="file" accept=".vkz,.vcd,.csv,.txt,.bin,.raw" hidden>
+  <button id="emuBtn" title="Open the capture last sent from the emulator's Signals panel">From emulator</button>
+  <button id="demoBtn" title="Synthetic capture: UART, SPI and I2C">Demo</button>
+  <label class="lbl" title="Used by CSV without a time column and by RAW .bin (1 byte = 8 channels per sample)">Sample rate
+    <input type="number" id="rate" value="1000000" min="1"> Hz</label>
+  <div class="spacer"></div>
+  <span id="msg"></span>
+</header>
+<main>
+  <div id="side">
+    <h3>Channels</h3>
+    <div id="chlist"><div class="hint">No capture loaded.</div></div>
+    <div class="bar" style="margin-top:6px"><button id="chAll" class="small">all</button><button id="chNone" class="small">none</button></div>
+    <h3>Protocol decoders</h3>
+    <div class="bar">
+      <button data-add="uart" class="small">+ UART</button>
+      <button data-add="spi" class="small">+ SPI</button>
+      <button data-add="i2c" class="small">+ I2C</button>
+    </div>
+    <div id="declist"></div>
+    <h3>Help</h3>
+    <div class="hint">Wheel: zoom at the pointer. Drag: pan. Click: cursor A. Shift-click (or right-click): cursor B. Cursors snap to the nearest edge of the clicked channel. Keys: F fit, S zoom to A-B, arrows pan, +/- zoom, Esc clears cursors. Drop a file anywhere to open it.</div>
+  </div>
+  <div id="view">
+    <div class="bar">
+      <button id="zIn" class="small">+</button><button id="zOut" class="small">&minus;</button>
+      <button id="fit" class="small">Fit</button><button id="zSel" class="small" title="Zoom to the span between cursors A and B">A-B</button>
+      <button id="clrCur" class="small">Clear cursors</button>
+      <label class="lbl"><input type="checkbox" id="snap" checked> snap</label>
+      <button id="expCsv" class="small" title="Export the shown channels as CSV with timestamps">CSV</button>
+      <button id="expVcd" class="small" title="Export the shown channels as VCD">VCD</button>
+      <span class="spacer"></span>
+      <span id="span" class="lbl"></span>
+    </div>
+    <div id="empty">Drop a capture here, or press <b>Open capture&hellip;</b>.<br><span class="hint">Accepts VKZ1/VKZ2, VCD, Saleae / emulator CSV and RAW 8-bit .bin. Use Demo to try the decoders.</span></div>
+    <div id="plotwrap" hidden><canvas id="cv"></canvas></div>
+    <div id="info"></div>
+    <div id="readout"></div>
+  </div>
+</main>
+<div id="drop"><div><b>Drop to analyze</b></div></div>
+<div id="tip"></div>
+<script src="vkz_api.js"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const HUES = ['#5aa8ff', '#39d98a', '#ffb547', '#b18cff', '#4fd1e0', '#ff7ab6', '#ff8c42', '#b5e853', '#f7d96b', '#7fd8b0', '#d49cff', '#9aa5ce'];
+const ROW = 32, AXIS = 22, LBL = 92, LANE = 22;
+
+// ---------------------------------------------------------------- capture model
+// cap = { chs: [{ name, color, init: 0|1, t: Float64Array of edge times in seconds (each edge toggles the level), show }], t0, t1 }
+let cap = null;
+const view = { a: 0, b: 1 };            // visible time window, seconds
+const cur = { A: null, B: null };
+let decoders = [], nextDecId = 1;
+
+function msg(s) { $('msg').textContent = s || ''; if (s) { clearTimeout(msg.h); msg.h = setTimeout(() => $('msg').textContent = '', 9000); } }
+
+function bsearchGT(a, t) {              // first index with a[i] > t
+  let lo = 0, hi = a.length;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (a[m] <= t) lo = m + 1; else hi = m; }
+  return lo;
+}
+function bsearchGE(a, t) {              // first index with a[i] >= t
+  let lo = 0, hi = a.length;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (a[m] < t) lo = m + 1; else hi = m; }
+  return lo;
+}
+const levelAt = (ch, t) => ch.init ^ (bsearchGT(ch.t, t) & 1);
+
+function finish(chs, t0, t1) {
+  chs.forEach((c, i) => { c.color = c.color || HUES[i % HUES.length]; c.show = c.show !== false; });
+  let lo = Infinity, hi = -Infinity;
+  for (const c of chs) if (c.t.length) { lo = Math.min(lo, c.t[0]); hi = Math.max(hi, c.t[c.t.length - 1]); }
+  if (t0 == null) t0 = isFinite(lo) ? lo : 0;
+  if (t1 == null || t1 <= t0) t1 = isFinite(hi) && hi > t0 ? hi : t0 + 1e-3;
+  return { chs, t0, t1 };
+}
+
+// ---------------------------------------------------------------- parsers
+class EdgeList {                         // growable Float64Array
+  constructor() { this.a = new Float64Array(1024); this.n = 0; }
+  push(v) { if (this.n === this.a.length) { const b = new Float64Array(this.n * 2); b.set(this.a); this.a = b; } this.a[this.n++] = v; }
+  done() { return this.a.slice(0, this.n); }
+}
+
+function parseVCD(text) {
+  const ids = new Map(), chs = [];
+  let scale = 1e-9, i = 0, t = 0, header = true, tEnd = 0;
+  const L = text.length;
+  const tokenAt = () => { while (i < L && text.charCodeAt(i) <= 32) i++; const s = i; while (i < L && text.charCodeAt(i) > 32) i++; return text.slice(s, i); };
+  while (i < L) {
+    const tok = tokenAt(); if (!tok) break;
+    if (header && tok[0] === '$') {
+      if (tok === '$timescale') {
+        let s = ''; for (let k = tokenAt(); k && k !== '$end'; k = tokenAt()) s += k;
+        const m = /^([\d.]+)\s*(s|ms|us|ns|ps|fs)$/.exec(s);
+        if (m) scale = parseFloat(m[1]) * { s: 1, ms: 1e-3, us: 1e-6, ns: 1e-9, ps: 1e-12, fs: 1e-15 }[m[2]];
+      } else if (tok === '$var') {
+        const type = tokenAt(), size = parseInt(tokenAt(), 10), id = tokenAt(); let name = tokenAt();
+        for (let k = tokenAt(); k && k !== '$end'; k = tokenAt()) name += k;
+        if (size === 1) { const c = { name, init: 0, el: new EdgeList(), last: -1, first: true }; chs.push(c); if (!ids.has(id)) ids.set(id, c); }
+      } else if (tok === '$enddefinitions') { while (tokenAt() !== '$end' && i < L); header = false; }
+      else if (tok !== '$end') { /* skip the section body */ let k; while ((k = tokenAt()) && k !== '$end'); }
+      continue;
+    }
+    if (header) continue;
+    const c0 = tok[0];
+    if (c0 === '#') { t = parseInt(tok.slice(1), 10) * scale; tEnd = Math.max(tEnd, t); }
+    else if (c0 === '$') { /* $dumpvars etc: values follow as ordinary tokens */ }
+    else if (c0 === 'b' || c0 === 'B' || c0 === 'r' || c0 === 'R') tokenAt();       // vector value: skip its id
+    else {
+      const v = c0 === '1' ? 1 : c0 === '0' ? 0 : -1, c = ids.get(tok.slice(1));
+      if (!c || v < 0) continue;
+      if (c.first) { c.init = v; c.first = false; c.last = v; }
+      else if (v !== c.last) { c.el.push(t); c.last = v; }
+    }
+  }
+  return finish(chs.map(c => ({ name: c.name, init: c.init, t: c.el.done() })), null, tEnd);
+}
+
+function parseCSV(text, rate) {
+  const lines = text.split(/\r?\n/); let k = 0;
+  while (k < lines.length && !lines[k].trim()) k++;
+  const sep = [',', ';', '\t'].map(s => [s, lines[k].split(s).length]).sort((x, y) => y[1] - x[1])[0][0];
+  const cells = l => l.split(sep).map(s => s.trim().replace(/^"|"$/g, ''));
+  let head = cells(lines[k]);
+  const isNum = s => s !== '' && isFinite(+s);
+  let names;
+  if (head.some(h => !isNum(h))) { names = head; k++; } else names = null;
+  let tcol = -1, unit = 1;
+  if (names) {
+    tcol = names.findIndex(h => /^(time|t|timestamp)\b|time/i.test(h));
+    if (tcol >= 0) {
+      const h = names[tcol].toLowerCase();
+      unit = /\[?\(?(ns)\)?\]?|_ns\b/.test(h) ? 1e-9 : /[\[(_ ]us\b|_us\b|µs|μs/.test(h) ? 1e-6 : /[\[(_ ]ms\b|_ms\b/.test(h) ? 1e-3 : 1;
+    }
+  }
+  const first = cells(lines[k] || '');
+  const ncols = first.length;
+  if (tcol < 0 && names == null && ncols > 1 && false) tcol = 0;
+  const chIdx = []; for (let c = 0; c < ncols; c++) if (c !== tcol) chIdx.push(c);
+  const chs = chIdx.map((c, i) => ({ name: names && names[c] ? names[c] : 'CH' + i, init: 0, el: new EdgeList(), last: -1 }));
+  let tEnd = 0, n = 0, tmin = null;
+  for (; k < lines.length; k++) {
+    const line = lines[k]; if (!line) continue;
+    const f = cells(line); if (f.length < ncols) continue;
+    const t = tcol >= 0 ? parseFloat(f[tcol]) * unit : n / rate;
+    if (!isFinite(t)) continue;
+    if (tmin == null) tmin = t;
+    tEnd = t; n++;
+    chIdx.forEach((c, i) => {
+      const s = f[c], v = s === '1' || s === 'true' || s === 'H' ? 1 : s === '0' || s === 'false' || s === 'L' ? 0 : (parseFloat(s) > 0.5 ? 1 : 0), ch = chs[i];
+      if (ch.last < 0) { ch.init = v; ch.last = v; } else if (v !== ch.last) { ch.el.push(t); ch.last = v; }
+    });
+  }
+  if (!n) throw new Error('no data rows in the CSV');
+  // sampled files (not Saleae's change-only rows): the capture lasts one more sample period
+  return finish(chs.map(c => ({ name: c.name, init: c.init, t: c.el.done() })), tmin, tcol < 0 ? tEnd + 1 / rate : tEnd);
+}
+
+function parseRaw(buf, rate) {            // 1 byte per sample, bit n = channel n (emulator "RAW 8-bit binary" export)
+  const u = new Uint8Array(buf), els = Array.from({ length: 8 }, () => new EdgeList()), init = [], last = [];
+  if (u.length) for (let c = 0; c < 8; c++) { init[c] = last[c] = (u[0] >> c) & 1; }
+  for (let i = 1; i < u.length; i++) {
+    const d = u[i] ^ u[i - 1]; if (!d) continue;
+    for (let c = 0; c < 8; c++) if ((d >> c) & 1) els[c].push(i / rate);
+  }
+  const chs = els.map((e, c) => ({ name: 'CH' + c, init: init[c] || 0, t: e.done() }));
+  return finish(chs, 0, u.length / rate);
+}
+
+let vkzLib = null;
+async function vkz() { return vkzLib || (vkzLib = VKZ.load('vkz.js')); }
+
+async function loadFile(file) {
+  const name = file.name, ext = (name.match(/\.([^.]+)$/) || [, ''])[1].toLowerCase();
+  const rate = Math.max(1, +$('rate').value || 1e6);
+  let c;
+  if (ext === 'sal') throw new Error('Saleae .sal files cannot be read here: in Saleae Logic use File > Export Data > CSV (digital) and open that.');
+  if (ext === 'vkz') {
+    const lib = await vkz().catch(() => { throw new Error('vkz.js is not available on this page (build with make wasm), so VKZ cannot be opened. Convert to VCD with tools/vkz instead.'); });
+    c = parseVCD(lib.toVcd(new Uint8Array(await file.arrayBuffer())));
+  } else if (ext === 'vcd') c = parseVCD(await file.text());
+  else if (ext === 'bin' || ext === 'raw') c = parseRaw(await file.arrayBuffer(), rate);
+  else {
+    const head = new Uint8Array(await file.slice(0, 4).arrayBuffer());
+    if (String.fromCharCode(...head) === 'VKZ1' || String.fromCharCode(...head) === 'VKZ2') return loadFile(new File([file], name + '.vkz'));
+    const txt = await file.text();
+    c = /^\s*\$/.test(txt) ? parseVCD(txt) : parseCSV(txt, rate);
+  }
+  setCapture(c, name);
+}
+
+function setCapture(c, name) {
+  cap = c; cap.name = name; cur.A = cur.B = null;
+  const pad = (c.t1 - c.t0) * 0.01; view.a = c.t0 - pad; view.b = c.t1 + pad;
+  decoders.forEach(d => d.ann = null);
+  $('empty').hidden = true; $('plotwrap').hidden = false;
+  renderChannels(); renderDecoders(); runAllDecoders(); draw();
+  const edges = c.chs.reduce((s, ch) => s + ch.t.length, 0);
+  $('info').textContent = `${name}: ${c.chs.length} channels, ${edges.toLocaleString()} edges, ${fmt(c.t1 - c.t0)}`;
+}
+
+// ---------------------------------------------------------------- formatting
+function fmt(s, digits) {
+  const a = Math.abs(s);
+  if (a === 0) return '0 s';
+  if (a >= 1) return s.toFixed(digits != null ? digits : 4).replace(/\.?0+$/, '') + ' s';
+  if (a >= 1e-3) return (s * 1e3).toFixed(digits != null ? digits : 3).replace(/\.?0+$/, '') + ' ms';
+  if (a >= 1e-6) return (s * 1e6).toFixed(digits != null ? digits : 3).replace(/\.?0+$/, '') + ' us';
+  return (s * 1e9).toFixed(digits != null ? digits : 1).replace(/\.?0+$/, '') + ' ns';
+}
+const fmtHz = f => f >= 1e6 ? (f / 1e6).toPrecision(4) + ' MHz' : f >= 1e3 ? (f / 1e3).toPrecision(4) + ' kHz' : f.toPrecision(4) + ' Hz';
+const hex = (v, n) => '0x' + v.toString(16).toUpperCase().padStart(n || 2, '0');
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// ---------------------------------------------------------------- channel list
+function renderChannels() {
+  const box = $('chlist'); box.innerHTML = '';
+  if (!cap) { box.innerHTML = '<div class="hint">No capture loaded.</div>'; return; }
+  cap.chs.forEach((c, i) => {
+    const r = document.createElement('div'); r.className = 'chrow';
+    r.innerHTML = '<input type="checkbox"><input type="color"><input type="text" maxlength="24"><span class="n"></span>';
+    const [cb, col, nm, n] = r.children;
+    cb.checked = c.show; col.value = c.color; nm.value = c.name; n.textContent = c.t.length.toLocaleString();
+    cb.onchange = () => { c.show = cb.checked; draw(); };
+    col.oninput = () => { c.color = col.value; draw(); };
+    nm.oninput = () => { c.name = nm.value || 'CH' + i; renderDecoders(true); draw(); };
+    box.appendChild(r);
+  });
+}
+$('chAll').onclick = () => { if (cap) { cap.chs.forEach(c => c.show = true); renderChannels(); draw(); } };
+$('chNone').onclick = () => { if (cap) { cap.chs.forEach(c => c.show = false); renderChannels(); draw(); } };
+
+// ---------------------------------------------------------------- decoders
+// each decoder: { id, type, cfg, ann: { lanes: [{ name, items: [{ t0, t1, text, err }] }], text } }
+const DEFS = {
+  uart: { title: 'UART', fields: [
+    ['rx', 'RX/TX pin', 'ch', 0], ['baud', 'Baud (0 = auto)', 'num', 0], ['bits', 'Data bits', ['5', '6', '7', '8', '9'], '8'],
+    ['par', 'Parity', ['none', 'even', 'odd'], 'none'], ['stop', 'Stop bits', ['1', '2'], '1'], ['inv', 'Inverted', ['no', 'yes'], 'no'], ['msb', 'Bit order', ['LSB first', 'MSB first'], 'LSB first'] ] },
+  spi: { title: 'SPI', fields: [
+    ['clk', 'CLK', 'ch', 0], ['mosi', 'MOSI', 'ch?', 1], ['miso', 'MISO', 'ch?', -1], ['cs', 'CS (active low)', 'ch?', -1],
+    ['mode', 'Mode', ['0 (CPOL0 CPHA0)', '1 (CPOL0 CPHA1)', '2 (CPOL1 CPHA0)', '3 (CPOL1 CPHA1)'], '0 (CPOL0 CPHA0)'], ['bits', 'Bits per word', 'num', 8], ['msb', 'Bit order', ['MSB first', 'LSB first'], 'MSB first'] ] },
+  i2c: { title: 'I2C', fields: [['scl', 'SCL', 'ch', 0], ['sda', 'SDA', 'ch', 1]] },
+};
+function addDecoder(type) {
+  if (!cap) { msg('Open a capture first'); return; }
+  const cfg = {}, n = cap.chs.length;
+  for (const [k, , kind, def] of DEFS[type].fields) {
+    cfg[k] = kind === 'ch' ? Math.min(def, n - 1) : kind === 'ch?' ? (def >= 0 && def < n ? def : -1) : def;
+  }
+  if (type === 'spi' && n > 2) cfg.mosi = 2 < n ? 2 : -1;
+  const d = { id: nextDecId++, type, cfg, ann: null };
+  decoders.push(d); renderDecoders(); runDecoder(d); draw();
+}
+document.querySelectorAll('[data-add]').forEach(b => b.onclick = () => addDecoder(b.dataset.add));
+
+function renderDecoders(keepOut) {
+  const box = $('declist'); box.innerHTML = '';
+  for (const d of decoders) {
+    const def = DEFS[d.type], el = document.createElement('div'); el.className = 'dec';
+    let h = `<div class="hd"><span>${def.title}</span><span class="spacer"></span><button class="small" data-rm>remove</button></div><div class="grid">`;
+    for (const [k, label, kind] of def.fields) {
+      h += `<span>${label}</span>`;
+      if (kind === 'ch' || kind === 'ch?') {
+        h += `<select data-k="${k}">` + (kind === 'ch?' ? `<option value="-1" ${d.cfg[k] < 0 ? 'selected' : ''}>(none)</option>` : '') +
+          (cap ? cap.chs.map((c, i) => `<option value="${i}" ${d.cfg[k] === i ? 'selected' : ''}>${esc(c.name)}</option>`).join('') : '') + '</select>';
+      } else if (kind === 'num') h += `<input type="number" data-k="${k}" value="${d.cfg[k]}" min="0">`;
+      else h += `<select data-k="${k}">` + kind.map(o => `<option ${d.cfg[k] === o ? 'selected' : ''}>${o}</option>`).join('') + '</select>';
+    }
+    h += '</div><div class="out"></div>';
+    el.innerHTML = h;
+    el.querySelector('[data-rm]').onclick = () => { decoders = decoders.filter(x => x !== d); renderDecoders(); draw(); };
+    el.querySelectorAll('[data-k]').forEach(inp => inp.onchange = () => {
+      const k = inp.dataset.k, kind = def.fields.find(f => f[0] === k)[2];
+      d.cfg[k] = (kind === 'ch' || kind === 'ch?' || kind === 'num') ? +inp.value : inp.value;
+      runDecoder(d); draw();
+    });
+    d.out = el.querySelector('.out'); box.appendChild(el);
+    if (d.ann) d.out.textContent = d.ann.text;
+  }
+}
+function runAllDecoders() { decoders.forEach(runDecoder); }
+function runDecoder(d) {
+  try { d.ann = ({ uart: decUART, spi: decSPI, i2c: decI2C })[d.type](d.cfg); }
+  catch (e) { d.ann = { lanes: [], text: 'error: ' + e.message }; }
+  if (d.out) d.out.textContent = d.ann.text;
+}
+
+const STD_BAUD = [300, 600, 1200, 2400, 4800, 9600, 14400, 19200, 28800, 31250, 38400, 57600, 74880, 115200, 230400, 250000, 460800, 500000, 921600, 1000000, 1500000, 2000000, 3000000];
+function guessBaud(ch) {
+  const t = ch.t, n = Math.min(t.length - 1, 4000); if (n < 2) return 0;
+  const w = []; for (let i = 0; i < n; i++) w.push(t[i + 1] - t[i]);
+  w.sort((x, y) => x - y);
+  const bit = w[Math.floor(w.length * 0.02)];       // near the shortest pulse, ignoring a few glitches
+  const raw = 1 / bit; let best = raw, err = 0.06;
+  for (const s of STD_BAUD) if (Math.abs(s - raw) / s < err) { err = Math.abs(s - raw) / s; best = s; }
+  return best;
+}
+function decUART(cfg) {
+  const ch = cap.chs[cfg.rx]; if (!ch) throw new Error('pick a pin');
+  const baud = cfg.baud > 0 ? cfg.baud : guessBaud(ch);
+  if (!baud) return { lanes: [], text: 'too few edges' };
+  const bit = 1 / baud, nb = +cfg.bits, par = cfg.par, nstop = +cfg.stop, inv = cfg.inv === 'yes', msb = cfg.msb === 'MSB first';
+  const lv = t => levelAt(ch, t) ^ (inv ? 1 : 0);
+  const items = [], bytes = []; let i = 0, errs = 0; const t = ch.t, idleLevel = 1;     // after inversion idle = 1
+  let from = cap.t0;
+  while (true) {
+    // find a falling edge (after inversion): level 1 before, 0 after
+    let found = -1;
+    for (; i < t.length; i++) { if (t[i] < from) continue; const after = ch.init ^ ((i + 1) & 1) ^ (inv ? 1 : 0); if (after === 0) { found = i; break; } }
+    if (found < 0) break;
+    const ts = t[found];
+    if (ts + bit * (1 + nb) > cap.t1 + bit) break;
+    let v = 0;
+    for (let k = 0; k < nb; k++) { const b = lv(ts + bit * (1.5 + k)); if (msb) v = (v << 1) | b; else v |= b << k; }
+    let p = 1 + nb, err = '', ones = 0;
+    for (let k = 0; k < nb; k++) ones += (v >> k) & 1;
+    if (par !== 'none') { const pb = lv(ts + bit * (p + 0.5)); p++; if (((ones + pb) & 1) !== (par === 'even' ? 0 : 1)) err = 'parity'; }
+    for (let s = 0; s < nstop; s++) { if (lv(ts + bit * (p + 0.5 + s)) !== idleLevel) err = err || 'framing'; }
+    p += nstop;
+    const end = ts + bit * p;
+    const ch8 = v >= 32 && v < 127 ? String.fromCharCode(v) : '';
+    items.push({ t0: ts, t1: end, text: hex(v, nb > 8 ? 3 : 2) + (ch8 ? " '" + ch8 + "'" : ''), short: ch8 || hex(v), err });
+    bytes.push(v); if (err) errs++;
+    from = err === 'framing' ? ts + bit * 0.9 : end - bit * 0.4;
+    if (items.length > 300000) break;
+  }
+  const printable = bytes.map(b => b === 10 ? '\\n' : b === 13 ? '\\r' : b >= 32 && b < 127 ? String.fromCharCode(b) : '.').join('');
+  return { lanes: [{ name: 'UART', items }], text: `${Math.round(baud)} baud ${nb}${par[0].toUpperCase()}${nstop}${inv ? ' inv' : ''}: ${bytes.length} bytes, ${errs} errors\n` + printable.slice(0, 2000) + '\n' + bytes.slice(0, 200).map(b => b.toString(16).padStart(2, '0')).join(' ') };
+}
+
+function decSPI(cfg) {
+  const clk = cap.chs[cfg.clk]; if (!clk) throw new Error('pick CLK');
+  const mosi = cfg.mosi >= 0 ? cap.chs[cfg.mosi] : null, miso = cfg.miso >= 0 ? cap.chs[cfg.miso] : null, cs = cfg.cs >= 0 ? cap.chs[cfg.cs] : null;
+  const mode = parseInt(cfg.mode, 10), cpol = mode >> 1, cpha = mode & 1, bits = Math.max(1, +cfg.bits || 8), msb = cfg.msb === 'MSB first';
+  const sampleRise = (cpol ^ cpha) === 0;
+  // sampling edge i: edge index parity gives direction. level after edge i = init ^ ((i+1)&1)
+  const se = []; for (let i = 0; i < clk.t.length; i++) { const after = clk.init ^ ((i + 1) & 1); if ((after === 1) === sampleRise) se.push(clk.t[i]); }
+  if (se.length < 2) return { lanes: [], text: 'no clock edges' };
+  // typical period: 25th percentile of intervals, used to split words when there is no CS
+  const iv = []; for (let i = 1; i < Math.min(se.length, 4000); i++) iv.push(se[i] - se[i - 1]); iv.sort((x, y) => x - y);
+  const per = iv[Math.floor(iv.length * 0.25)] || iv[0];
+  const lanes = [mosi && { name: mosi.name, items: [] }, miso && { name: miso.name, items: [] }].filter(Boolean), lm = mosi ? lanes[0] : null, lo = miso ? lanes[lanes.length - 1] : null;
+  let cnt = 0, vm = 0, vo = 0, tw0 = 0, last = 0, words = 0; const outM = [], outO = [];
+  const flush = (partial) => {
+    if (!cnt) return;
+    const t1 = last + per / 2;
+    if (lm) { lm.items.push({ t0: tw0 - per / 2, t1, text: hex(vm, Math.ceil(bits / 4)) + (partial ? ' (' + cnt + 'b)' : ''), err: partial ? 'partial' : '' }); outM.push(vm); }
+    if (lo) { lo.items.push({ t0: tw0 - per / 2, t1, text: hex(vo, Math.ceil(bits / 4)) + (partial ? ' (' + cnt + 'b)' : ''), err: partial ? 'partial' : '' }); outO.push(vo); }
+    words++; cnt = 0; vm = vo = 0;
+  };
+  for (const t of se) {
+    if (cs && levelAt(cs, t) !== 0) { flush(true); continue; }
+    if (cnt && t - last > per * 4) flush(true);
+    if (cs && cnt && cs.t.length) {                // CS went inactive and active again between two clocks: new word
+      const j = bsearchGT(cs.t, last); if (j < cs.t.length && cs.t[j] < t && cs.t[j] > last) flush(true);
+    }
+    if (!cnt) tw0 = t;
+    const bm = mosi ? levelAt(mosi, t) : 0, bo = miso ? levelAt(miso, t) : 0;
+    if (msb) { vm = vm * 2 + bm; vo = vo * 2 + bo; } else { vm += bm * Math.pow(2, cnt); vo += bo * Math.pow(2, cnt); }
+    cnt++; last = t;
+    if (cnt === bits) flush(false);
+    if (words > 200000) break;
+  }
+  flush(true);
+  const hexs = a => a.slice(0, 160).map(v => v.toString(16).toUpperCase().padStart(Math.ceil(bits / 4), '0')).join(' ');
+  return { lanes, text: `mode ${mode}, ${bits} bits, clock ~${fmtHz(1 / per)} (${se.length} clocks, ${words} words)` + (mosi ? '\nMOSI: ' + hexs(outM) : '') + (miso ? '\nMISO: ' + hexs(outO) : '') };
+}
+
+function decI2C(cfg) {
+  const scl = cap.chs[cfg.scl], sda = cap.chs[cfg.sda]; if (!scl || !sda) throw new Error('pick SCL and SDA');
+  // merge both edge lists in time order
+  const ev = []; let a = 0, b = 0;
+  while (a < scl.t.length || b < sda.t.length) {
+    if (b >= sda.t.length || (a < scl.t.length && scl.t[a] <= sda.t[b])) ev.push([scl.t[a++], 0]); else ev.push([sda.t[b++], 1]);
+  }
+  let sc = scl.init, sd = sda.init, state = 'idle', nbit = 0, v = 0, byteStart = 0, nbyteIdx = 0, rw = 0;
+  const items = [], log = []; let tLast = cap.t0;
+  const per = (() => { const iv = []; for (let i = 1; i < Math.min(scl.t.length, 400); i++) iv.push(scl.t[i] - scl.t[i - 1]); iv.sort((x, y) => x - y); return iv[Math.floor(iv.length / 2)] * 2 || 1e-5; })();
+  for (const [t, which] of ev) {
+    if (which === 1) {
+      const nd = sd ^ 1;
+      if (sc === 1) {
+        if (nd === 0) { items.push({ t0: t, t1: t + per / 4, text: state === 'idle' ? 'S' : 'Sr', err: '' }); log.push(state === "idle" ? "S" : " Sr"); state = 'byte'; nbit = 0; v = 0; nbyteIdx = 0; }
+        else { items.push({ t0: t, t1: t + per / 4, text: 'P', err: '' }); log.push(" P\n"); state = 'idle'; nbit = 0; }
+      }
+      sd = nd;
+    } else {
+      const ns = sc ^ 1;
+      if (ns === 1 && state === 'byte') {
+        if (nbit === 0) byteStart = t;
+        if (nbit < 8) { v = (v << 1) | sd; nbit++; if (nbit === 8) { v = v & 0xFF; } }
+        else {                                       // ACK bit
+          const nack = sd === 1;
+          let text, err = nack ? 'nack' : '';
+          if (nbyteIdx === 0) { rw = v & 1; text = `${hex(v >> 1)} ${rw ? 'R' : 'W'}`; log.push(` ADDR ${hex(v >> 1)} ${rw ? 'R' : 'W'}${nack ? '(NAK)' : ''}`); }
+          else { text = hex(v); log.push(' ' + hex(v).slice(2) + (nack ? '(NAK)' : '')); }
+          items.push({ t0: byteStart - per / 4, t1: t + per / 2, text: text + (nack ? ' NAK' : ' ack'), short: text, err });
+          nbyteIdx++; nbit = 0; v = 0;
+        }
+      }
+      sc = ns;
+    }
+    tLast = t;
+  }
+  return { lanes: [{ name: 'I2C', items }], text: log.join('').slice(0, 4000) };
+}
+
+// ---------------------------------------------------------------- drawing
+const cv = $('cv'), ctx = cv.getContext('2d');
+let layout = null;                      // { rows: [{ type:'ch'|'lane', ch, lane, y }], h, pw }
+const mono = (sz, w) => `${w || ''} ${sz}px ${getComputedStyle(document.body).getPropertyValue('--mono') || 'monospace'}`.trim();
+
+function buildLayout() {
+  const rows = []; let y = 0;
+  cap.chs.forEach((c, i) => { if (c.show) { rows.push({ type: 'ch', ch: c, i, y }); y += ROW; } });
+  for (const d of decoders) if (d.ann) for (const ln of d.ann.lanes) { rows.push({ type: 'lane', lane: ln, dec: d, y }); y += LANE; }
+  return { rows, h: y };
+}
+const X = t => LBL + (t - view.a) / (view.b - view.a) * (cv.clientWidth - LBL - 6);
+const T = x => view.a + (x - LBL) / (cv.clientWidth - LBL - 6) * (view.b - view.a);
+
+let raf = 0;
+function draw() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; drawNow(); }); }
+function drawNow() {
+  if (!cap) return;
+  layout = buildLayout();
+  const W = Math.max(300, cv.clientWidth), H = layout.h + AXIS, dpr = devicePixelRatio || 1;
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.style.height = H + 'px'; }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H); ctx.textBaseline = 'middle';
+  const pw = W - LBL - 6, span = view.b - view.a;
+  // time grid: ~ every 90 px, rounded to 1/2/5
+  const raw = span / (pw / 90), mag = Math.pow(10, Math.floor(Math.log10(raw))), step = [1, 2, 5, 10].find(m => m * mag >= raw) * mag;
+  ctx.font = mono(10); ctx.textAlign = 'center';
+  for (let t = Math.ceil(view.a / step) * step; t <= view.b; t += step) {
+    const x = Math.round(X(t)) + .5;
+    ctx.strokeStyle = '#1b1f28'; ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, layout.h); ctx.stroke();
+    ctx.fillStyle = '#5d6576'; ctx.fillText(fmt(t, 6), Math.min(Math.max(x, LBL + 28), W - 30), layout.h + AXIS / 2);
+  }
+  for (const r of layout.rows) {
+    if (r.y) { ctx.strokeStyle = '#151922'; ctx.beginPath(); ctx.moveTo(0, r.y + .5); ctx.lineTo(W, r.y + .5); ctx.stroke(); }
+    if (r.type === 'ch') drawChannel(r, W, pw); else drawLane(r, W);
+  }
+  for (const [k, col] of [['A', '#ffd34d'], ['B', '#4dd2ff']]) {
+    if (cur[k] == null) continue; const x = X(cur[k]); if (x < LBL || x > W) continue;
+    ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(Math.round(x) + .5, 0); ctx.lineTo(Math.round(x) + .5, layout.h); ctx.stroke();
+    ctx.fillStyle = col; ctx.font = mono(10, 'bold'); ctx.textAlign = 'left'; ctx.fillText(k, x + 3, 7);
+  }
+  if (cur.A != null && cur.B != null) {
+    const xa = X(cur.A), xb = X(cur.B); ctx.fillStyle = 'rgba(255,255,255,.05)'; ctx.fillRect(Math.min(xa, xb), 0, Math.abs(xb - xa), layout.h);
+  }
+  $('span').textContent = `${fmt(view.a, 6)} .. ${fmt(view.b, 6)} (${fmt(span)} wide)`;
+  updateReadout();
+}
+function drawChannel(r, W, pw) {
+  const c = r.ch, t = c.t, y0 = r.y, yH = y0 + 6, yL = y0 + ROW - 7, Y = l => l ? yH : yL;
+  ctx.fillStyle = c.color; ctx.font = mono(11, 600); ctx.textAlign = 'left';
+  let nm = c.name; while (nm.length > 3 && ctx.measureText(nm).width > LBL - 8) nm = nm.slice(0, -1);
+  ctx.fillText(nm, 4, y0 + ROW / 2);
+  ctx.save(); ctx.beginPath(); ctx.rect(LBL, y0, pw + 6, ROW); ctx.clip();
+  ctx.strokeStyle = c.color; ctx.fillStyle = c.color; ctx.lineWidth = 1.5; ctx.lineJoin = 'round';
+  const span = view.b - view.a, pxT = span / pw;
+  const i0 = bsearchGT(t, view.a), i1 = bsearchGT(t, view.b);        // edges inside the window are t[i0..i1)
+  let lvl = c.init ^ (i0 & 1);
+  const nVis = i1 - i0;
+  if (nVis < pw * 2) {                                                 // few edges: exact polyline
+    ctx.beginPath(); ctx.moveTo(LBL, Y(lvl));
+    let x = LBL;
+    for (let i = i0; i < i1; i++) {
+      x = X(t[i]); ctx.lineTo(x, Y(lvl)); lvl ^= 1; ctx.lineTo(x, Y(lvl));
+    }
+    ctx.lineTo(LBL + pw, Y(lvl)); ctx.stroke();
+  } else {                                                             // dense: per pixel column, a bar where it toggles more than once
+    ctx.beginPath(); let started = false, i = i0;
+    for (let px = 0; px < pw; px++) {
+      const tEnd = view.a + (px + 1) * pxT, j = bsearchGT(t, tEnd), n = j - i, x = LBL + px;
+      if (n === 0) { if (!started) { ctx.moveTo(x, Y(lvl)); started = true; } ctx.lineTo(x + 1, Y(lvl)); }
+      else {
+        if (n === 1) { if (!started) { ctx.moveTo(x, Y(lvl)); started = true; } ctx.lineTo(x, Y(lvl)); lvl ^= 1; ctx.lineTo(x, Y(lvl)); ctx.lineTo(x + 1, Y(lvl)); }
+        else { ctx.stroke(); ctx.globalAlpha = .75; ctx.fillRect(x, yH, 1, yL - yH); ctx.globalAlpha = 1; lvl ^= (n & 1); ctx.beginPath(); ctx.moveTo(x + 1, Y(lvl)); started = true; }
+        i = j;
+      }
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+function drawLane(r, W) {
+  const items = r.lane.items, y0 = r.y;
+  ctx.fillStyle = '#9aa5ce'; ctx.font = mono(10, 600); ctx.textAlign = 'left';
+  let nm = r.lane.name; while (nm.length > 3 && ctx.measureText(nm).width > LBL - 8) nm = nm.slice(0, -1);
+  ctx.fillText(nm, 4, y0 + LANE / 2);
+  ctx.save(); ctx.beginPath(); ctx.rect(LBL, y0, W - LBL, LANE); ctx.clip(); ctx.font = mono(10.5);
+  // items are sorted by t0
+  let lo = 0, hi = items.length; while (lo < hi) { const m = (lo + hi) >> 1; if (items[m].t1 < view.a) lo = m + 1; else hi = m; }
+  let lastX = -1;
+  for (let i = lo; i < items.length; i++) {
+    const it = items[i]; if (it.t0 > view.b) break;
+    const x0 = Math.max(LBL, X(it.t0)), x1 = Math.min(W - 6, X(it.t1));
+    if (x1 - x0 < 1 && x0 <= lastX) continue;
+    lastX = x1;
+    const w = Math.max(1.5, x1 - x0);
+    ctx.fillStyle = it.err ? 'rgba(255,100,100,.28)' : 'rgba(110,130,200,.28)'; ctx.strokeStyle = it.err ? '#ff6464' : '#6f86b8';
+    ctx.beginPath(); ctx.rect(x0 + .5, y0 + 3.5, w, LANE - 7); ctx.fill(); ctx.stroke();
+    if (w > 14) {
+      ctx.fillStyle = '#dde2ea'; ctx.textAlign = 'center';
+      const full = it.text, sh = it.short || full;
+      const txt = ctx.measureText(full).width < w - 4 ? full : ctx.measureText(sh).width < w - 4 ? sh : '';
+      if (txt) ctx.fillText(txt, x0 + w / 2, y0 + LANE / 2);
+    }
+  }
+  ctx.restore();
+}
+
+// ---------------------------------------------------------------- readout
+function countEdges(ch, a, b) { return bsearchGT(ch.t, b) - bsearchGT(ch.t, a); }
+function updateReadout() {
+  const box = $('readout'); let h = '';
+  const A = cur.A, B = cur.B;
+  if (A != null) h += `<div>A: <b>${fmt(A, 9)}</b></div>`;
+  if (B != null) h += `<div>B: <b>${fmt(B, 9)}</b></div>`;
+  if (A != null && B != null) {
+    const d = Math.abs(B - A);
+    h += `<div>B-A: <b>${fmt(B - A, 9)}</b></div><div>1/|B-A|: <b>${d > 0 ? fmtHz(1 / d) : '-'}</b></div>`;
+    for (const c of cap.chs) if (c.show) {
+      const n = countEdges(c, Math.min(A, B), Math.max(A, B));
+      if (n) h += `<div>${esc(c.name)}: <b>${n}</b> edges${n > 1 ? ', ~' + fmtHz((n / 2) / d) : ''}</div>`;
+    }
+  }
+  box.innerHTML = h;
+}
+
+// ---------------------------------------------------------------- interaction
+function rowAt(y) { return layout && layout.rows.find(r => y >= r.y && y < r.y + (r.type === 'ch' ? ROW : LANE)); }
+function snapTo(row, t) {
+  if (!$('snap').checked || !row || row.type !== 'ch') return t;
+  const c = row.ch, j = bsearchGE(c.t, t), tol = 7 * (view.b - view.a) / (cv.clientWidth - LBL);
+  let best = t, bd = tol;
+  for (const k of [j - 1, j]) if (k >= 0 && k < c.t.length && Math.abs(c.t[k] - t) < bd) { bd = Math.abs(c.t[k] - t); best = c.t[k]; }
+  return best;
+}
+function zoomAt(t, f) {
+  const full = (cap.t1 - cap.t0) * 1.1 + 1e-9, minSpan = 1e-9 * 20;
+  let s = (view.b - view.a) * f; s = Math.min(Math.max(s, minSpan), full * 4);
+  const r = (t - view.a) / (view.b - view.a);
+  view.a = t - s * r; view.b = view.a + s; draw();
+}
+function fitView() { const pad = (cap.t1 - cap.t0) * 0.01; view.a = cap.t0 - pad; view.b = cap.t1 + pad; draw(); }
+let drag = null;
+cv.addEventListener('wheel', ev => { if (!cap) return; ev.preventDefault(); zoomAt(T(ev.offsetX < LBL ? LBL : ev.offsetX), ev.deltaY < 0 ? 0.8 : 1.25); }, { passive: false });
+cv.addEventListener('contextmenu', ev => ev.preventDefault());
+cv.addEventListener('pointerdown', ev => {
+  if (!cap) return; cv.setPointerCapture(ev.pointerId);
+  drag = { x: ev.offsetX, a: view.a, b: view.b, moved: false, btn: ev.button, shift: ev.shiftKey, y: ev.offsetY };
+});
+cv.addEventListener('pointermove', ev => {
+  if (!cap) return;
+  if (drag) {
+    const dx = ev.offsetX - drag.x; if (Math.abs(dx) > 3) drag.moved = true;
+    if (drag.moved) { const dt = dx * (drag.b - drag.a) / (cv.clientWidth - LBL - 6); view.a = drag.a - dt; view.b = drag.b - dt; cv.classList.add('pan'); draw(); }
+  } else hover(ev);
+});
+cv.addEventListener('pointerup', ev => {
+  if (!cap || !drag) return; cv.classList.remove('pan');
+  if (!drag.moved && ev.offsetX >= LBL) {
+    const t = snapTo(rowAt(ev.offsetY), T(ev.offsetX));
+    if (drag.btn === 2 || drag.shift) cur.B = t; else cur.A = t;
+    draw();
+  }
+  drag = null;
+});
+cv.addEventListener('pointerleave', () => { $('tip').style.display = 'none'; });
+function hover(ev) {
+  const tip = $('tip'), row = rowAt(ev.offsetY);
+  if (!row || ev.offsetX < LBL) { tip.style.display = 'none'; return; }
+  const t = T(ev.offsetX); let txt = null;
+  if (row.type === 'ch') {
+    const c = row.ch, j = bsearchGT(c.t, t), lv = c.init ^ (j & 1);
+    const prev = j > 0 ? c.t[j - 1] : null, next = j < c.t.length ? c.t[j] : null;
+    txt = `${c.name} ${lv ? 'HIGH' : 'LOW'}  @ ${fmt(t, 9)}`;
+    if (prev != null && next != null) { const w = next - prev; txt += `\npulse ${fmt(w, 6)}  (${fmtHz(1 / w)} as half-period→ ${fmtHz(1 / (2 * w))})`; }
+    else if (prev != null) txt += `\nsince ${fmt(t - prev, 6)}`; else if (next != null) txt += `\nuntil ${fmt(next - t, 6)}`;
+  } else {
+    const it = row.lane.items.find(i => t >= i.t0 && t <= i.t1);
+    if (it) txt = `${row.lane.name}: ${it.text}${it.err ? '  [' + it.err + ']' : ''}\n${fmt(it.t0, 9)} .. ${fmt(it.t1, 9)} (${fmt(it.t1 - it.t0, 6)})`;
+  }
+  if (!txt) { tip.style.display = 'none'; return; }
+  tip.textContent = txt; tip.style.display = 'block';
+  tip.style.left = Math.min(ev.clientX + 14, innerWidth - tip.offsetWidth - 8) + 'px'; tip.style.top = (ev.clientY + 14) + 'px';
+}
+$('zIn').onclick = () => cap && zoomAt((view.a + view.b) / 2, 0.5);
+$('zOut').onclick = () => cap && zoomAt((view.a + view.b) / 2, 2);
+$('fit').onclick = () => cap && fitView();
+$('zSel').onclick = () => { if (cap && cur.A != null && cur.B != null && cur.A !== cur.B) { const lo = Math.min(cur.A, cur.B), hi = Math.max(cur.A, cur.B), p = (hi - lo) * 0.05; view.a = lo - p; view.b = hi + p; draw(); } };
+$('clrCur').onclick = () => { cur.A = cur.B = null; draw(); };
+addEventListener('keydown', ev => {
+  if (!cap || /^(INPUT|SELECT|TEXTAREA)$/.test(ev.target.tagName)) return;
+  const mid = (view.a + view.b) / 2, s = view.b - view.a;
+  if (ev.key === 'f' || ev.key === 'F') fitView();
+  else if (ev.key === 's' || ev.key === 'S') $('zSel').click();
+  else if (ev.key === '+' || ev.key === '=') zoomAt(mid, 0.5);
+  else if (ev.key === '-') zoomAt(mid, 2);
+  else if (ev.key === 'ArrowLeft') { view.a -= s * 0.2; view.b -= s * 0.2; draw(); }
+  else if (ev.key === 'ArrowRight') { view.a += s * 0.2; view.b += s * 0.2; draw(); }
+  else if (ev.key === 'Escape') { cur.A = cur.B = null; draw(); }
+});
+addEventListener('resize', draw);
+
+// ---------------------------------------------------------------- export of the shown channels
+function download(name, text, type) { const a = document.createElement('a'); a.download = name; a.href = URL.createObjectURL(new Blob([text], { type: type || 'text/plain' })); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }
+function mergedEvents(chs) {            // [[t, idx], ...] sorted by time
+  const out = []; chs.forEach((c, k) => { for (let i = 0; i < c.t.length; i++) out.push([c.t[i], k]); });
+  return out.sort((x, y) => x[0] - y[0]);
+}
+$('expCsv').onclick = () => {
+  if (!cap) return; const chs = cap.chs.filter(c => c.show); if (!chs.length) return msg('No channels shown');
+  const lv = chs.map(c => c.init), ev = mergedEvents(chs);
+  const lines = ['Time [s],' + chs.map(c => c.name).join(',')];
+  lines.push(cap.t0.toFixed(9) + ',' + lv.join(','));
+  let i = 0; while (i < ev.length) { const t = ev[i][0]; while (i < ev.length && ev[i][0] === t) lv[ev[i++][1]] ^= 1; lines.push(t.toFixed(9) + ',' + lv.join(',')); }
+  download('analyzer_export.csv', lines.join('\n') + '\n', 'text/csv');
+};
+$('expVcd').onclick = () => {
+  if (!cap) return; const chs = cap.chs.filter(c => c.show); if (!chs.length) return msg('No channels shown');
+  const id = k => { let s = '', n = k; do { s = String.fromCharCode(33 + n % 90) + s; n = Math.floor(n / 90) - 1; } while (n >= 0); return s; };
+  let out = '$timescale 1ns $end\n$scope module analyzer $end\n';
+  chs.forEach((c, k) => out += `$var wire 1 ${id(k)} ${c.name.replace(/\s+/g, '_')} $end\n`);
+  out += '$upscope $end\n$enddefinitions $end\n#0\n$dumpvars\n' + chs.map((c, k) => c.init + id(k)).join('\n') + '\n$end\n';
+  const lv = chs.map(c => c.init), ev = mergedEvents(chs); let i = 0;
+  while (i < ev.length) { const t = ev[i][0]; out += '#' + Math.round((t - cap.t0) * 1e9) + '\n'; while (i < ev.length && ev[i][0] === t) { const k = ev[i++][1]; lv[k] ^= 1; out += lv[k] + id(k) + '\n'; } }
+  download('analyzer_export.vcd', out);
+};
+
+// ---------------------------------------------------------------- opening: file picker, drop, emulator hand-off, demo
+$('openBtn').onclick = () => $('file').click();
+$('file').onchange = () => { const f = $('file').files[0]; $('file').value = ''; if (f) open(f); };
+async function open(f) { try { await loadFile(f); } catch (e) { msg(e.message); } }
+let dragN = 0;
+addEventListener('dragenter', ev => { ev.preventDefault(); dragN++; $('drop').classList.add('show'); });
+addEventListener('dragleave', () => { if (--dragN <= 0) { dragN = 0; $('drop').classList.remove('show'); } });
+addEventListener('dragover', ev => ev.preventDefault());
+addEventListener('drop', ev => { ev.preventDefault(); dragN = 0; $('drop').classList.remove('show'); const f = ev.dataTransfer.files[0]; if (f) open(f); });
+
+// the emulator page stores { name, chs: [{ name, init, t: [seconds] }], t0, t1 } in IndexedDB 'esp8266-analyzer' / 'handoff'
+function idb() {
+  return new Promise((res, rej) => { const r = indexedDB.open('esp8266-analyzer', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+}
+async function loadHandoff(quiet) {
+  try {
+    const db = await idb(), v = await new Promise((res, rej) => { const q = db.transaction('kv').objectStore('kv').get('handoff'); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
+    if (!v) { if (!quiet) msg('Nothing sent from the emulator yet: use "Analyzer" in its Signals panel'); return; }
+    setCapture(finish(v.chs.map(c => ({ name: c.name, init: c.init, t: Float64Array.from(c.t) })), v.t0, v.t1), v.name || 'emulator capture');
+  } catch (e) { if (!quiet) msg('Cannot read the hand-off: ' + e.message); }
+}
+$('emuBtn').onclick = () => loadHandoff(false);
+
+function demo() {
+  // 10 MHz virtual sampling: UART "Hi!\n" at 115200 8N1, SPI mode 0 (A5 3C / 5A C3) at 1 MHz with CS, I2C write 0x3C: 00 AF at 100 kHz
+  const names = ['UART TX', 'SPI CLK', 'SPI MOSI', 'SPI MISO', 'SPI CS', 'I2C SCL', 'I2C SDA'], ev = names.map(() => []), lvl = names.map(() => 1);
+  const set = (c, t, v) => { if (lvl[c] !== v) { ev[c].push(t); lvl[c] = v; } };
+  lvl[1] = 0;
+  let t = 100e-6; const bt = 1 / 115200;
+  for (const ch of 'Hi!\n') { const b = ch.charCodeAt(0); set(0, t, 0); for (let k = 0; k < 8; k++) set(0, t + (1 + k) * bt, (b >> k) & 1); set(0, t + 9 * bt, 1); t += 10 * bt + 20e-6; }
+  let s = 300e-6; const sp = 1e-6;
+  const spiWord = (mo, mi) => { for (let k = 7; k >= 0; k--) { set(2, s, (mo >> k) & 1); set(3, s, (mi >> k) & 1); set(1, s + sp / 2, 1); set(1, s + sp, 0); s += sp; } };
+  set(4, s - 2 * sp, 0); spiWord(0xA5, 0x5A); spiWord(0x3C, 0xC3); set(4, s + sp, 1);
+  let i2 = 1200e-6; const ip = 10e-6;
+  set(6, i2, 0); i2 += ip / 2; set(5, i2, 0); i2 += ip / 4;
+  const i2c = v => { for (let k = 7; k >= 0; k--) { set(6, i2, (v >> k) & 1); i2 += ip / 4; set(5, i2, 1); i2 += ip / 2; set(5, i2, 0); i2 += ip / 4; } set(6, i2, 0); i2 += ip / 4; set(5, i2, 1); i2 += ip / 2; set(5, i2, 0); i2 += ip / 4; };
+  i2c(0x3C << 1); i2c(0x00); i2c(0xAF);
+  set(6, i2, 0); i2 += ip / 4; set(5, i2, 1); i2 += ip / 2; set(6, i2, 1);
+  const chs = names.map((n, c) => ({ name: n, init: c === 1 ? 0 : 1, t: Float64Array.from(ev[c]) }));
+  // the initial level of each channel is the level before its first edge: undo the toggles
+  chs.forEach((c, k) => { const first = ev[k].length; c.init = first ? (k === 1 ? 0 : 1) : lvl[k]; });
+  decoders = []; nextDecId = 1;
+  setCapture(finish(chs, 0, i2 + 100e-6), 'demo');
+  addDecoder('uart'); decoders[0].cfg.rx = 0; runDecoder(decoders[0]);
+  addDecoder('spi'); Object.assign(decoders[1].cfg, { clk: 1, mosi: 2, miso: 3, cs: 4 });
+  addDecoder('i2c'); Object.assign(decoders[2].cfg, { scl: 5, sda: 6 });
+  renderDecoders(); runAllDecoders(); draw();
+}
+$('demoBtn').onclick = demo;
+$('rate').onchange = () => { try { localStorage.setItem('esp8266-analyzer-rate', $('rate').value); } catch (_) {} };
+try { const r = localStorage.getItem('esp8266-analyzer-rate'); if (r) $('rate').value = r; } catch (_) {}
+if (/[?&]handoff\b/.test(location.search)) loadHandoff(true);
+window.__an = { get cap() { return cap; }, decoders: () => decoders, parseCSV, parseVCD, parseRaw, view, cur };
+</script>
+</body>
+</html>

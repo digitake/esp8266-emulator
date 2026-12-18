@@ -55,11 +55,12 @@ $(GUI_OUT): $(SRC) src/gui_sdl.c $(HEADERS)
 
 gui: $(GUI_OUT)
 
-$(WASM_SITE)/esp8266emu.js: $(SRC) $(HEADERS) gui/index.html gui/flasher.html gui/wasm_worker.js gui/wasm_jit.js
+$(WASM_SITE)/esp8266emu.js: $(SRC) $(HEADERS) gui/index.html gui/flasher.html gui/analyzer.html gui/wasm_worker.js gui/wasm_jit.js
 	@mkdir -p $(WASM_SITE)
 	$(EMCC) $(WASM_CFLAGS) $(SRC) -lm $(WASM_LDFLAGS) -o $(WASM_SITE)/esp8266emu.js
 	cp gui/index.html $(WASM_SITE)/index.html
 	cp gui/flasher.html $(WASM_SITE)/flasher.html
+	cp gui/analyzer.html $(WASM_SITE)/analyzer.html
 	cp gui/wasm_worker.js $(WASM_SITE)/wasm_worker.js
 	cp gui/wasm_jit.js $(WASM_SITE)/wasm_jit.js
 	cp gui/esp32_worker.js $(WASM_SITE)/esp32_worker.js

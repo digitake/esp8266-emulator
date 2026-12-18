@@ -347,6 +347,7 @@ main { display: flex; flex-direction: row; gap: 0; padding: 10px 14px 14px; flex
   <select id="profile" title="GPIO display profile"></select>
   <button type="button" class="ex-btn" id="btnLoadMinesp" title="Load built-in Minespclone (nonos8266) example with ST7735 + SSD1306 + KB preset" style="display:none">&#9654; Example: Minespclone</button>
   <a class="ex-btn" id="btnFlasher" href="./flasher.html" target="_blank" title="Flash the loaded ROM to a real ESP8266 / ESP32 over Web Serial (Chrome / Edge)" style="text-decoration:none">&#9889; Flasher</a>
+  <a class="ex-btn" id="btnAnalyzer" href="./analyzer.html" target="_blank" title="Logic analyzer: open VKZ, VCD or Saleae CSV captures, zoom, cursors, UART / SPI / I2C decoding" style="text-decoration:none">&#128200; Analyzer</a>
   <a class="ex-btn" id="btnEsp32Emu" href="./esp32/" title="Open Espressif esp-emu (ESP32 / S3 / C3 / C6 / P4 WASM emulator)" style="text-decoration:none">&#9881; ESP32 (esp-emu)</a>
   <div class="spacer"></div>
   <div class="readouts">
@@ -623,6 +624,7 @@ main { display: flex; flex-direction: row; gap: 0; padding: 10px 14px 14px; flex
           <button id="sigModeLive" class="small active" title="Watch pin edges scroll by in real time">Live</button>
           <button id="sigModeRec" class="small" title="Record at up to 80 MHz with trigger, zoom, pan and export">Record</button>
         </span>
+        <button id="sigAnalyze" class="small" title="Open the shown pins (Record capture, or the live edges) in the logic analyzer with protocol decoders">Analyzer &#8599;</button>
       </span></h2>
       <div class="body">
         <div class="pinchips" id="pinchips"></div>
@@ -1455,6 +1457,32 @@ function vkzApi() {
   return vkzLib;
 }
 const dlBlob = (name, blob) => { const a = document.createElement('a'); a.download = name; a.href = URL.createObjectURL(blob); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); };
+// hand the shown pins to analyzer.html (IndexedDB, same origin): Record samples if there are any, else the live edge history
+$('sigAnalyze').onclick = async () => {
+  const pins = shownPins();
+  if (!pins.length) { toast('No pins shown: click a GPIO above first'); return; }
+  const s = LA.samples, useRec = W.mode === 'rec' && s.length > 0, chs = [];
+  let t0, t1;
+  if (useRec) {
+    t0 = 0; t1 = (s[s.length - 1][0] - s[0][0]) / 160e6;
+    for (const p of pins) {
+      const t = []; let lv = (s[0][1] >> p) & 1; const init = lv;
+      for (const [tk, m] of s) { const b = (m >> p) & 1; if (b !== lv) { t.push((tk - s[0][0]) / 160e6); lv = b; } }
+      chs.push({ name: pinName(p), init, t });
+    }
+  } else {
+    let hi = 0, lo = Infinity;
+    for (const p of pins) { const a = W.edges[p]; if (a.length) { lo = Math.min(lo, a[0][0]); hi = Math.max(hi, a[a.length - 1][0]); } }
+    if (!isFinite(lo)) { toast('No edges captured yet'); return; }
+    t0 = 0; t1 = (hi - lo) / 1e6;
+    for (const p of pins) { const a = W.edges[p]; chs.push({ name: pinName(p), init: a.length ? 1 - a[0][1] : 0, t: a.map(e => (e[0] - lo) / 1e6) }); }
+  }
+  try {
+    const db = await new Promise((res, rej) => { const r = indexedDB.open('esp8266-analyzer', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+    await new Promise((res, rej) => { const tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').put({ name: useRec ? 'Record capture' : 'Live edges', chs, t0, t1 }, 'handoff'); tx.oncomplete = res; tx.onerror = () => rej(tx.error); });
+    window.open('./analyzer.html?handoff', '_blank');
+  } catch (e) { toast('Cannot open the analyzer: ' + e.message); }
+};
 $('vkzConvBtn').onclick = () => $('vkzConvIn').click();
 $('vkzConvIn').onchange = async () => {
   const f = $('vkzConvIn').files[0]; $('vkzConvIn').value = '';

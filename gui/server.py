@@ -637,6 +637,12 @@ def make_handler(hub, emu, port, workdir):
             elif path == '/flasher.html':
                 with open(os.path.join(HERE, 'flasher.html'), 'rb') as f:
                     self._send(200, f.read(), 'text/html; charset=utf-8')
+            elif path == '/analyzer.html':
+                with open(os.path.join(HERE, 'analyzer.html'), 'rb') as f:
+                    self._send(200, f.read(), 'text/html; charset=utf-8')
+            elif path == '/vkz_api.js':
+                with open(os.path.join(HERE, 'vkz_api.js'), 'rb') as f:
+                    self._send(200, f.read(), 'application/javascript')
             elif path == '/api/rom':
                 image = emu.image
                 if not image:
