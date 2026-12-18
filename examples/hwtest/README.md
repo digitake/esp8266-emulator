@@ -1,0 +1,24 @@
+# Hardware test firmware (bare metal, no SDK)
+
+Six small images for comparing a real ESP8266 with the emulator on a logic analyzer. Build with `./build.sh`
+(needs `gcc-xtensa-lx106 binutils-xtensa-lx106 esptool`); images land in `out/hwtestN.bin`, flash each at **0x0**:
+`esptool write_flash 0x0 hwtestN.bin` (DIO, 40 MHz, 4 MB header). Each image repeats its test forever with a 20 ms gap.
+
+All images start the CPU at 80 MHz / APB 80 MHz (the PLL writes from cnlohr/nosdk8266) and first show on **GPIO5** a 1 ms
+calibration pulse (exactly 80000 CPU cycles), a 0.5 ms low gap, then GPIO5 stays high for the test body. Trigger on the
+rising edge after the gap. The 1 ms pulse tells you the real CPU clock, so a wrong PLL setup is visible at once.
+
+| N | Test | Pins to capture | Min. sample rate |
+|---|------|-----------------|------------------|
+| 1 | GPIO timing: 100/10/1 us square waves, back-to-back writes, 5-bit counter | 4, 5, 12-15 | 24 MHz |
+| 2 | UART0 (GPIO1) and UART1 (GPIO2): 115200/9600/4800, 8N1, 8E1, 8O1, 8N2, 7N1, 5N1, inverted TXD, 2 ms break | 1, 2, 5 | 2 MHz (decode 9600 at 1 MHz) |
+| 3 | HSPI: GPIO14 CLK, 13 MOSI, 12 MISO, 15 CS; 100 kHz-20 MHz, 8/32/64 bit, cmd+addr+dummy+data, CPOL/CPHA, duplex | 12-15, 5 | 100 MHz is ideal; 24 MHz ok up to the 4 MHz steps |
+| 4 | Sigma-delta on GPIO4, targets -128..127, modulator 312 kHz / 1 MHz / 2 MHz | 4, 5 | 24 MHz |
+| 5 | FRC1/FRC2 rates (/1, /16, /256): GPIO4 toggles every 1000 timer counts | 4, 5 | 1 MHz |
+| 6 | iCache: 9 KB of straight-line GPIO4 toggles run from IRAM, then from flash cold, then warm | 4, 5 | 24 MHz |
+
+Notes
+- Test 3 runs the 10 and 20 MHz steps too; at 24 MHz capture they are too coarse to decode, treat them as a check that the clock exists.
+- The emulator does not yet drive HSPI CLK/MOSI/CS pin waveforms (it decodes bytes only), so test 3 is mainly a reference for what real hardware does.
+- MISO (GPIO12) is left floating in the duplex transfer, so the read-back value is meaningless.
+- Test 6 needs the flash image to be exactly the one built here (code at flash offset 0x10000).
