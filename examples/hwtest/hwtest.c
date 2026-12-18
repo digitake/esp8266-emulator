@@ -147,11 +147,21 @@ static void body2(void)
 
 // ---- TEST 3: HSPI master on GPIO14 (CLK), 13 (MOSI), 12 (MISO), 15 (CS). Clock rates, modes, command/address/data.
 #if TEST == 3 || TEST == 0 || TEST == 7 || TEST == 8
-static void spi_clock(uint32_t pre, uint32_t n)           // SCLK = 80 MHz / (pre * n)
+// SCLK = APB / (pre * n); the CLKCNT_N/H/L fields are 6 bits wide (n = 2..64), the prescaler 13 bits.
+static void spi_clock(uint32_t pre, uint32_t n)
 {
     REG(SPI1 + 0x18) = ((pre - 1) << 18) | ((n - 1) << 12) | (((n >> 1) - 1) << 6) | (n - 1);
 }
-static void spi_run(void) { REG(SPI1 + 0x00) |= 1u << 18; while (REG(SPI1 + 0x00) & (1u << 18)) {} }
+// Start a transfer and wait for SPI_USR to clear. If it never does (about 3 ms), give up so the test cannot hang: GPIO4 gets
+// 3 short pulses and the test goes on, so a capture shows how many transfers timed out.
+static void spi_run(void)
+{
+    REG(SPI1 + 0x00) |= 1u << 18;
+    uint32_t t = ccount() + cpu_mhz * 3000u;
+    while (REG(SPI1 + 0x00) & (1u << 18)) {
+        if ((int32_t)(ccount() - t) >= 0) { for (int i = 0; i < 3; i++) { hi(SIG); delay_us(20); lo(SIG); delay_us(20); } return; }
+    }
+}
 // plain MOSI-only transfer of nbits from W0..
 static void spi_out(int nbits, uint32_t w0, uint32_t w1)
 {
@@ -166,7 +176,7 @@ static void body3(void)
     REG(SPI1 + 0x08) = 0;                                 // CTRL: MSB-first bits, standard 1-bit
     REG(SPI1 + 0x34) = 0;                                 // PIN: CS0 enabled, CLK idles low
     REG(SPI1 + 0x14) = 0;
-    static const struct { uint32_t pre, n; } rates[] = { { 8, 100 }, { 1, 80 }, { 1, 20 }, { 1, 8 }, { 1, 4 } };  // 100 kHz, 1, 4, 10, 20 MHz
+    static const struct { uint32_t pre, n; } rates[] = { { 20, 40 }, { 2, 40 }, { 1, 20 }, { 1, 8 }, { 1, 4 } };  // 100 kHz, 1, 4, 10, 20 MHz (at 80 MHz APB)
     for (unsigned r = 0; r < 5; r++) {
         spi_clock(rates[r].pre, rates[r].n);
         spi_out(8, 0xA5, 0);
@@ -176,7 +186,7 @@ static void body3(void)
         spi_out(64, 0xDEADBEEF, 0x01234567);
         delay_us(100);
     }
-    spi_clock(1, 80);                                     // command 8 bit + address 24 bit + 16 dummy + data 32 bit
+    spi_clock(2, 40);                                     // 1 MHz: command 8 bit + address 24 bit + 16 dummy + data 32 bit
     REG(SPI1 + 0x1C) = (1u << 31) | (1u << 30) | (1u << 29) | (1u << 27) | (1u << 4) | (1u << 5);
     REG(SPI1 + 0x24) = (7u << 28) | 0x9F;                 // USER2: command length-1, value
     REG(SPI1 + 0x20) = (23u << 26) | (31u << 17) | 15u;   // USER1: addr bits-1, MOSI bits-1, dummy cycles-1
