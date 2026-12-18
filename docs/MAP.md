@@ -1,6 +1,6 @@
 # Code Map (`docs/MAP.md`)
 
-Generated 2026-12-18 05:22 UTC by `tools/gen_code_map.py` (fingerprint `58f874d13866`). Read this first, then open only the target file or line range.
+Generated 2026-12-18 05:26 UTC by `tools/gen_code_map.py` (fingerprint `17e6bc8b44e2`). Read this first, then open only the target file or line range.
 
 ## Architecture (1 paragraph)
 
@@ -33,7 +33,7 @@ Generated 2026-12-18 05:22 UTC by `tools/gen_code_map.py` (fingerprint `58f874d1
 | File | Lines | KB | Purpose |
 | --- | ---: | ---: | --- |
 | `.github/workflows/wasm-pages.yml` | 72 | 1.9 | CI build & deploy to GitHub Pages (build/site + esp-emu). |
-| `Makefile` | 161 | 9.0 | Native (make, make gui, make network), check, and WASM (make wasm) build. |
+| `Makefile` | 166 | 9.3 | Native (make, make gui, make network), check, and WASM (make wasm) build. |
 | `examples/tft_scroller/TFT_eSPI.h` | 69 | 3.0 | Test / example / support file. |
 | `examples/tft_scroller/build.sh` | 18 | 1.4 | Test / example / support file. |
 | `examples/tft_scroller/main_scroller.cpp` | 9 | 0.3 | Test / example / support file. |
