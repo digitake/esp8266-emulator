@@ -10,7 +10,7 @@ cat > "$OUT/rom.ld" <<'LD'
 PROVIDE ( rom_i2c_writeReg = 0x400072d8 );
 PROVIDE ( Cache_Read_Enable = 0x40004678 );
 LD
-for t in 1 2 3 4 5 6; do
+for t in 0 1 2 3 4 5 6; do
   $CC -Os -mlongcalls -mtext-section-literals -ffreestanding -fno-builtin -nostdlib -Wall -DTEST=$t -DMHZ=$MHZ \
       -Wl,--gc-sections -T "$OUT/rom.ld" -T hwtest.ld hwtest.c -o "$OUT/hwtest$t.elf"
   esptool.py --chip esp8266 elf2image --flash_mode dio --flash_freq 40m --flash_size 4MB -o "$OUT/hw$t-" "$OUT/hwtest$t.elf" >/dev/null

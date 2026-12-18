@@ -17,6 +17,10 @@ rising edge after the gap. The 1 ms pulse tells you the real CPU clock, so a wro
 | 5 | FRC1/FRC2 rates (/1, /16, /256): GPIO4 toggles every 1000 timer counts | 4, 5 | 1 MHz |
 | 6 | iCache: 9 KB of straight-line GPIO4 toggles run from IRAM, then from flash cold, then warm | 4, 5 | 24 MHz |
 
+`hwtest0.bin` runs all six tests back to back in one image (no reflashing): before test k the firmware sends k short
+20 us pulses on GPIO5, then the usual calibration pulse and test body. The cycle (about 0.3 s) repeats; capture pins 1, 2, 4, 5, 12-15
+(8 channels) at 24 MHz in short windows, or only the pins of the test you want.
+
 Notes
 - Test 3 runs the 10 and 20 MHz steps too; at 24 MHz capture they are too coarse to decode, treat them as a check that the clock exists.
 - The emulator does not yet drive HSPI CLK/MOSI/CS pin waveforms (it decodes bytes only), so test 3 is mainly a reference for what real hardware does.

@@ -58,8 +58,8 @@ static void frame_end(void) { lo(SYNC); }
 
 // ---- TEST 1: GPIO timing. GPIO4 square waves from 100 us down to the fastest the CPU can write, then a binary
 // counter on GPIO4,12,13,14,15 stepping every 10 us.
-#if TEST == 1
-static void body(void)
+#if TEST == 1 || TEST == 0
+static void body1(void)
 {
     static const uint32_t half_us[] = { 100, 10, 1 };
     for (int k = 0; k < 3; k++) {
@@ -82,7 +82,7 @@ static void body(void)
 #endif
 
 // ---- TEST 2: UART TX. UART0 on GPIO1, UART1 on GPIO2. Several baud rates and frame formats.
-#if TEST == 2
+#if TEST == 2 || TEST == 0
 #define BAUD(b) (CPU_HZ / (b))                            // CLKDIV for a baud rate (compile-time constant: no divider in the CPU)
 static void uart_send(uint32_t base, uint32_t div, uint32_t conf0, const uint8_t *s, int n)
 {
@@ -97,7 +97,7 @@ static void uart_send(uint32_t base, uint32_t div, uint32_t conf0, const uint8_t
     delay_cyc(div * 14u);
 }
 // CONF0: bit0 parity odd, bit1 parity enable, 3:2 data bits (0..3 = 5..8), 5:4 stop (1 = 1, 2 = 1.5, 3 = 2), 8 break, 22 TXD invert
-static void body(void)
+static void body2(void)
 {
     static const uint8_t d1[] = { 0x55, 0x00, 0xFF, 0xA5, 'H', 'i' };
     static const uint8_t d2[] = { 0x55, 0x2A };
@@ -121,7 +121,7 @@ static void body(void)
 #endif
 
 // ---- TEST 3: HSPI master on GPIO14 (CLK), 13 (MOSI), 12 (MISO), 15 (CS). Clock rates, modes, command/address/data.
-#if TEST == 3
+#if TEST == 3 || TEST == 0
 static void spi_clock(uint32_t pre, uint32_t n)           // SCLK = 80 MHz / (pre * n)
 {
     REG(SPI1 + 0x18) = ((pre - 1) << 18) | ((n - 1) << 12) | (((n >> 1) - 1) << 6) | (n - 1);
@@ -135,7 +135,7 @@ static void spi_out(int nbits, uint32_t w0, uint32_t w1)
     REG(SPI1 + 0x40) = w0; REG(SPI1 + 0x44) = w1;
     spi_run();
 }
-static void body(void)
+static void body3(void)
 {
     for (int p = 12; p <= 15; p++) pin_func(p, 2);        // HSPI MISO/MOSI/CLK/CS0
     REG(SPI1 + 0x08) = 0;                                 // CTRL: MSB-first bits, standard 1-bit
@@ -180,8 +180,8 @@ static void body(void)
 #endif
 
 // ---- TEST 4: sigma-delta modulator on GPIO4: targets -128..127 at modulator clocks 80 MHz/(prescaler+1).
-#if TEST == 4
-static void body(void)
+#if TEST == 4 || TEST == 0
+static void body4(void)
 {
     static const struct { uint32_t pre; int8_t t; } steps[] = {
         { 255, -128 }, { 255, -64 }, { 255, 0 }, { 255, 64 }, { 255, 127 }, { 255, -1 },
@@ -199,7 +199,7 @@ static void body(void)
 #endif
 
 // ---- TEST 5: FRC1/FRC2 timer counting rates. GPIO4 toggles every 1000 timer counts, polling the counter.
-#if TEST == 5
+#if TEST == 5 || TEST == 0
 static void frc2_run(uint32_t ctrl, int toggles)
 {
     REG(FRC2 + 0x08) = 0;                                 // stop
@@ -214,7 +214,7 @@ static void frc2_run(uint32_t ctrl, int toggles)
     lo(SIG);
     delay_us(300);
 }
-static void body(void)
+static void body5(void)
 {
     frc2_run(0 << 2, 6);                                  // /1: 1000 counts = 12.5 us at 80 MHz
     frc2_run(1 << 2, 6);                                  // /16: 200 us
@@ -238,7 +238,7 @@ static void body(void)
 
 // ---- TEST 6: instruction cache. The same toggling code runs from IRAM, then from flash (cold, then warm cache).
 // 1500 toggle pairs = ~9 KB of straight-line code, so every 32-byte cache line it crosses is a visible miss.
-#if TEST == 6
+#if TEST == 6 || TEST == 0
 #define T1  "s32i %0, %1, 0\n"
 #define T2  "s32i %2, %1, 4\n"
 #define P4  T1 T2 T1 T2
@@ -257,7 +257,7 @@ static void __attribute__((noinline, section(".irom0.text"))) run_flash(void)
     uint32_t s = 1u << SIG;
     __asm__ volatile(P1024 : : "a"(s), "a"(0x60000304), "a"(s) : "memory");
 }
-static void body(void)
+static void body6(void)
 {
     Cache_Read_Enable(0, 0, 1);
     run_iram(); delay_us(300);
@@ -266,13 +266,23 @@ static void body(void)
 }
 #endif
 
+#define BODY_CAT(a, b) a##b
+#define BODY_EXP(a, b) BODY_CAT(a, b)
+#define BODY_N BODY_EXP(body, TEST)
 void __attribute__((section(".entry"), noreturn)) entry(void)
 {
     init();
     for (;;) {
+#if TEST == 0
+        // all tests in one image: test k is announced by k short (20 us) pulses on GPIO5, then the usual calibration frame
+#define RUN(k) do { for (int i = 0; i < (k); i++) { hi(SYNC); delay_us(20); lo(SYNC); delay_us(20); } frame_start(); body##k(); frame_end(); delay_ms(20); } while (0)
+        RUN(1); RUN(2); RUN(3); RUN(4); RUN(5); RUN(6);
+        delay_ms(50);
+#else
         frame_start();
-        body();
+        BODY_N();
         frame_end();
         delay_ms(20);
+#endif
     }
 }
