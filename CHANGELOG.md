@@ -39,8 +39,15 @@ original project, [`digitake/esp8266-emulator`](https://github.com/digitake/esp8
 | 20 | iCache profiler, telemetry gating, GPIO export (`--vcd`), more displays, experimental WASM JIT, TFT `MADCTL` MX/MY | 2026-12-18 03:49 |
 | 22 | Virtual 74HC595 and PCF8574/PCF8574A GPIO expanders | 2026-12-18 04:02 |
 | 23 | `--icache-spi`: iCache/PROGMEM refills through the SPI0 flash chip, GPIO6-11 SPI waveform capture | 2026-12-18 04:15 |
+| 24 | Expander channels in `--vcd`/`--gpio-csv`/`--gpio-raw`; bit-packed single-file `--gpio-raw` (breaking) | 2026-12-18 05:30 |
 
 ## Peripheral and emulator-core changes
+
+### PR #24: Expander channels in GPIO exports, bit-packed `--gpio-raw` (merged 2026-12-18T05:30:30Z)
+Branch `claude/project-thread-huh3mq`, commits 13fd6e6, 507b9ea (2026-12-18T05:22Z), 55e219b (05:26:21Z).
+- **GPIO Expander VCD/CSV/Raw Recording & Zero-Waste Bit-Packed `--gpio-raw`** (`src/components/gpio_export.{h,c}`, `src/components/gpio_expander.c`, `src/main.c`, `tests/test_gpio_expander.c`, `docs/USER-MANUAL.md`): added `hc595` (`Q0–Q31`, `OE`) and `pcf8574` (`P0–P7`) channels to `--vcd`, `--gpio-csv`, and `--gpio-raw` whenever enabled, and revised `--gpio-raw` to a single-file bit-packed format (**1 byte per 8 samples per channel**, LSB-first, zero wasted bits for any channel count `1–58`, replacing the earlier 1B/2B + `.gpio16` sidecar layout).
+- **Breaking:** `--gpio-raw` no longer writes the 1B/2B + `.gpio16` layout described under PR #20; readers must use the bit-packed format.
+- `tests/test_gpio_expander.c` wired into `make test`; `docs/MAP.md` regenerated.
 
 ### PR #23: `--icache-spi` flash SPI emulation for iCache refills (merged 2026-12-18T04:15:15Z)
 Branch `claude/project-thread-huh3mq`, commit bcd7ba8 (2026-12-18T04:12:42Z).

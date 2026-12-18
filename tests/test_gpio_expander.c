@@ -2,11 +2,13 @@
 #include "soc_internal.h"
 #include "components/gpio.h"
 #include "components/gpio_expander.h"
+#include "components/gpio_export.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
 
 // Minimal GPIO state stubs matching src/components/gpio.c
+emu_t E;
 uint32_t gpio_out = 0;
 uint32_t gpio_en  = 0;
 uint32_t level_now = 0xFFFFu;
@@ -228,11 +230,72 @@ static void test_pcf8574_i2c_write_and_read(void)
     assert(soc_pcf8574_state(&latch, &ext_in, &addr) == 0xA5u);
 }
 
+static void test_expander_vcd_and_bitpacked_raw(void)
+{
+    reset_pins();
+    memset(&E, 0, sizeof E);
+    hc595_cfg_t hc = {
+        .enabled = true, .bus_mode = HC595_BUS_HSPI,
+        .data_pin = 13, .clk_pin = 14, .latch_pin = 15, .oe_pin = -1, .count = 1
+    };
+    pcf8574_cfg_t pcf = { .enabled = true, .sda_pin = 4, .scl_pin = 5, .addr = 0x20 };
+    soc_hc595_config(&hc);
+    soc_pcf8574_config(&pcf);
+    soc_gpio_expander_reset();
+    set_pp(15, 0);
+
+    const char *vcd_p = "/tmp/test_ext_vcd.vcd";
+    const char *raw_p = "/tmp/test_ext_raw.bin";
+    // Monitor 2 native pins (GPIO4,5) + 8 HC595 Q0..7 + OE (9 ch) + 8 PCF8574 P0..7 = 19 channels total
+    gpio_export_set_ext(8, 0x00u, true, true, 0xFFu);
+    assert(gpio_export_open(vcd_p, NULL, raw_p, (1u << 4) | (1u << 5), 1000000ull /* 1 MHz */, (1u << 4) | (1u << 5)));
+
+    // At t = 4 us (4 samples): latch 0xA5 on 74HC595 and pull PCF8574 P0 low
+    E.tick = 4ull * 160ull;
+    soc_hc595_hspi_byte(0xA5);
+    set_pp(15, 1);
+    set_pp(15, 0);
+    soc_pcf8574_set_input(0, 0);
+
+    // End at t = 15 us -> 16 samples total = exactly 2 blocks of 19 bytes = 38 bytes (zero wasted bits!)
+    E.tick = 15ull * 160ull;
+    gpio_export_close(E.tick);
+
+    // Verify VCD has hc595 and pcf8574 scopes
+    FILE *vf = fopen(vcd_p, "r");
+    assert(vf != NULL);
+    char vbuf[4096];
+    size_t vn = fread(vbuf, 1, sizeof(vbuf) - 1, vf);
+    fclose(vf);
+    vbuf[vn] = 0;
+    assert(strstr(vbuf, "$scope module hc595 $end") != NULL);
+    assert(strstr(vbuf, "$scope module pcf8574 $end") != NULL);
+    assert(strstr(vbuf, "Q7 $end") != NULL);
+    assert(strstr(vbuf, "P0 $end") != NULL);
+    remove(vcd_p);
+
+    // Verify raw file is exactly 38 bytes (2 blocks x 19 channels) and bit values match
+    FILE *rf = fopen(raw_p, "rb");
+    assert(rf != NULL);
+    uint8_t rbuf[64];
+    size_t rn = fread(rbuf, 1, sizeof rbuf, rf);
+    fclose(rf);
+    remove(raw_p);
+    assert(rn == 38);
+    // Channel index 2 is HC595 Q0 (bit 0 of 0xA5 = 1 starting at sample 4 -> block 0 byte = 0xF0, block 1 = 0xFF)
+    assert(rbuf[2] == 0xF0u && rbuf[19 + 2] == 0xFFu);
+    // Channel index 3 is HC595 Q1 (bit 1 of 0xA5 = 0 -> 0x00 in both blocks)
+    assert(rbuf[3] == 0x00u && rbuf[19 + 3] == 0x00u);
+    // Channel index 11 is PCF8574 P0 (1 for samples 0..3, 0 for samples 4..15 -> block 0 = 0x0F, block 1 = 0x00)
+    assert(rbuf[11] == 0x0Fu && rbuf[19 + 11] == 0x00u);
+}
+
 int main(void)
 {
     test_hc595_bitbang_and_oe();
     test_hc595_daisychain_and_hspi();
     test_pcf8574_i2c_write_and_read();
-    puts("test_gpio_expander: all 3 suites passed");
+    test_expander_vcd_and_bitpacked_raw();
+    puts("test_gpio_expander: all 4 suites passed");
     return 0;
 }

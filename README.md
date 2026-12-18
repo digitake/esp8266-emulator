@@ -71,7 +71,7 @@ Minespclone still boots to the same menu after each peripheral model landed:
 - **Virtual GPIO expanders**
   - 74HC595 shift registers (1–4 chained, bit-bang or HSPI, optional OE) and PCF8574/PCF8574A I²C expanders, with CLI flags, a Web UI card and an SDL menu / `Board` tab view. See [`docs/USER-MANUAL.md`](docs/USER-MANUAL.md).
 - **CLI GPIO export and profiling**
-  - `--vcd FILE`, `--gpio-csv`, `--gpio-raw`, `--gpio-rate` and `--gpio-pins` stream pin activity for PulseView/GTKWave. An optional iCache call-stack profiler (`prof icache 1`) fills the SDL `Prf` tab, and `watch pins|serial|buzz|net` keeps telemetry off unless a view needs it. See [`docs/USER-MANUAL.md`](docs/USER-MANUAL.md).
+  - `--vcd FILE`, `--gpio-csv`, `--gpio-raw` (bit-packed, single file; includes 74HC595/PCF8574 channels when enabled), `--gpio-rate` and `--gpio-pins` stream pin activity for PulseView/GTKWave. An optional iCache call-stack profiler (`prof icache 1`) fills the SDL `Prf` tab, and `watch pins|serial|buzz|net` keeps telemetry off unless a view needs it. See [`docs/USER-MANUAL.md`](docs/USER-MANUAL.md).
 - **Experimental WASM JIT**
   - An optional Xtensa to WebAssembly JIT for the browser build (Off, Safe, Fast Flash, Superblock modes in the Web UI); measurements in [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md).
 - **Display Emulation (`ST7735` & `SSD1306`)**
