@@ -322,6 +322,53 @@ static void body6(void)
 }
 #endif
 
+// ---- TEST 10: iCache layout probe with data loads from the flash window (0x40280000+, flash offset 0x80000, unused area).
+// Every probe is one pulse on GPIO4 around a single l32i, so pulse width = load latency (a miss adds the SPI refill, ~4 us at 40 MHz DIO).
+// Probe flash CS (GPIO11 on ESP-12 modules; pad on the flash chip, pin 1 of the SOIC-8) on a third channel: each miss = one CS pulse.
+// Phases, each announced by a low dip of 50 us on GPIO5 (SYNC) and p*20 us: 
+//  1 line walk: 16 word reads at stride 4 (2 lines): cold, then warm.     miss only at index 0 and 8 when cold.
+//  2 stride 32: 16 reads (16 lines): cold, then warm.
+//  3 stride 64: 8 reads cold, then 8 of those at stride 32 offset 32 (the odd lines).
+//  4 aliasing: for S = 1K,2K,4K,8K,16K,32K,64K,128K,256K, 5 probes: A, A+S, A, A+2S, A+S. Pulse 3 wide = A+S evicted A (direct-mapped
+//    and S a multiple of the cache size). Pulse 5 wide with pulse 3 narrow = 2-way LRU, A+2S evicted A+S. All narrow = no alias.
+//    The 9 groups are separated by 100 us. Emulator: 2 ways x 16 KB, so the first alias is S=16K.
+#if TEST == 10
+static inline void probe(uint32_t addr)
+{
+    uint32_t m = 1u << SIG, tmp;
+    __asm__ volatile("s32i %1, %2, 0\n memw\n l32i %0, %3, 0\n memw\n s32i %1, %4, 0\n memw\n"
+                     : "=&a"(tmp) : "a"(m), "a"(0x60000304), "a"(addr), "a"(0x60000308) : "memory");
+    (void)tmp;
+    delay_us(8);
+}
+static void phase(int p)
+{
+    lo(SYNC); delay_us(50); hi(SYNC);
+    for (int i = 0; i < p; i++) { delay_us(20); lo(SYNC); delay_us(20); hi(SYNC); }
+    delay_us(100);
+}
+#define FB 0x40280000u
+static void body10(void)
+{
+    Cache_Read_Enable(0, 0, 1);
+    phase(1);
+    for (int r = 0; r < 2; r++) { for (int i = 0; i < 16; i++) probe(FB + i * 4); delay_us(50); }
+    phase(2);
+    for (int r = 0; r < 2; r++) { for (int i = 0; i < 16; i++) probe(FB + 0x1000 + i * 32); delay_us(50); }
+    phase(3);
+    for (int i = 0; i < 8; i++) probe(FB + 0x2000 + i * 64);
+    delay_us(50);
+    for (int i = 0; i < 8; i++) probe(FB + 0x2000 + 32 + i * 64);
+    delay_us(50);
+    phase(4);
+    for (int k = 0; k < 9; k++) {
+        uint32_t a = FB + 0x4000 + k * 0x40, s = 0x400u << k;
+        probe(a); probe(a + s); probe(a); probe(a + 2 * s); probe(a + s);
+        delay_us(100);
+    }
+}
+#endif
+
 #define BODY_CAT(a, b) a##b
 #define BODY_EXP(a, b) BODY_CAT(a, b)
 #define BODY_N BODY_EXP(body, TEST)
