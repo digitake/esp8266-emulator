@@ -5,7 +5,7 @@ Six small images for comparing a real ESP8266 with the emulator on a logic analy
 `esptool write_flash 0x0 hwtestN.bin` (DIO, 40 MHz, 4 MB header). Each image repeats its test forever with a 20 ms gap.
 
 All images default to 80 MHz CPU / APB (the PLL writes from cnlohr/nosdk8266). `MHZ=52 ./build.sh` builds the lower-clock set into `out-52/` without touching the PLL (the chip's reset clock; UART/SPI dividers assume APB = CPU = 52 MHz, as nosdk8266 does). The
-calibration pulse (exactly 80000 CPU cycles), a 0.5 ms low gap, then GPIO5 stays high for the test body. Trigger on the
+calibration pulse (80000 CPU cycles, or 52000 in the 52 MHz build), a 0.5 ms low gap, then GPIO5 stays high for the test body. Trigger on the
 rising edge after the gap. The 1 ms pulse tells you the real CPU clock, so a wrong PLL setup is visible at once.
 
 | N | Test | Pins to capture | Min. sample rate |
