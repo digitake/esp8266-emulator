@@ -338,8 +338,9 @@ static size_t make_header(uint8_t *h, int N, uint32_t rate, const uint8_t *ids, 
     h[8] = (uint8_t)(N & 255);
     h[9] = (uint8_t)layout_code(layout_w);
     h[10] = (uint8_t)chunk_code(chunk);
-    for (int i = 0; i < N; i++) h[11 + i] = ids ? ids[i] : (uint8_t)i;
-    return 11 + (size_t)N;
+    h[11] = 0; /* flags: reserved, must be 0 */
+    for (int i = 0; i < N; i++) h[12 + i] = ids ? ids[i] : (uint8_t)i;
+    return 12 + (size_t)N;
 }
 
 /* raw blocks (N bytes per 8 frames) -> symbol array for the chosen layout; returns malloc'd symbols, sets nsym, B, NCH */
@@ -388,7 +389,7 @@ uint8_t *vkz_encode_raw(const uint8_t *raw, size_t rn, int N, uint32_t rate, con
     if (N < 1 || N > 256) return NULL;
     size_t blocks = rn / (size_t)N, cb = chunk_blocks(vkz_chunk_frames, blocks);
     int w = vkz_layout;
-    uint8_t h[11 + 256];
+    uint8_t h[12 + 256];
     size_t hl = make_header(h, N, rate, ids, w, vkz_chunk_frames);
     size_t cap = hl + 1024, len = 0;
     uint8_t *res = malloc(cap);
@@ -414,7 +415,7 @@ uint8_t *vkz_decode_raw(const uint8_t *in, size_t n, size_t *outn, int *nch, uin
     if (!v2 && memcmp(in, "VKZ1", 4)) return NULL;
     int N = in[8] ? in[8] : 256, w = 0;
     size_t pos = 9;
-    if (v2) { if (n < 11) return NULL; w = code_width(in[9]); pos = 11; }
+    if (v2) { if (n < 12 || in[11]) return NULL; w = code_width(in[9]); pos = 12; } /* unknown flag bits: reject */
     if (w < 0 || w > 256 || n < pos + (size_t)N) return NULL;
     if (rate) *rate = in[4] | in[5] << 8 | in[6] << 16 | (uint32_t)in[7] << 24;
     if (nch) *nch = N;
@@ -488,7 +489,7 @@ vkz_stream_t *vkz_stream_open(FILE *fp, int nch, uint32_t rate, const uint8_t *i
     z->fp = fp; z->N = nch; z->w = vkz_layout;
     z->capblk = chunk_blocks(chunk_frames ? chunk_frames : 65536, 0);
     z->raw = malloc(z->capblk * (size_t)nch);
-    uint8_t h[11 + 256];
+    uint8_t h[12 + 256];
     size_t hl = make_header(h, nch, rate, ids, z->w, chunk_frames ? chunk_frames : 65536);
     if (fwrite(h, 1, hl, fp) != hl) z->err = 1;
     z->bytes = hl;

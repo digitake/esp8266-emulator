@@ -25,7 +25,8 @@ changed. Browser build: `make wasm` writes `build/site/vkz.js` + `vkz_api.js` (A
     8      channel count (0 = 256)
     9      layout: 0 = interleaved frames; n >= 1 = per-channel, symbol = 8 << (n-1) samples of ONE channel (1 = 8 ... 6 = 256)
     10     chunk size hint: 2^k frames (0 = whole capture in one chunk); informational
-    11..    one byte channel ID per channel
+    11     flags (reserved, 0; decoders reject files with any bit set)
+    12..   one byte channel ID per channel
     then chunks: varint(frames) varint(payload bytes) payload        (varint = LEB128, 7 bits per byte, LSB first)
 
 Every chunk is coded independently (fresh LRU, slots and window): a decoder can start at any chunk and a damaged chunk
