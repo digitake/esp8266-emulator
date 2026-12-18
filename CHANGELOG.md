@@ -36,11 +36,13 @@ original project, [`digitake/esp8266-emulator`](https://github.com/digitake/esp8
 | – | TFT `MADCTL MV` dimension handling & per-controller UI filtering (`b97ca46`) | 2026-12-17 23:59 |
 | – | ILI9488 TFT controller support (`480×480` max, RGB666 default) (`c92ea91`) | 2026-12-18 00:05 |
 | – | Generated code map (`docs/MAP.md`, `tools/gen_code_map.py`) & compact `AGENTS.md` (`d21e807`) | 2026-12-18 00:17 |
-| – | Optional iCache call-stack profiler, lean telemetry gating, full `--help`, `GC9A01`/`ST7796` & `SH1106`/`SSD1309` displays | Unreleased |
+| 20 | iCache profiler, telemetry gating, GPIO export (`--vcd`), more displays, experimental WASM JIT, TFT `MADCTL` MX/MY | 2026-12-18 03:49 |
 
 ## Peripheral and emulator-core changes
 
-### Optional iCache call-stack profiler, lean telemetry gating & extended displays (Unreleased)
+### PR #20: iCache profiler, telemetry gating, GPIO export, more displays, WASM JIT, TFT MADCTL MX/MY (merged 2026-12-18T03:49:36Z)
+Branch `claude/project-thread-6bbibp`, commit 9c8e9b5 (2026-12-18T03:18:04Z).
+- **TFT `MADCTL` MX (`0x40`) / MY (`0x80`) mirroring** is applied at write time in `src/components/tft_spi.c`, closing the known limitation noted in PR #19.
 - **Optional iCache call-stack profiler** (`src/components/icache_prof.{h,c}`, hooked in `src/components/icache.c` and `src/cpu.c`):
   64-deep shadow call stack with recursion-deduped peak→root flash cache hit/miss propagation,
   24-bucket hit/miss histograms, zero-overhead fast-path skip when inactive (`prof cpu|icache 0|1`, `prof reset`).
