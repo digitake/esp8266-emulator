@@ -224,8 +224,6 @@ uint8_t *vkz_encode_raw(const uint8_t *raw, size_t rn, int N, uint32_t rate, con
             for (int k = 0; k < 8; k++)
                 if (v >> k & 1) hist[(blk * 8 + k) * B + (c >> 3)] |= 1 << (c & 7);
         }
-    for (size_t f = total; f-- > 1;)   /* symbol = frame XOR previous frame */
-        for (int z = 0; z < B; z++) hist[f * B + z] ^= hist[(f - 1) * B + z];
     put('V'); put('K'); put('Z'); put('1');
     for (int k = 0; k < 4; k++) put(rate >> (8 * k) & 255);
     put(N & 255);
@@ -245,8 +243,6 @@ uint8_t *vkz_decode_raw(const uint8_t *in, size_t n, size_t *outn, int *nch, uin
     if (rate) *rate = in[4] | in[5] << 8 | in[6] << 16 | (uint32_t)in[7] << 24;
     if (nch) *nch = N;
     if (n < (size_t)9 + N || decode(in, n, 9 + N, &nf)) { free(hist); hist = NULL; return NULL; }
-    for (size_t f = 1; f < nf; f++)    /* undo XOR delta */
-        for (int z = 0; z < B; z++) hist[f * B + z] ^= hist[(f - 1) * B + z];
     size_t blocks = (nf + 7) / 8;
     uint8_t *raw = calloc(blocks * N + 1, 1);
     for (size_t f = 0; f < nf; f++)

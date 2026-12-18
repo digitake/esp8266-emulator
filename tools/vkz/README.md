@@ -14,8 +14,8 @@ Encoder tuning: `--rep N` / `--lz N` = minimum length for slot reuse / explicit 
 
 - Header: `VKZ1`, u32 LE sample rate, byte 8 = channel count (0 = 256), then one
   1-byte ID per channel.
-- Symbol = XOR of one frame with the previous frame (first frame vs zeros), i.e. which
-  channels changed at that tick, LSB-first in ceil(N/8) bytes. Decoder prefix-XORs back.
+- Symbol = one absolute frame (all channels at one tick), LSB-first in ceil(N/8) bytes.
+  (An XOR-delta variant was tried: only ~1% smaller, dropped.)
 - LRU = one move-to-front list of 16 symbols; "LRU k" = indices 0..k-1. Initial
   list: symbols 0..15. RAW and LRU symbols move to front; LZ-copied symbols don't.
 - `10xxxxxx`: xxxxxx+1 literal symbols (1..64), inserted at the LRU front.
