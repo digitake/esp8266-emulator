@@ -165,6 +165,11 @@ void soc_hspi_command(uint32_t cmd)
     if (nm && duplex) {                          // DOUTDIN: MISO is sampled during the MOSI phase and overwrites the buffer
         beats += PH(HSPI_PH_DATA, tx, rx, nm, ww, ww == 1 || fdual);
         for (int i = 0; i < nm; i++) hspi_put_bit(i, rx[i], rd_be, rd_lsb, miso_base);
+        if (nr) {                                // measured on silicon: USR_MISO on top of DOUTDIN adds a MISO phase of nr clocks
+            memset(tx, 0, (size_t)nr);
+            beats += PH(HSPI_PH_READ, tx, rx, nr, rw, false);
+            for (int i = 0; i < nr; i++) hspi_put_bit(i, rx[i], rd_be, rd_lsb, miso_base);
+        }
     } else {
         if (nm) beats += PH(HSPI_PH_DATA, tx, NULL, nm, ww, ww == 1 || fdual);
         if (nr) {
@@ -174,9 +179,11 @@ void soc_hspi_command(uint32_t cmd)
         }
     }
 #undef PH
-    if (user & (1u << 4)) beats += ((peri[SPI1 + H_CTRL2] >> 4) & 0xF) + 1;   // CS_HOLD: hold_time + 1
+    // Measured on silicon (24 MS/s capture of CS/CLK/MOSI at 100 kHz and 1 MHz): CS falls at the start of the transfer, the first
+    // rising CLK edge follows 1.5 clocks later with CS_SETUP set (0.5 without), and CS rises with the last falling CLK edge, but
+    // SPI_USR stays set for about 6.5 more clocks (independent of CS_HOLD and SPI_CS_HOLD_TIME, which are not modelled).
     uint64_t start = E.tick > hspi_busy_until ? E.tick : hspi_busy_until;
-    hspi_busy_until = start + beats * hspi_clk_ticks();
+    hspi_busy_until = start + beats * hspi_clk_ticks() + 13 * (hspi_clk_ticks() / 2);
     if (hspi_busy_until <= E.tick) { hspi_done(); return; }
     peri[SPI1 + H_CMD] |= (1u << 18);              // SPI_USR stays set until the clocks have run
     soc_schedule();

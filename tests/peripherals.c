@@ -353,9 +353,9 @@ static void hspi_read_and_timing(void)
     uint64_t t0 = E.tick;
     mem_st32(H(0x00), 1u << 18);
     CHECK(mem_ld32(H(0x00)) & (1u << 18));                                  // still clocking
-    // beats: 8 + 24 + 8 + 32 = 72, 8 ticks each (div 4)
-    E.tick = t0 + 72 * 8 - 1; CHECK(mem_ld32(H(0x00)) & (1u << 18));
-    E.tick = t0 + 72 * 8;     CHECK(!(mem_ld32(H(0x00)) & (1u << 18)));
+    // beats: 8 + 24 + 8 + 32 = 72, 8 ticks each (div 4), plus 6.5 trailing clocks (13 half beats, measured on silicon)
+    E.tick = t0 + 72 * 8 + 13 * 4 - 1; CHECK(mem_ld32(H(0x00)) & (1u << 18));
+    E.tick = t0 + 72 * 8 + 13 * 4;     CHECK(!(mem_ld32(H(0x00)) & (1u << 18)));
     soc_events();
     CHECK(mem_ld32(H(0x30)) & (1u << 4));                                   // SPI_TRANS_DONE
     // Slave answers 1,0,1,0,... on MISO, MSB first -> 0xAAAAAAAA
@@ -380,9 +380,19 @@ static void hspi_duplex_quad(void)
     mem_st32(H(0x18), 1u << 31);                                            // CLK_EQU_SYSCLK: 2 ticks/beat
     uint64_t t0 = E.tick;
     mem_st32(H(0x00), 1u << 18);
-    E.tick = t0 + 32; soc_events();
+    E.tick = t0 + 32 + 13; soc_events();
     CHECK(!(mem_ld32(H(0x00)) & (1u << 18)));
     CHECK((mem_ld32(H(0x40)) & 0xFFFFu) == 0xAAAAu);
+    // MOSI + MISO + DOUTDIN, 16 bits each: real silicon clocks 32 beats (MOSI phase, then MISO phase), not 16
+    reset();
+    soc_hspi_set_slave(hspi_slave, (void *)1);
+    mem_st32(H(0x18), 1u << 31);
+    mem_st32(H(0x1C), (1u << 27) | (1u << 28) | 1u);
+    mem_st32(H(0x20), (15u << 17) | (15u << 8));
+    t0 = E.tick;
+    mem_st32(H(0x00), 1u << 18);
+    E.tick = t0 + 32 * 2 + 13 - 1; CHECK(mem_ld32(H(0x00)) & (1u << 18));
+    E.tick = t0 + 32 * 2 + 13;     CHECK(!(mem_ld32(H(0x00)) & (1u << 18)));
     // QUAD write: 32 bits = 8 beats of 4 bits; DIO/QIO flags widen the address too. Timing only, data goes to slave.
     reset();
     soc_hspi_set_slave(hspi_slave, NULL);
@@ -392,8 +402,8 @@ static void hspi_duplex_quad(void)
     mem_st32(H(0x40), 0xDEADBEEFu);
     t0 = E.tick;
     mem_st32(H(0x00), 1u << 18);
-    E.tick = t0 + 8 * 2 - 1; CHECK(mem_ld32(H(0x00)) & (1u << 18));
-    E.tick = t0 + 8 * 2;     CHECK(!(mem_ld32(H(0x00)) & (1u << 18)));
+    E.tick = t0 + 8 * 2 + 13 - 1; CHECK(mem_ld32(H(0x00)) & (1u << 18));
+    E.tick = t0 + 8 * 2 + 13;     CHECK(!(mem_ld32(H(0x00)) & (1u << 18)));
     soc_hspi_set_slave(NULL, NULL);
 }
 
