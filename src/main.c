@@ -1932,7 +1932,7 @@ static void usage_exit(int code)
         "  --uart-log FILE        raw copy of everything the UARTs sent\n"
         "  --vcd FILE             export GPIO waveform as IEEE 1364 VCD (PulseView/GTKWave, 1 ns timescale)\n"
         "  --gpio-csv FILE        export timestamped GPIO edges as CSV (tick,time_ns,time_us,pin,level,mode)\n"
-        "  --gpio-raw FILE        export raw GPIO samples (1B <=8, 2B LE 9..16; 17 pins adds FILE.gpio16 @ 8 smp/B)\n"
+        "  --gpio-raw FILE        export bit-packed raw samples (1 byte per 8 samples per channel, zero waste)\n"
         "  --gpio-rate HZ         sample rate for --gpio-raw (default 1M) & downsampling VCD/CSV (e.g. 250k, 1M, 10M)\n"
         "  --gpio-pins LIST       monitor/export only listed GPIO pins/ranges (e.g. 2,4,5 or 12-15 or all)\n"
         "  --report FILE          JSON summary at exit\n"
@@ -2315,6 +2315,11 @@ int main(int argc, char **argv)
         gpio_export_opened = true;
         uint32_t init_lv = 0;
         for (int p = 0; p <= 16; p++) { int lv = 0; char m = 0; soc_pin_state(p, &lv, &m); if (lv) init_lv |= (1u << p); }
+        int hc_bits = 0; bool hc_oe = true; uint32_t hc_init = 0;
+        if (soc_hc595_is_enabled()) hc_init = soc_hc595_outputs(&hc_bits, &hc_oe);
+        bool pcf_en = soc_pcf8574_is_enabled();
+        uint8_t pcf_init = pcf_en ? soc_pcf8574_state(NULL, NULL, NULL) : 0xFFu;
+        gpio_export_set_ext(hc_bits, hc_init, hc_oe, pcf_en, pcf_init);
         if (!gpio_export_open(vcd_out_path, gpio_csv_path, gpio_raw_path, g_gpio_pin_mask, gpio_export_rate_hz, init_lv)) return 2;
     }
     if (code != RJ_SOFT) emit_pins(1);

@@ -764,9 +764,9 @@ options at the end of this table are accepted as well.
 | `--gpio16-rst on\|off` | `on` | GPIO16 wired to RST, as on most boards: the RTC timer wakes the chip from deep sleep (reset reason 2). `off`: deep sleep lasts until a reset |
 | `--icache on\|off` | `on` | Flash instruction cache model. `on`: misses stall the CPU, flash is unreadable after `Cache_Read_Disable` (code missing `IRAM_ATTR` crashes as on the chip), and IRAM 0x40108000–0x4010FFFF holds cache lines once given to the cache. `off`: flash always readable at one cycle per instruction |
 | `--uart-log FILE` | none | Raw copy of all UART output |
-| `--vcd FILE` | none | Export GPIO transitions as an IEEE 1364 VCD waveform (`1ns` timescale, opens in PulseView / sigrok / GTKWave / Surfer); works even with `--quiet` |
+| `--vcd FILE` | none | Export GPIO transitions—plus `hc595` (`Q0–Q31`, `OE`) and `pcf8574` (`P0–P7`) scopes when enabled—as an IEEE 1364 VCD waveform (`1ns` timescale, opens in PulseView / sigrok / GTKWave / Surfer); works even with `--quiet` |
 | `--gpio-csv FILE` | none | Export timestamped GPIO edges as CSV (`tick,time_ns,time_us,pin,level,mode`); works even with `--quiet` |
-| `--gpio-raw FILE` | none | Export uniform raw binary GPIO samples (`1 byte/sample` packed `uint8_t` for `1–8` pins; `2 bytes/sample` packed `uint16_t` LE for `9–16` pins; when all `17` pins `GPIO0–16` are selected, writes `2 bytes/sample` `uint16_t` LE for `GPIO0–15` plus companion `FILE.gpio16` packed at **8 samples/byte** LSB-first for RTC `GPIO16` — `2.125 B/sample` total); opens in PulseView / `sigrok-cli -I binary` / NumPy |
+| `--gpio-raw FILE` | none | Export uniform bit-packed raw binary samples in a single file (**1 byte per 8 samples per active channel**, LSB-first, zero wasted bits — each 8-sample block stores `N` bytes for all monitored `GPIO0–16` plus any enabled `74HC595` / `PCF8574` channels); unpack in NumPy via `np.unpackbits(np.fromfile(f, np.uint8).reshape(-1, N), axis=1, bitorder="little")` |
 | `--gpio-rate HZ` | `0` (`1M` for raw) | Sample rate up to `160M` (supports `k`/`M`/`Hz` suffixes, e.g. `250k`, `1M`, `10MHz`). Sets uniform rate for `--gpio-raw` and quantizes/downsamples `--vcd`/`--gpio-csv` (`0` = full 160 MHz edge-triggered) |
 | `--gpio-pins LIST` | `all` | Monitor/export only listed GPIO pins or ranges (e.g. `2,4,5`, `12-15`, `0,2,12-15`, or `all`); filters `--vcd`, `--gpio-csv`, `--gpio-raw`, and stdout NDJSON `edges` so unrelated pins do not clutter captures |
 | `--hc595` | off | Enable virtual 74HC595 SPI/bit-bang shift register GPIO expander (`8–32` extra outputs) |
@@ -809,7 +809,7 @@ build/esp8266emu --flash examples/minespclone/minespclone_nonos.bin \
 
 - Open `spi.vcd` directly in **PulseView (sigrok)**, **GTKWave**, or **Surfer** to run protocol decoders (SPI, I2C, UART, 1-Wire).
 - Open `spi_edges.csv` in Python/pandas/Excel (`tick,time_ns,time_us,pin,level,mode`).
-- Open `spi_1M.bin` in PulseView (**Import Raw Binary Data**, `1 MHz`, 1 byte/sample; exact bit-to-GPIO mapping is printed to `stderr` at exit) or `numpy.fromfile("spi_1M.bin", dtype=np.uint8)`.
+- Unpack `spi_1M.bin` (1 byte per 8 samples per channel, zero wasted bits; exact channel order is printed to `stderr` at exit) in Python/NumPy: `bits = np.unpackbits(np.fromfile("spi_1M.bin", np.uint8).reshape(-1, N), axis=1, bitorder="little")`.
 - Omit `--vcd`/`--gpio-csv` and pass `--gpio-pins 4,5` alone to filter the live NDJSON `edges` stream on `stdout`.
 
 ### Virtual GPIO Expanders (`--hc595`, `--pcf8574`)

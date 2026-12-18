@@ -123,6 +123,10 @@ build/test-icache-spi: tests/test_icache_spi.c src/components/icache.c src/compo
 	@mkdir -p build
 	$(CC) $(TEST_CFLAGS) -Isrc -o $@ tests/test_icache_spi.c src/components/icache.c src/components/icache_prof.c src/components/spi0_flash.c src/components/spi_flash_chip.c src/components/gpio_export.c
 
+build/test-gpio-expander: tests/test_gpio_expander.c src/components/gpio_expander.c src/components/gpio_export.c src/emu.h
+	@mkdir -p build
+	$(CC) $(TEST_CFLAGS) -Isrc -o $@ tests/test_gpio_expander.c src/components/gpio_expander.c src/components/gpio_export.c
+
 build/test-net: tests/net.c src/net.c src/net_profile.c $(HEADERS)
 	@mkdir -p build
 	$(CC) $(TEST_CFLAGS) -Isrc -o $@ tests/net.c src/net.c src/net_profile.c
@@ -131,7 +135,7 @@ build/test-host-dns: tests/host_dns.c src/host_dns.c src/host_dns.h
 	@mkdir -p build
 	$(CC) $(TEST_CFLAGS) -Isrc -o $@ tests/host_dns.c src/host_dns.c
 
-test: $(OUT) build/test-peripherals build/test-core build/test-scheduler build/test-mac build/test-predecode build/test-watchdog build/test-i2s-slc build/test-icache build/test-icache-spi build/test-rtc build/test-spiflash build/test-chip-profile build/test-net build/test-host-dns
+test: $(OUT) build/test-peripherals build/test-core build/test-scheduler build/test-mac build/test-predecode build/test-watchdog build/test-i2s-slc build/test-icache build/test-icache-spi build/test-gpio-expander build/test-rtc build/test-spiflash build/test-chip-profile build/test-net build/test-host-dns
 	ASAN_OPTIONS=detect_leaks=0 build/test-peripherals
 	ASAN_OPTIONS=detect_leaks=0 build/test-core
 	ASAN_OPTIONS=detect_leaks=0 build/test-scheduler
@@ -141,6 +145,7 @@ test: $(OUT) build/test-peripherals build/test-core build/test-scheduler build/t
 	ASAN_OPTIONS=detect_leaks=0 build/test-i2s-slc
 	ASAN_OPTIONS=detect_leaks=0 build/test-icache
 	ASAN_OPTIONS=detect_leaks=0 build/test-icache-spi
+	ASAN_OPTIONS=detect_leaks=0 build/test-gpio-expander
 	ASAN_OPTIONS=detect_leaks=0 build/test-spiflash
 	ASAN_OPTIONS=detect_leaks=0 build/test-rtc
 	ASAN_OPTIONS=detect_leaks=0 build/test-chip-profile
