@@ -10,7 +10,7 @@
 
 #define LRU_N 16      /* [GUESS] one MTF list, "LRU k" = first k entries */
 #ifndef REPS
-#define REPS 64       /* 00XXXXXX = slot in LRU of last 64 distinct (len,dist) LZ pairs */
+#define REPS 32       /* 001XXXXX = slot in LRU of last 32 distinct (len,dist) LZ pairs; slot 0 also has run ops */
 #endif
 #define REPA (REPS > 0 ? REPS : 1)
 #define MAXD 256
@@ -72,7 +72,7 @@ static void put(int b) {
     out[nout++] = (uint8_t)b;
 }
 
-int vkz_tune_rep = 5, vkz_tune_lz = 10, vkz_tune_gap = 0;
+int vkz_tune_rep = 3, vkz_tune_lz = 10, vkz_tune_gap = 0;
 
 static int match_len(size_t i, size_t total, int d, int max) {
     int l = 0;
@@ -115,10 +115,15 @@ static void encode(size_t total) {
 #define FLUSH_LRU() do { if (nlru) { put(0xC0 | (nlru - 1)); for (int q = 0; q < nlru; q++) put(lrubuf[q]); nlru = 0; } } while (0)
 #define FLUSH_RAW() do { if (nraw) { put(0x80 | (nraw - 1)); for (int q = 0; q < nraw; q++) for (int z = 0; z < B; z++) put(rawbuf[q * B + z]); nraw = 0; } } while (0)
     while (i < total) {
-        /* best reuse slot (full len+dist pair) / explicit lz match */
+        /* slot 0 run (0000xxxx / 0001xxxx+VLQ) and best other slot (001xxxxx) */
         int bl = 0, bd = 0, bslot = -1;
         int maxl = (int)(total - i) < 65 ? (int)(total - i) : 65;
-        for (int s = 0; s < REPS; s++) {
+        size_t run0 = 0; int l0 = st.replen[0], d0 = st.rep[0];
+        if (REPS > 0) {
+            size_t pos = i;
+            while (pos + l0 <= total && (size_t)d0 <= pos && match_len(pos, total, d0, l0) == l0) { run0++; pos += l0; }
+        }
+        for (int s = 1; s < REPS; s++) {
             int d = st.rep[s], l = st.replen[s];
             if ((size_t)d > i || l > maxl || l <= bl) continue;
             if (match_len(i, total, d, l) == l) { bl = l; bd = d; bslot = s; }
@@ -130,10 +135,21 @@ static void encode(size_t total) {
             int l = match_len(i, total, d, maxl);
             if (l > ll) { ll = l; ld = d; if (l == maxl) break; }
         }
-        int use_rep = bl >= vkz_tune_rep && bl + vkz_tune_gap >= ll;
-        if (use_rep) {
+        size_t cov0 = run0 * (size_t)l0;
+        if (cov0 >= (size_t)vkz_tune_rep && cov0 >= (size_t)bl && cov0 + vkz_tune_gap >= (size_t)ll) {
             FLUSH_LRU(); FLUSH_RAW();
-            put(bslot);
+            if (run0 <= 16) put((int)run0 - 1);
+            else {
+                size_t v = run0 - 17; put(0x10 | (int)(v & 15));
+                v >>= 4;
+                do { put((int)(v & 127) | (v > 127 ? 128 : 0)); v >>= 7; } while (v);
+            }
+            i += cov0;
+            continue;
+        }
+        if (bl >= vkz_tune_rep && bl + vkz_tune_gap >= ll) {
+            FLUSH_LRU(); FLUSH_RAW();
+            put(0x20 | bslot);
             rep_front(&st, bslot, bd, bl);
             i += bl;
             continue;
@@ -203,7 +219,23 @@ static int decode(const uint8_t *in, size_t n, size_t pos, size_t *outn) {
             if ((size_t)d > nhist) return -1;
             for (int k = 0; k < len; k++) EMIT(hist + (nhist - d) * B);
             rep_front(&st, rep_find(&st, d, len), d, len);
-        } else {               /* 00XXXXXX: reuse (len,dist) of slot X */
+        } else if (x < 32) {   /* 0000xxxx / 0001xxxx+VLQ: repeat slot 0 match */
+            size_t cnt;
+            if (x < 16) cnt = (size_t)x + 1;
+            else {
+                size_t v = 0; int sh = 0, more;
+                do {
+                    if (pos >= n || sh > 56) return -1;
+                    int by = in[pos++]; v |= (size_t)(by & 127) << sh; sh += 7; more = by & 128;
+                } while (more);
+                cnt = 17 + ((v << 4) | (size_t)(x & 15));
+            }
+            int d = st.rep[0], len = st.replen[0];
+            if ((size_t)d > nhist) return -1;
+            for (size_t r = 0; r < cnt; r++)
+                for (int k = 0; k < len; k++) EMIT(hist + (nhist - d) * B);
+        } else {               /* 001xxxxx: reuse (len,dist) of slot X */
+            x &= 31;
             if (x >= REPS) return -1;
             int d = st.rep[x], len = st.replen[x];
             if ((size_t)d > nhist) return -1;

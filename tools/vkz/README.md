@@ -9,6 +9,7 @@ emulator. Input is the bit-packed `--gpio-raw` file (N bytes per 8-sample block)
 
 Encoder tuning: `--rep N` / `--lz N` = minimum length for slot reuse / explicit LZ,
 `--gap N` = prefer reuse unless explicit LZ is more than N longer.
+Slot count: `-DREPS=n` at compile time (default 32).
 
 ## Interpretation (guesses where the spec was open)
 
@@ -22,8 +23,12 @@ Encoder tuning: `--rep N` / `--lz N` = minimum length for slot reuse / explicit 
 - `11xxxxxx`: xxxxxx+1 packed LRU bytes follow (1..64), each yielding 1..6 symbols.
 - `01LLLLLL DDDDDDDD`: copy L+2 symbols (2..65) from D+1 (1..256) symbols back,
   overlap allowed.
-- `00XXXXXX`: reuse slot X of an LRU of the last 64 distinct (length, distance) pairs
-  used by LZ / reuse ops; copies that whole earlier match. Used slot moves to front.
+- Slot LRU: last 32 distinct (length, distance) pairs used by any LZ / reuse op;
+  slot 0 = most recent. Used slot moves to front.
+- `0000xxxx`: repeat the slot 0 match xxxx+1 times (1..16).
+- `0001xxxx` + VLQ: repeat slot 0 match 17 + (v<<4 | xxxx) times, v = LEB128 (7 bits
+  per byte, LSB first, high bit = more) read from the following bytes.
+- `001xxxxx`: reuse slot x (0..31) once; it moves to front.
 - Stream ends at end of file; the decoder emits whole frames, the raw writer pads
   the final 8-sample block with zeros.
 
