@@ -101,6 +101,11 @@ static int mmio_st32(uint32_t a, uint32_t v)
     return 0;
 }
 
+// Real ESP8266: IRAM (0x40100000..) and the flash cache window (0x40200000..) only support 32-bit
+// transfers; l8ui/l16ui/l16si/s8i/s16i there raise LoadStoreError (EXCCAUSE 3). Opt-in via --strict-non32.
+static inline int non32_region(uint32_t a) { return a - IRAM_BASE < IRAM_SIZE || a - FLASHMAP_BASE < FLASHMAP_SIZE; }
+#define NON32_CHECK(a) do { if (E.strict_non32 && non32_region(a)) fault(EXC_LOADSTORE_ERR, (a)); } while (0)
+
 static int is_mmio(uint32_t a) { return a - PERI_BASE < PERI_SIZE || a - DPORT_BASE < DPORT_SIZE; }
 
 uint32_t mem_ld32(uint32_t a)
@@ -114,6 +119,7 @@ uint32_t mem_ld32(uint32_t a)
 uint32_t mem_ld16(uint32_t a)
 {
     int ok; uint32_t v;
+    NON32_CHECK(a);
     if (is_mmio(a)) { v = mmio_ld32(a & ~3u, &ok); v >>= (a & 2) * 8; }
     else { uint8_t lo = (uint8_t)mmio_ld32(a, &ok); if (!ok) fault(load_fault_cause(a), a); uint8_t hi = (uint8_t)mmio_ld32(a + 1, &ok); v = lo | (hi << 8); }
     if (!ok) fault(load_fault_cause(a), a);
@@ -123,6 +129,7 @@ uint32_t mem_ld16(uint32_t a)
 uint32_t mem_ld8(uint32_t a)
 {
     int ok; uint32_t v;
+    NON32_CHECK(a);
     if (is_mmio(a)) { v = mmio_ld32(a & ~3u, &ok) >> ((a & 3) * 8); }
     else v = mmio_ld32(a, &ok);
     if (!ok) fault(load_fault_cause(a), a);
@@ -137,6 +144,7 @@ void mem_st32(uint32_t a, uint32_t v)
 
 static void st_sub(uint32_t a, uint32_t v, int bytes)
 {
+    NON32_CHECK(a);
     if (is_mmio(a)) {
         uint32_t al = a & ~3u, sh = (a & 3) * 8, mask = (bytes == 1 ? 0xFFu : 0xFFFFu) << sh;
         int ok; uint32_t old = mmio_ld32(al, &ok);

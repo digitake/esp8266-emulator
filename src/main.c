@@ -1993,6 +1993,7 @@ static void usage_exit(int code)
         "  --mmiotrace LO:HI      log MMIO accesses in hex address range LO:HI\n"
         "  --watch ADDR[=NAME]    watch execution at ADDR (optional label NAME)\n"
         "  --trace                enable instruction trace output\n"
+        "  --strict-non32         8/16-bit loads/stores to IRAM or flash raise EXCCAUSE 3 (LoadStoreError) like real silicon\n"
         "  --no-stdin             do not read commands\n"
         "  --quiet                no event stream (stderr summary only)\n"
         "  --strict               stop at the first unimplemented ROM entry\n"
@@ -2174,6 +2175,7 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--quiet")) quiet = 1;
         else if (!strcmp(a, "--strict")) E.strict = true;
         else if (!strcmp(a, "--trace")) E.trace = true;
+        else if (!strcmp(a, "--strict-non32")) E.strict_non32 = true;
         else if (!strcmp(a, "--help") || !strcmp(a, "-h")) { usage_exit(0); }
         else usage();
     }

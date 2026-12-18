@@ -1,6 +1,6 @@
 # Code Map (`docs/MAP.md`)
 
-Generated 2026-12-18 05:26 UTC by `tools/gen_code_map.py` (fingerprint `17e6bc8b44e2`). Read this first, then open only the target file or line range.
+Generated 2026-12-18 12:01 UTC by `tools/gen_code_map.py` (fingerprint `7fed04754b09`). Read this first, then open only the target file or line range.
 
 ## Architecture (1 paragraph)
 
@@ -33,14 +33,15 @@ Generated 2026-12-18 05:26 UTC by `tools/gen_code_map.py` (fingerprint `17e6bc8b
 | File | Lines | KB | Purpose |
 | --- | ---: | ---: | --- |
 | `.github/workflows/wasm-pages.yml` | 72 | 1.9 | CI build & deploy to GitHub Pages (build/site + esp-emu). |
-| `Makefile` | 166 | 9.3 | Native (make, make gui, make network), check, and WASM (make wasm) build. |
+| `Makefile` | 179 | 10.3 | Native (make, make gui, make network), check, and WASM (make wasm) build. |
 | `examples/tft_scroller/TFT_eSPI.h` | 69 | 3.0 | Test / example / support file. |
 | `examples/tft_scroller/build.sh` | 18 | 1.4 | Test / example / support file. |
 | `examples/tft_scroller/main_scroller.cpp` | 9 | 0.3 | Test / example / support file. |
 | `gui/esp32_worker.js` | 849 | 27.0 | ESM worker bridging Espressif esp-emu WASM co-sim (SSD1306/TFT/modules). |
 | `gui/flasher.html` | 1684 | 64.3 | Web Serial ROM-SLIP flasher (synced from Minespclone). |
-| `gui/index.html` | 2976 | 160.7 | Zero-build SPA web UI (ESP8266/ESP32 switch, TFT/OLED, Signals/LA, console). |
+| `gui/index.html` | 3025 | 163.4 | Zero-build SPA web UI (ESP8266/ESP32 switch, TFT/OLED, Signals/LA, console). |
 | `gui/server.py` | 1112 | 50.4 | Zero-dep Python stdlib HTTP/SSE server for native CLI. |
+| `gui/vkz_api.js` | 55 | 3.2 | Test / example / support file. |
 | `gui/wasm_jit.js` | 1373 | 61.6 | Test / example / support file. |
 | `gui/wasm_worker.js` | 468 | 14.0 | Web worker for native ESP8266 WASM build. |
 | `scripts/build_reference.py` | 314 | 13.7 | Test / example / support file. |
@@ -67,8 +68,8 @@ Generated 2026-12-18 05:26 UTC by `tools/gen_code_map.py` (fingerprint `17e6bc8b
 | `src/components/gpio.h` | 22 | 1.1 | GPIO component hooks. |
 | `src/components/gpio_expander.c` | 342 | 10.8 | Test / example / support file. |
 | `src/components/gpio_expander.h` | 49 | 1.9 | Test / example / support file. |
-| `src/components/gpio_export.c` | 488 | 16.4 | Test / example / support file. |
-| `src/components/gpio_export.h` | 48 | 2.5 | Test / example / support file. |
+| `src/components/gpio_export.c` | 590 | 21.7 | Test / example / support file. |
+| `src/components/gpio_export.h` | 53 | 2.8 | Test / example / support file. |
 | `src/components/hspi.c` | 207 | 9.2 | SPI1 master (MOSI/MISO, DOUTDIN, dual/quad, SPI_FWRITE_DUAL, clock timing). |
 | `src/components/hspi.h` | 12 | 0.5 | HSPI component hooks. |
 | `src/components/i2s_slc.c` | 394 | 13.8 | I2S + SLC DMA (128-word FIFOs, descriptor chains, INUM_SLC). |
@@ -94,6 +95,10 @@ Generated 2026-12-18 05:26 UTC by `tools/gen_code_map.py` (fingerprint `17e6bc8b
 | `src/components/timers.h` | 9 | 0.3 | Timer component hooks. |
 | `src/components/uart.c` | 320 | 13.8 | UART0/1 timing, 128B FIFOs, loopback, errors, break, autobaud. |
 | `src/components/uart.h` | 10 | 0.5 | UART component hooks. |
+| `src/components/vkz.c` | 600 | 26.2 | Test / example / support file. |
+| `src/components/vkz.h` | 34 | 2.6 | Test / example / support file. |
+| `src/components/vkz_vcd.c` | 230 | 10.8 | Test / example / support file. |
+| `src/components/vkz_vcd.h` | 15 | 0.8 | Test / example / support file. |
 | `src/components/wasm_jit_bridge.c` | 169 | 6.3 | Test / example / support file. |
 | `src/components/wasm_jit_bridge.h` | 53 | 1.6 | Test / example / support file. |
 | `src/components/watchdog.c` | 89 | 2.4 | Hardware WDT. |
@@ -101,22 +106,23 @@ Generated 2026-12-18 05:26 UTC by `tools/gen_code_map.py` (fingerprint `17e6bc8b
 | `src/cpu.c` | 970 | 40.8 | Xtensa LX106 interpreter, disassembler, breakpoints, PC profiler. |
 | `src/crypto.c` | 195 | 8.6 | Minimal crypto stubs for SDK Wi-Fi/TLS. |
 | `src/crypto.h` | 15 | 1.0 | Test / example / support file. |
-| `src/emu.h` | 451 | 20.1 | Public structs & C API (CPU, SoC, displays, buzzers, LA, console, debugger). |
+| `src/emu.h` | 452 | 20.2 | Public structs & C API (CPU, SoC, displays, buzzers, LA, console, debugger). |
 | `src/gui_sdl.c` | 3988 | 192.6 | Native SDL2 GUI, audio mixer, 9-tab debugger, serial KB/mouse capture. |
 | `src/host_dns.c` | 313 | 10.7 | Local DNS responder for virtual network. |
 | `src/host_dns.h` | 19 | 0.9 | Local DNS API. |
 | `src/host_net.c` | 245 | 8.1 | libslirp host networking backend. |
 | `src/host_net.h` | 10 | 0.4 | Host networking API. |
-| `src/main.c` | 2489 | 104.7 | CLI runner, stdin cmd loop, JSON events (disp/buzz/la/pins), SDL2 host loop. |
+| `src/main.c` | 2512 | 106.5 | CLI runner, stdin cmd loop, JSON events (disp/buzz/la/pins), SDL2 host loop. |
 | `src/net.c` | 355 | 15.3 | Virtual Wi-Fi/net stack glue. |
 | `src/net.h` | 48 | 1.9 | Virtual net stack API. |
 | `src/net_profile.c` | 296 | 13.4 | Network profile loader. |
 | `src/net_profile.h` | 18 | 0.6 | Network profile API. |
 | `src/rom.c` | 976 | 40.5 | ROM HLE routines (Cache_Read_*, _UserExceptionVector, Flash/UART helpers). |
-| `src/soc.c` | 360 | 12.7 | Memory map, MMIO dispatch, event scheduler, reset/power-on only. |
+| `src/soc.c` | 368 | 13.2 | Memory map, MMIO dispatch, event scheduler, reset/power-on only. |
 | `src/soc_internal.h` | 15 | 0.8 | Internal SoC backing arrays/helpers shared with components. |
+| `src/vkz_wasm.c` | 50 | 1.9 | Test / example / support file. |
 | `tests/chip_profile.c` | 84 | 3.2 | Test / example / support file. |
-| `tests/core.c` | 242 | 12.2 | Test / example / support file. |
+| `tests/core.c` | 268 | 13.7 | Test / example / support file. |
 | `tests/host_dns.c` | 288 | 11.0 | Test / example / support file. |
 | `tests/host_net.c` | 61 | 1.9 | Test / example / support file. |
 | `tests/i2s_slc.c` | 164 | 6.9 | Test / example / support file. |

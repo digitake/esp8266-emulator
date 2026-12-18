@@ -788,6 +788,7 @@ options at the end of this table are accepted as well.
 | `--calltrace FROM:TO` | none | Log calls between two emulated times in µs to stderr |
 | `--mmiotrace LO:HI` | none | Log peripheral register accesses in a hex address range to stderr |
 | `--trace` | off | Verbose exception and interrupt logging |
+| `--strict-non32` | off | 8/16-bit loads and stores to IRAM or the flash cache window raise EXCCAUSE 3 (LoadStoreError) like real silicon; catches code that needs the Arduino/SDK non-32-bit handler |
 | `--profile FILE` | none | Write a sampled PC histogram at exit |
 | `--net-profile FILE`, `--net-forward`, `--net-host`, `--net-local`, `--net-capture` | none | [Virtual network](#virtual-network-experimental); `build/esp8266emu-net` only |
 
