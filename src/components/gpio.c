@@ -5,6 +5,7 @@
 #include "components/ssd1306.h"
 #include "components/buzzer.h"
 #include "components/logic_analyzer.h"
+#include "components/gpio_expander.h"
 
 // ---------------------------------------------------------------- GPIO
 uint32_t gpio_out, gpio_en, gpio_status, gpio_pin[16];
@@ -118,6 +119,7 @@ void gpio_eval(void)
     soc_bitbang_spi_step();
     soc_buzzer_step(level_now);
     soc_la_step(level_now, changed);
+    soc_gpio_expander_step();
 }
 
 int soc_get_input(int pin)
@@ -174,6 +176,7 @@ void gpio_write(uint32_t off, uint32_t v)
 // blocks in their reset state).
 void gpio_reset(void)
 {
+    soc_gpio_expander_reset();
     gpio_out = gpio_en = gpio_status = 0;
     memset(gpio_pin, 0, sizeof gpio_pin);
     sd_ref = 0;

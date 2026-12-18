@@ -518,6 +518,8 @@ class Emulator:
                 self._publish(gen, e, key='disp')
             elif t == 'buzz':
                 self._publish(gen, e, key='buzz')
+            elif t == 'extgpio':
+                self._publish(gen, e, key='extgpio')
             elif t == 'la':
                 self._publish(gen, e, key='la')
             elif t == 'halt':
@@ -909,6 +911,26 @@ def make_handler(hub, emu, port, workdir):
             sub = str(c.get('sub', '')).strip()
             if sub in ('pins', 'serial', 'buzz', 'net', 'all'):
                 return emu.send(f'watch {sub} {1 if c.get("on") else 0}')
+        elif cmd == 'hc595':
+            bus = 'hspi' if str(c.get('bus', 'spi')).lower() == 'hspi' else 'spi'
+            return emu.send('hc595 %d %s %d %d %d %d %d' % (
+                1 if c.get('enabled') else 0, bus,
+                int(c.get('data', 13)), int(c.get('clk', 14)),
+                int(c.get('latch', 15)), int(c.get('oe', -1)),
+                max(1, min(4, int(c.get('count', 1))))))
+        elif cmd == 'pcf8574':
+            return emu.send('pcf8574 %d %d %d 0x%02x' % (
+                1 if c.get('enabled') else 0,
+                int(c.get('sda', 4)), int(c.get('scl', 5)),
+                int(c.get('addr', 0x20)) & 0x7f))
+        elif cmd == 'pcf_in':
+            pin = int(c.get('pin', -1))
+            if 0 <= pin <= 7:
+                lv = c.get('level', -1)
+                lvs = 'z' if (lv is None or lv == 'z' or (isinstance(lv, int) and lv < 0)) else ('1' if lv else '0')
+                return emu.send(f'pcf_in {pin} {lvs}')
+        elif cmd == 'extgpio_snap':
+            return emu.send('extgpio_snap')
         elif cmd == 'buzzer':
             idx = int(c.get('idx', 0))
             if 0 <= idx < 4:
