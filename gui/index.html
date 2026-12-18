@@ -395,6 +395,7 @@ main { display: flex; flex-direction: row; gap: 0; padding: 10px 14px 14px; flex
             <option value="st7735">ST7735</option>
             <option value="st7789">ST7789</option>
             <option value="ili9341">ILI9341</option>
+            <option value="ili9488">ILI9488</option>
           </select>
           <select id="stBus" title="Bus mode"><option value="0">HSPI</option><option value="1">BitBang</option></select>
           <select id="stRes" title="Resolution">
@@ -412,6 +413,8 @@ main { display: flex; flex-direction: row; gap: 0; padding: 10px 14px 14px; flex
             <option value="320x170">320×170</option>
             <option value="172x320">172×320</option>
             <option value="320x172">320×172</option>
+            <option value="320x480">320×480</option>
+            <option value="480x320">480×320</option>
           </select>
           <select id="stVariant" title="TFT panel variant (RAM col/row offsets, BGR &amp; IPS inversion)">
             <optgroup label="ST7735">
@@ -432,6 +435,10 @@ main { display: flex; flex-direction: row; gap: 0; padding: 10px 14px 14px; flex
             <optgroup label="ILI9341">
               <option value="ili9341_240x320">ILI9341 2.4″/2.8″ 240×320 (0,0 BGR)</option>
               <option value="ili9341_320x240">ILI9341 320×240 Landscape (0,0 BGR)</option>
+            </optgroup>
+            <optgroup label="ILI9488">
+              <option value="ili9488_320x480">ILI9488 3.5″/4.0″ 320×480 (0,0 BGR)</option>
+              <option value="ili9488_480x320">ILI9488 480×320 Landscape (0,0 BGR)</option>
             </optgroup>
             <option value="custom">Custom offset…</option>
           </select>
@@ -1645,12 +1652,59 @@ const TFT_VARIANTS = {
   st7789_172x320:  { ctrl: 'st7789',  res: '172x320', xOff: 34, yOff: 0,  bgr: false, inv: true  },
   ili9341_240x320: { ctrl: 'ili9341', res: '240x320', xOff: 0,  yOff: 0,  bgr: true,  inv: false },
   ili9341_320x240: { ctrl: 'ili9341', res: '320x240', xOff: 0,  yOff: 0,  bgr: true,  inv: false },
+  ili9488_320x480: { ctrl: 'ili9488', res: '320x480', xOff: 0,  yOff: 0,  bgr: true,  inv: false },
+  ili9488_480x320: { ctrl: 'ili9488', res: '480x320', xOff: 0,  yOff: 0,  bgr: true,  inv: false },
+};
+const TFT_CTRL_RES = {
+  st7735:  ['160x128', '128x128', '128x160', '160x80', '80x160'],
+  st7789:  ['240x320', '320x240', '240x240', '135x240', '240x135', '170x320', '320x170', '172x320', '320x172'],
+  ili9341: ['240x320', '320x240'],
+  ili9488: ['320x480', '480x320'],
 };
 const TFT_CTRL_DEFAULT = {
   st7735: 'st7735_generic',
   st7789: 'st7789_240x320',
   ili9341: 'ili9341_240x320',
+  ili9488: 'ili9488_320x480',
 };
+const _allStResOpts = $('stRes') ? Array.from($('stRes').options).map(o => ({ v: o.value, t: o.textContent })) : [];
+const _allStVarGroups = $('stVariant') ? Array.from($('stVariant').querySelectorAll('optgroup')).map(g => ({
+  label: g.label,
+  ctrl: g.label.split(' ')[0].toLowerCase(),
+  opts: Array.from(g.querySelectorAll('option')).map(o => ({ v: o.value, t: o.textContent })),
+})) : [];
+function filterTftDropdowns(ctrl) {
+  const allowed = TFT_CTRL_RES[ctrl] || TFT_CTRL_RES.st7735;
+  if ($('stRes')) {
+    const prev = $('stRes').value;
+    $('stRes').innerHTML = '';
+    for (const o of _allStResOpts) {
+      if (allowed.includes(o.v)) {
+        const el = document.createElement('option');
+        el.value = o.v; el.textContent = o.t;
+        $('stRes').appendChild(el);
+      }
+    }
+    $('stRes').value = allowed.includes(prev) ? prev : allowed[0];
+  }
+  if ($('stVariant')) {
+    const prev = $('stVariant').value;
+    $('stVariant').innerHTML = '';
+    const grp = _allStVarGroups.find(g => g.ctrl === ctrl);
+    if (grp) {
+      for (const o of grp.opts) {
+        const el = document.createElement('option');
+        el.value = o.v; el.textContent = o.t;
+        $('stVariant').appendChild(el);
+      }
+    }
+    const cust = document.createElement('option');
+    cust.value = 'custom'; cust.textContent = 'Custom offset…';
+    $('stVariant').appendChild(cust);
+    const hasPrev = Array.from($('stVariant').options).some(o => o.value === prev);
+    $('stVariant').value = hasPrev ? prev : (TFT_CTRL_DEFAULT[ctrl] || 'custom');
+  }
+}
 function syncSt7735() {
   const [w, h] = $('stRes').value.split('x').map(Number);
   const en = $('stEn').checked;
@@ -1683,8 +1737,11 @@ function applyTftVariantPreset(key) {
   if ((w >= 240 || h >= 240) && stZoom > 2) stZoom = 1;
 }
 if ($('stCtrl')) {
+  filterTftDropdowns($('stCtrl').value);
   $('stCtrl').onchange = () => {
-    const defKey = TFT_CTRL_DEFAULT[$('stCtrl').value];
+    const ctrl = $('stCtrl').value;
+    filterTftDropdowns(ctrl);
+    const defKey = TFT_CTRL_DEFAULT[ctrl];
     if (defKey && $('stVariant')) {
       $('stVariant').value = defKey;
       applyTftVariantPreset(defKey);

@@ -294,7 +294,7 @@ const st = {
   panelBgr: false, // native panel BGR order (true on ST7735 Green/Mini & ILI9341)
   panelInv: false, // native IPS inversion (true on ST7789 IPS where INVON 0x21 = normal)
   dispOn: true,
-  fb: new Uint16Array(320 * 320),
+  fb: new Uint16Array(480 * 480),
   curCmd: 0,
   args: [],
   x0: 0, x1: 127,
@@ -815,7 +815,11 @@ self.onmessage = async (ev) => {
       } else if (c.cmd === 'st7735') {
         const changed = (st.enabled !== !!c.enabled) || (st.cs !== (c.cs | 0)) || (st.dc !== (c.dc | 0));
         st.enabled = !!c.enabled;
-        if (c.controller) st.controller = String(c.controller);
+        if (c.controller) {
+          st.controller = String(c.controller);
+          // ILI9488 4-wire SPI defaults to 18-bit RGB666 (overridable via COLMOD 0x3A)
+          st.colmod = (st.controller === 'ili9488') ? 0x06 : 0x05;
+        }
         if (c.cs != null) st.cs = c.cs | 0;
         if (c.dc != null) st.dc = c.dc | 0;
         if (c.sck != null) st.sck = c.sck | 0;

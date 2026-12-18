@@ -319,7 +319,7 @@ async function handleCmd(c) {
       break;
     }
     case 'st7735': {
-      const ctrlIdx = c.controller === 'st7789' ? 1 : (c.controller === 'ili9341' ? 2 : 0);
+      const ctrlIdx = c.controller === 'st7789' ? 1 : (c.controller === 'ili9341' ? 2 : (c.controller === 'ili9488' ? 3 : 0));
       sendCCommand(
         `st7735 ${c.enabled ? 1 : 0} ${c.bus | 0} ${c.dc | 0} ${c.cs | 0} ` +
         `${c.mosi == null ? 13 : (c.mosi | 0)} ${c.sck == null ? 14 : (c.sck | 0)} ` +

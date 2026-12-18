@@ -5,13 +5,14 @@
 #include <stdint.h>
 
 // Dedicated MIPI DBI Type C SPI TFT component: ST7735 / ST7789 / ILI9341
-#define TFT_MAX_W 320
-#define TFT_MAX_H 320
+#define TFT_MAX_W 480
+#define TFT_MAX_H 480
 
 enum {
     TFT_CTRL_ST7735  = 0,
     TFT_CTRL_ST7789  = 1,
     TFT_CTRL_ILI9341 = 2,
+    TFT_CTRL_ILI9488 = 3,
 };
 
 // Bus integration hooks called from soc.c (HSPI and bit-banged SPI)
