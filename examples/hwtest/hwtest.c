@@ -73,7 +73,7 @@ static void set_clock(uint32_t mhz)
 static void init(void)
 {
     REG(WDT_CTL) &= ~1u;                                  // hardware watchdog off
-    if (TEST < 7) set_clock(MHZ);                         // the sweep images need the 52 MHz reset state
+    if (TEST < 7 || (TEST >= 9 && TEST != 14)) set_clock(MHZ);   // the sweep images (7, 8, 14) need the 52 MHz reset state
     pin_gpio_out(SYNC);
     pin_gpio_out(SIG);
     lo(SYNC); lo(SIG);
@@ -252,6 +252,33 @@ static void body9(void)
     REG(SIGMA_DELTA) = 0;
     REG(GPIO_PIN(SIG)) &= ~1u;
     lo(SIG);
+}
+#endif
+
+// ---- TEST 13: sigma-delta matrix at the build's CPU clock (52/80/160 builds): prescaler x target. Step = SYNC dip + 100 us pulse, then 3 ms.
+//  A: targets 64/128/192 at prescalers 255,128,64,32,16,8,4,2,1,0 (30 steps); B: targets 1,2,3,4,8,16,32,96,127,129,160,224,240,254,255 at prescaler 63.
+// ---- TEST 14: sigma-delta at every CPU/APB clock step (52, 80, 115, 160, 173, 231, 320 MHz): step j announced by j+1 pulses of 200 us on GPIO5,
+//  then (prescaler,target) = (255,64), (63,128), (15,192), 3 ms each, then GPIO5 low; software reset after the last step.
+#if TEST == 13 || TEST == 14
+static void sd_step(uint32_t pre, uint32_t t, uint32_t us)
+{
+    lo(SYNC); delay_us(50); hi(SYNC); delay_us(100); lo(SYNC); delay_us(50); hi(SYNC);
+    REG(SIGMA_DELTA) = (1u << 16) | (pre << 8) | t;
+    delay_us(us);
+}
+static void sd_begin(void) { REG(GPIO_PIN(SIG)) |= 1u; }
+static void sd_end(void) { REG(SIGMA_DELTA) = 0; REG(GPIO_PIN(SIG)) &= ~1u; lo(SIG); }
+#endif
+#if TEST == 13
+static void body13(void)
+{
+    static const uint16_t pres[] = { 255, 128, 64, 32, 16, 8, 4, 2, 1, 0 };
+    static const uint8_t tg[] = { 1, 2, 3, 4, 8, 16, 32, 96, 127, 129, 160, 224, 240, 254, 255 };
+    sd_begin();
+    for (unsigned i = 0; i < sizeof pres / sizeof *pres; i++)
+        for (uint32_t t = 64; t <= 192; t += 64) sd_step(pres[i], t, 3000);
+    for (unsigned i = 0; i < sizeof tg; i++) sd_step(63, tg[i], 3000);
+    sd_end();
 }
 #endif
 
@@ -468,6 +495,19 @@ void __attribute__((section(".entry"), noreturn)) entry(void)
             uint32_t w = round >= 4 ? 500 : 200;
             for (int i = 0; i <= idx; i++) { hi(SYNC); delay_us(w); lo(SYNC); delay_us(w); }
             RUN(1); RUN(2); RUN(3); RUN(4); RUN(5); RUN(6);
+            delay_ms(20);
+        }
+        software_reset();
+#elif TEST == 14
+        for (int j = 0; j < 7; j++) {
+            set_clock_idx(j);
+            delay_ms(1);
+            for (int i = 0; i <= j; i++) { hi(SYNC); delay_us(200); lo(SYNC); delay_us(200); }
+            hi(SYNC); delay_cyc(cpu_mhz * 1000u); lo(SYNC); delay_us(500);       // calibration pulse for this clock
+            sd_begin();
+            sd_step(255, 64, 3000); sd_step(63, 128, 3000); sd_step(15, 192, 3000);
+            sd_end();
+            lo(SYNC);
             delay_ms(20);
         }
         software_reset();
