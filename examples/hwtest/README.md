@@ -26,6 +26,14 @@ non-overclocked settings of cnlohr/nosdk8266, whose README lists 115/173/189/231
 then does a software reset to get back to 52 MHz. Clock step j (1 = 52, 2 = 80, 3 = 160) is announced by j long (200 us) pulses on GPIO5, then the
 usual k-short-pulse test markers. The 1 ms calibration pulse in every frame shows the real CPU clock at that step.
 
+`hwtest8.bin` is the stress sweep: four rounds of the safe clocks (52, 80, 160 MHz), then one low-to-high ramp through every bootable setting from
+the nosdk8266 table (52, 80, 115, 160, 173, 231, 320 MHz; 189 and 346 are left out: "frequently will not boot" / no register values), then a software
+reset, and it starts over (the round counter lives in RTC user memory, so a power cycle restarts at round 0). Clock step i (1-based table index:
+1 = 52, 2 = 80, 3 = 115, 4 = 160, 5 = 173, 6 = 231, 7 = 320) is announced by i pulses on GPIO5, 200 us wide in the safe rounds and 500 us wide in the ramp.
+Every frame still has the 1 ms calibration pulse. Peripheral clock assumed per step is from the nosdk8266 README (115 -> APB 115, 173 -> 173, 231 -> 115,
+320 -> 80; Minespclone's own table uses 160 for 320), so a wrong UART/SPI timing at a step shows which assumption is off. If the board hangs at a step
+(nosdk8266 says 173+ MHz may need a >0.2 s power-off to boot), power-cycle it; the last announced step is the one that failed.
+
 Notes
 - Test 3 runs the 10 and 20 MHz steps too; at 24 MHz capture they are too coarse to decode, treat them as a check that the clock exists.
 - The emulator does not yet drive HSPI CLK/MOSI/CS pin waveforms (it decodes bytes only), so test 3 is mainly a reference for what real hardware does.

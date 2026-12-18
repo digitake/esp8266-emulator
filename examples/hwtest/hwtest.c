@@ -49,20 +49,30 @@ static const uint8_t iomux_off[16] = { 0x34, 0x18, 0x38, 0x14, 0x3C, 0x40, 0x1C,
 static void pin_func(int pin, int func) { REG(IOMUX(iomux_off[pin])) = ((func & 3) << 4) | ((func & 4) << 6); }
 static void pin_gpio_out(int pin) { pin_func(pin, (pin == 0 || pin == 2 || pin == 4 || pin == 5) ? 0 : 3); REG(GPIO_EN_W1TS) = 1u << pin; }
 
-// 52: nothing to do (only valid straight after reset). 80 / 160: PLL as in cnlohr/nosdk8266; 160 doubles the CPU only (DPORT bit 0).
+// Clock table after cnlohr/nosdk8266 (nosdk_boot.c / README): PLL register 2 value, DPORT CLK_CTL bit 0 (CPU x2), APB MHz.
+// 52 is only valid straight after reset (PLL untouched). 115/173/231/320 are the README's overclock settings.
+static const struct { uint16_t cpu, apb; uint8_t reg1, reg2, x2; } clocks[] = {
+    {  52,  52, 0x00, 0x00, 0 }, {  80,  80, 0x88, 0x91, 0 }, { 115, 115, 0x88, 0x11, 0 }, { 160,  80, 0x88, 0x91, 1 },
+    { 173, 173, 0x88, 0xA1, 0 }, { 231, 115, 0x88, 0x11, 1 }, { 320,  80, 0xC8, 0x91, 1 },
+};
+static void set_clock_idx(int i)
+{
+    if (i == 0) { cpu_mhz = apb_mhz = 52; return; }
+    REG(DPORT_CLKCTL) &= ~1u;                             // PLL changes with the x2 bit cleared, then x2 on top
+    rom_i2c_writeReg(103, 4, 1, clocks[i].reg1);
+    rom_i2c_writeReg(103, 4, 2, clocks[i].reg2);
+    if (clocks[i].x2) REG(DPORT_CLKCTL) |= 1u;
+    cpu_mhz = clocks[i].cpu; apb_mhz = clocks[i].apb;
+}
 static void set_clock(uint32_t mhz)
 {
-    if (mhz == 52) { cpu_mhz = apb_mhz = 52; return; }
-    rom_i2c_writeReg(103, 4, 1, 0x88);
-    rom_i2c_writeReg(103, 4, 2, 0x91);
-    if (mhz == 160) REG(DPORT_CLKCTL) |= 1u; else REG(DPORT_CLKCTL) &= ~1u;
-    cpu_mhz = mhz; apb_mhz = 80;
+    for (int i = 0; i < 7; i++) if (clocks[i].cpu == mhz) { set_clock_idx(i); return; }
 }
 
 static void init(void)
 {
     REG(WDT_CTL) &= ~1u;                                  // hardware watchdog off
-    set_clock(MHZ);
+    if (TEST < 7) set_clock(MHZ);                         // the sweep images need the 52 MHz reset state
     pin_gpio_out(SYNC);
     pin_gpio_out(SIG);
     lo(SYNC); lo(SIG);
@@ -73,7 +83,7 @@ static void frame_end(void) { lo(SYNC); }
 
 // ---- TEST 1: GPIO timing. GPIO4 square waves from 100 us down to the fastest the CPU can write, then a binary
 // counter on GPIO4,12,13,14,15 stepping every 10 us.
-#if TEST == 1 || TEST == 0 || TEST == 7
+#if TEST == 1 || TEST == 0 || TEST == 7 || TEST == 8
 static void body1(void)
 {
     static const uint32_t half_us[] = { 100, 10, 1 };
@@ -97,7 +107,7 @@ static void body1(void)
 #endif
 
 // ---- TEST 2: UART TX. UART0 on GPIO1, UART1 on GPIO2. Several baud rates and frame formats.
-#if TEST == 2 || TEST == 0 || TEST == 7
+#if TEST == 2 || TEST == 0 || TEST == 7 || TEST == 8
 #define BAUD(b) ((apb_mhz * 1000000u) / (b))              // CLKDIV for a baud rate
 static void uart_send(uint32_t base, uint32_t div, uint32_t conf0, const uint8_t *s, int n)
 {
@@ -136,7 +146,7 @@ static void body2(void)
 #endif
 
 // ---- TEST 3: HSPI master on GPIO14 (CLK), 13 (MOSI), 12 (MISO), 15 (CS). Clock rates, modes, command/address/data.
-#if TEST == 3 || TEST == 0 || TEST == 7
+#if TEST == 3 || TEST == 0 || TEST == 7 || TEST == 8
 static void spi_clock(uint32_t pre, uint32_t n)           // SCLK = 80 MHz / (pre * n)
 {
     REG(SPI1 + 0x18) = ((pre - 1) << 18) | ((n - 1) << 12) | (((n >> 1) - 1) << 6) | (n - 1);
@@ -195,7 +205,7 @@ static void body3(void)
 #endif
 
 // ---- TEST 4: sigma-delta modulator on GPIO4: targets -128..127 at modulator clocks 80 MHz/(prescaler+1).
-#if TEST == 4 || TEST == 0 || TEST == 7
+#if TEST == 4 || TEST == 0 || TEST == 7 || TEST == 8
 static void body4(void)
 {
     static const struct { uint32_t pre; int8_t t; } steps[] = {
@@ -214,7 +224,7 @@ static void body4(void)
 #endif
 
 // ---- TEST 5: FRC1/FRC2 timer counting rates. GPIO4 toggles every 1000 timer counts, polling the counter.
-#if TEST == 5 || TEST == 0 || TEST == 7
+#if TEST == 5 || TEST == 0 || TEST == 7 || TEST == 8
 static void frc2_run(uint32_t ctrl, int toggles)
 {
     REG(FRC2 + 0x08) = 0;                                 // stop
@@ -253,7 +263,7 @@ static void body5(void)
 
 // ---- TEST 6: instruction cache. The same toggling code runs from IRAM, then from flash (cold, then warm cache).
 // 1500 toggle pairs = ~9 KB of straight-line code, so every 32-byte cache line it crosses is a visible miss.
-#if TEST == 6 || TEST == 0 || TEST == 7
+#if TEST == 6 || TEST == 0 || TEST == 7 || TEST == 8
 #define T1  "s32i %0, %1, 0\n"
 #define T2  "s32i %2, %1, 4\n"
 #define P4  T1 T2 T1 T2
@@ -289,7 +299,27 @@ void __attribute__((section(".entry"), noreturn)) entry(void)
     init();
     for (;;) {
 #define RUN(k) do { for (int i = 0; i < (k); i++) { hi(SYNC); delay_us(20); lo(SYNC); delay_us(20); } frame_start(); body##k(); frame_end(); delay_ms(20); } while (0)
-#if TEST == 7
+#if TEST == 8
+        // Stress sweep (survives its own resets with a counter in RTC user memory): 4 rounds of the safe clocks 52/80/160 MHz, then
+        // one low-to-high ramp through every clock in the table (52, 80, 115, 160, 173, 231, 320), then a reset and the cycle starts again.
+        // Clock step i (1-based index into the table) is announced by i pulses on GPIO5: 200 us wide in the safe rounds, 500 us in the ramp.
+        volatile uint32_t *rtc = (volatile uint32_t *)0x60001200;
+        if (rtc[0] != 0xC10C5EE9u) { rtc[0] = 0xC10C5EE9u; rtc[1] = 0; }
+        uint32_t round = rtc[1];
+        rtc[1] = round >= 4 ? 0 : round + 1;
+        static const uint8_t safe[3] = { 0, 1, 3 };
+        int n = round >= 4 ? 7 : 3;
+        for (int j = 0; j < n; j++) {
+            int idx = round >= 4 ? j : safe[j];
+            set_clock_idx(idx);
+            delay_ms(1);
+            uint32_t w = round >= 4 ? 500 : 200;
+            for (int i = 0; i <= idx; i++) { hi(SYNC); delay_us(w); lo(SYNC); delay_us(w); }
+            RUN(1); RUN(2); RUN(3); RUN(4); RUN(5); RUN(6);
+            delay_ms(20);
+        }
+        software_reset();
+#elif TEST == 7
         // clock sweep: 52 MHz (reset state), 80, 160 MHz (valid, non-overclocked PLL settings of cnlohr/nosdk8266); the whole
         // test set at each step. Step j is announced by j long (200 us) pulses on GPIO5, then the per-test k short pulses.
         static const uint8_t clk[3] = { 52, 80, 160 };
