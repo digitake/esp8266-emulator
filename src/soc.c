@@ -102,9 +102,9 @@ static int mmio_st32(uint32_t a, uint32_t v)
 }
 
 // Real ESP8266: IRAM (0x40100000..) and the flash cache window (0x40200000..) only support 32-bit
-// transfers; l8ui/l16ui/l16si/s8i/s16i there raise LoadStoreError (EXCCAUSE 3). Opt-in via --strict-non32.
+// transfers; l8ui/l16ui/l16si/s8i/s16i there raise LoadStoreError (EXCCAUSE 3). On by default; --lax-non32 turns it off.
 static inline int non32_region(uint32_t a) { return a - IRAM_BASE < IRAM_SIZE || a - FLASHMAP_BASE < FLASHMAP_SIZE; }
-#define NON32_CHECK(a) do { if (E.strict_non32 && non32_region(a)) fault(EXC_LOADSTORE_ERR, (a)); } while (0)
+#define NON32_CHECK(a) do { if (!E.lax_non32 && non32_region(a)) fault(EXC_LOADSTORE_ERR, (a)); } while (0)
 
 static int is_mmio(uint32_t a) { return a - PERI_BASE < PERI_SIZE || a - DPORT_BASE < DPORT_SIZE; }
 

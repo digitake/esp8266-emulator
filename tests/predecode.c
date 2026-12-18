@@ -19,7 +19,7 @@ static void overdue_event(uint64_t start) {
 }
 
 static void reset_machine(void) {
-    memset(&E,0,sizeof E); E.tpc=2; E.cpu_mhz=80; E.flash_size=0x200000;
+    memset(&E,0,sizeof E); E.tpc=2; E.cpu_mhz=80; E.flash_size=0x200000; E.lax_non32=1; // these tests exercise sub-word IRAM stores on purpose
     soc_power_on(); cpu_reset(); E.slice_end=E.ccomp_tick=UINT64_MAX;
     soc_schedule(); C.ps=0;
 }
@@ -55,6 +55,7 @@ static void test_block_effects(void) {
 
 int main(void) {
     E.cpu_mhz=80; E.tpc=2; E.next_event=UINT64_MAX;
+    E.lax_non32=1;   // differential decode test uses arbitrary sub-word addresses
     uint32_t seed=1, tested=0;
     for(unsigned i=0;i<250000;i++) {
         seed=seed*1664525+1013904223;

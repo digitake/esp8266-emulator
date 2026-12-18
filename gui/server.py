@@ -258,7 +258,7 @@ class Hub:
 
 
 class Emulator:
-    def __init__(self, hub, workdir, exe, speed, net=None, offline=OFFLINE):
+    def __init__(self, hub, workdir, exe, speed, net=None, offline=OFFLINE, lax_non32=False):
         self.hub, self.workdir, self.exe = hub, workdir, exe
         # None, or dict: exe, profile (None = made per image), forwards [(host, guest)], hosts [NAME=IP], capture,
         # local (--net-local), gui_port
@@ -271,6 +271,7 @@ class Emulator:
         self.event_lock = threading.Lock()
         self.image = None           # dict: sha, name, size, flash_size, elf, profile
         self.speed = speed
+        self.lax_non32 = lax_non32
         self.gen = 0
         self.fw = FirmwareState()
 
@@ -398,6 +399,8 @@ class Emulator:
             self.net_live = live
             cmd = [self.net['exe'] if live else self.exe, '--flash', src, '--flash-out', flashp, '--speed', str(self.speed)]
             cmd += net_args
+            if self.lax_non32:
+                cmd.append('--lax-non32')
             if image.get('elf'):
                 try:
                     st, lp = arduino_hooks(image['elf'])
@@ -1022,6 +1025,8 @@ def main():
     ap.add_argument('--profile-file', help='optional JSON GPIO labels and display panel')
     ap.add_argument('--speed', type=float, default=1.0,
                     help='1 = real time (default), 0 = as fast as possible (offline only)')
+    ap.add_argument('--lax-non32', action='store_true',
+                    help='allow 8/16-bit access to IRAM/flash (default: fault with EXCCAUSE 3 like real silicon)')
     ap.add_argument('--workdir', default=os.path.join(os.path.expanduser('~'), '.cache', 'esp8266-emulator'))
     net = ap.add_argument_group('experimental virtual network (Arduino core 3.1.2/lwIP2, needs libslirp)')
     net.add_argument('--offline', action='store_true', help='never use the virtual network')
@@ -1072,7 +1077,7 @@ def main():
             offline = NO_RUNNER
     os.makedirs(a.workdir, exist_ok=True)
     hub = Hub()
-    emu = Emulator(hub, a.workdir, exe, a.speed, netcfg, offline)
+    emu = Emulator(hub, a.workdir, exe, a.speed, netcfg, offline, a.lax_non32)
     httpd = Server(('127.0.0.1', a.port), make_handler(hub, emu, a.port, a.workdir))
 
     def bye(*_):

@@ -235,7 +235,7 @@ static void test_rom_bounds(void) {
     E.flash=NULL; E.flash_size=0;
 }
 static void test_strict_non32(void) {
-    // --strict-non32: sub-word access to IRAM / flash cache raises LoadStoreError (EXCCAUSE 3); DRAM and l32i stay legal.
+    // default strict (--lax-non32 turns it off): sub-word access to IRAM / flash cache raises LoadStoreError (EXCCAUSE 3); DRAM and l32i stay legal.
     static const struct { uint32_t op; uint32_t addr; } bad[] = {
         {0x000232, IRAM_BASE+0x200},     // l8ui  a3,a2,0
         {0x001232, IRAM_BASE+0x200},     // l16ui a3,a2,0
@@ -248,17 +248,17 @@ static void test_strict_non32(void) {
     E.flash=flash; E.flash_size=sizeof flash; E.flash_map_off=0;
     jmp_buf jb; E.fault_jmp=&jb;
     for (int on=0; on<2; on++) for (unsigned i=0;i<sizeof bad/sizeof *bad;i++) {
-        E.strict_non32=on; C.ps=0x1F&~PS_EXCM; C.exccause=0; C.excvaddr=0;
+        E.lax_non32=!on; C.ps=0x1F&~PS_EXCM; C.exccause=0; C.excvaddr=0;
         C.a[2]=bad[i].addr; C.a[3]=0x77;
         C.pc=IRAM_BASE+0x100; emit(C.pc,bad[i].op,3);
         if (!setjmp(jb)) step();
         if (on) assert(C.exccause==EXC_LOADSTORE_ERR && C.excvaddr==bad[i].addr && C.epc[1]==IRAM_BASE+0x100);
         else assert(C.exccause==0);
     }
-    E.strict_non32=1; C.exccause=0; C.a[2]=IRAM_BASE+0x200;
+    E.lax_non32=0; C.exccause=0; C.a[2]=IRAM_BASE+0x200;
     instruction(0x002232); assert(C.exccause==0);   // l32i a3,a2,0 is fine
     C.a[2]=DRAM_BASE+0x10; instruction(0x000232); assert(C.exccause==0); // l8ui from DRAM is fine
-    E.strict_non32=0; E.fault_jmp=NULL; E.flash=NULL; E.flash_size=0;
+    E.lax_non32=0; E.fault_jmp=NULL; E.flash=NULL; E.flash_size=0;
 }
 int main(void) {
     E.cpu_mhz=80; E.tpc=2; E.next_event=UINT64_MAX;
