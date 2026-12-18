@@ -233,6 +233,27 @@ static void body4(void)
 }
 #endif
 
+// ---- TEST 9: slow sigma-delta. Slowest modulator clock is prescaler 255 = 80 MHz/256 = 3.2 us per bit (256-bit frame = 819 us).
+// Step i: prescaler pre, target t, 5 ms each, no calibration between steps. Each step is announced by a 100 us pulse on GPIO5 (SYNC).
+#if TEST == 9
+static void body9(void)
+{
+    static const struct { uint32_t pre; uint8_t t; } steps[] = {
+        { 255, 1 }, { 255, 64 }, { 255, 85 }, { 255, 128 }, { 255, 192 }, { 255, 255 },
+        { 191, 64 }, { 127, 64 }, { 63, 64 }, { 31, 64 }, { 15, 64 }, { 7, 64 }, { 3, 64 }, { 1, 64 }, { 0, 64 },
+    };
+    REG(GPIO_PIN(SIG)) |= 1u;
+    for (unsigned i = 0; i < sizeof steps / sizeof *steps; i++) {
+        lo(SYNC); delay_us(50); hi(SYNC); delay_us(100); lo(SYNC); delay_us(50); hi(SYNC);
+        REG(SIGMA_DELTA) = (1u << 16) | (steps[i].pre << 8) | steps[i].t;
+        delay_ms(5);
+    }
+    REG(SIGMA_DELTA) = 0;
+    REG(GPIO_PIN(SIG)) &= ~1u;
+    lo(SIG);
+}
+#endif
+
 // ---- TEST 5: FRC1/FRC2 timer counting rates. GPIO4 toggles every 1000 timer counts, polling the counter.
 #if TEST == 5 || TEST == 0 || TEST == 7 || TEST == 8
 static void frc2_run(uint32_t ctrl, int toggles)
