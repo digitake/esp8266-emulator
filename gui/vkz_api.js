@@ -4,6 +4,7 @@
 //   vkz.decodeRaw(Uint8Array)  -> { raw, nch, rate }
 //   vkz.toVcd(Uint8Array)      -> string (VCD text, 1 ns timescale)
 //   vkz.fromVcd(string|Uint8Array, {rate, chunk, layout}) -> Uint8Array    (rate 0/omitted: derive from timestamps)
+//   vkz.fromCsv(string|Uint8Array, {rate, chunk, layout}) -> Uint8Array    Saleae Logic digital CSV export (rate 0/omitted: detected)
 // opt.chunk = frames per independent chunk (default 65536, 0 = whole capture as one chunk);
 // opt.layout = 0 interleaved frames, or 8/16/32/64/128/256 samples per symbol, one channel at a time (default 8).
 (function (root) {
@@ -43,6 +44,11 @@
         result(p);
         const n = f('vkzw_out_len')(), s = new TextDecoder().decode(M.HEAPU8.subarray(p, p + n)); f('vkzw_free')(p);
         return s;
+      },
+      fromCsv(csv, opt = {}) {
+        const b = u8(csv), vp = put(b);
+        const p = f('vkzw_from_csv')(vp, b.length, (opt.rate || 0) >>> 0, opt.chunk === undefined ? 65536 : opt.chunk, opt.layout === undefined ? 8 : opt.layout); f('free')(vp);
+        return take(result(p), f('vkzw_out_len')());
       },
       fromVcd(vcd, opt = {}) {
         const b = u8(vcd), vp = put(b);

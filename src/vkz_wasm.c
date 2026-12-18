@@ -48,3 +48,11 @@ uint8_t *vkzw_from_vcd(const char *vcd, size_t n, uint32_t rate, size_t chunk_fr
     uint8_t *o = vcd_to_vkz(vcd, n, rate, &out_len, errbuf, sizeof errbuf);
     return o;
 }
+
+// Saleae Logic CSV; rate 0 = detect
+uint8_t *vkzw_from_csv(const char *csv, size_t n, uint32_t rate, size_t chunk_frames, int layout)
+{
+    vkz_chunk_frames = chunk_frames; vkz_layout = layout;
+    errbuf[0] = 0;
+    return csv_to_vkz(csv, n, rate, &out_len, errbuf, sizeof errbuf);
+}

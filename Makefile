@@ -71,7 +71,7 @@ $(WASM_SITE)/esp8266emu.js: $(SRC) $(HEADERS) gui/index.html gui/flasher.html gu
 
 VKZ_WASM_FLAGS = -O2 -DNDEBUG -std=gnu11 -Isrc -sMODULARIZE=1 -sEXPORT_NAME=createVkz -sSINGLE_FILE=1 -sENVIRONMENT=web,worker,node \
 	-sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=2gb \
-	-sEXPORTED_FUNCTIONS='["_vkzw_encode_raw","_vkzw_decode_raw","_vkzw_to_vcd","_vkzw_from_vcd","_vkzw_out_len","_vkzw_out_nch","_vkzw_out_rate","_vkzw_error","_vkzw_free","_malloc","_free"]' \
+	-sEXPORTED_FUNCTIONS='["_vkzw_encode_raw","_vkzw_decode_raw","_vkzw_to_vcd","_vkzw_from_vcd","_vkzw_from_csv","_vkzw_out_len","_vkzw_out_nch","_vkzw_out_rate","_vkzw_error","_vkzw_free","_malloc","_free"]' \
 	-sEXPORTED_RUNTIME_METHODS='["HEAPU8","UTF8ToString"]'
 
 # VKZ1 <-> VCD in the browser: one self-contained vkz.js (+ the gui/vkz_api.js promise wrapper)
@@ -136,6 +136,10 @@ build/test-icache-spi: tests/test_icache_spi.c src/components/icache.c src/compo
 	@mkdir -p build
 	$(CC) $(TEST_CFLAGS) -Isrc -o $@ tests/test_icache_spi.c src/components/icache.c src/components/icache_prof.c src/components/spi0_flash.c src/components/spi_flash_chip.c src/components/gpio_export.c src/components/vkz.c
 
+build/test-vkz-csv: tests/test_vkz_csv.c src/components/vkz.c src/components/vkz_vcd.c src/components/vkz.h src/components/vkz_vcd.h
+	@mkdir -p build
+	$(CC) $(TEST_CFLAGS) -Isrc -o $@ tests/test_vkz_csv.c src/components/vkz.c src/components/vkz_vcd.c -lm
+
 build/test-gpio-expander: tests/test_gpio_expander.c src/components/gpio_expander.c src/components/gpio_export.c src/components/vkz.c src/emu.h
 	@mkdir -p build
 	$(CC) $(TEST_CFLAGS) -Isrc -o $@ tests/test_gpio_expander.c src/components/gpio_expander.c src/components/gpio_export.c src/components/vkz.c
@@ -148,7 +152,7 @@ build/test-host-dns: tests/host_dns.c src/host_dns.c src/host_dns.h
 	@mkdir -p build
 	$(CC) $(TEST_CFLAGS) -Isrc -o $@ tests/host_dns.c src/host_dns.c
 
-test: $(OUT) build/test-peripherals build/test-core build/test-scheduler build/test-mac build/test-predecode build/test-watchdog build/test-i2s-slc build/test-icache build/test-icache-spi build/test-gpio-expander build/test-rtc build/test-spiflash build/test-chip-profile build/test-net build/test-host-dns
+test: $(OUT) build/test-peripherals build/test-core build/test-scheduler build/test-mac build/test-predecode build/test-watchdog build/test-i2s-slc build/test-icache build/test-icache-spi build/test-vkz-csv build/test-gpio-expander build/test-rtc build/test-spiflash build/test-chip-profile build/test-net build/test-host-dns
 	ASAN_OPTIONS=detect_leaks=0 build/test-peripherals
 	ASAN_OPTIONS=detect_leaks=0 build/test-core
 	ASAN_OPTIONS=detect_leaks=0 build/test-scheduler
@@ -158,6 +162,7 @@ test: $(OUT) build/test-peripherals build/test-core build/test-scheduler build/t
 	ASAN_OPTIONS=detect_leaks=0 build/test-i2s-slc
 	ASAN_OPTIONS=detect_leaks=0 build/test-icache
 	ASAN_OPTIONS=detect_leaks=0 build/test-icache-spi
+	ASAN_OPTIONS=detect_leaks=0 build/test-vkz-csv
 	ASAN_OPTIONS=detect_leaks=0 build/test-gpio-expander
 	ASAN_OPTIONS=detect_leaks=0 build/test-spiflash
 	ASAN_OPTIONS=detect_leaks=0 build/test-rtc

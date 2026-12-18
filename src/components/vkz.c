@@ -436,11 +436,11 @@ uint8_t *vkz_encode_raw(const uint8_t *raw, size_t rn, int N, uint32_t rate, con
     if (N < 1 || N > 256) return NULL;
     size_t blocks = rn / (size_t)N, cb = chunk_blocks(vkz_chunk_frames, blocks);
     int w = vkz_layout;
-    uint8_t h[12 + 256 + 32 + 3 + EXT_MAX];
+    uint8_t *h = malloc(12 + 256 + 32 + 3 + EXT_MAX);   /* heap: the wasm stack is only 64 KB */
     size_t hl = make_header(h, N, rate, ids, w, vkz_chunk_frames);
     size_t cap = hl + 1024, len = 0;
     uint8_t *res = malloc(cap);
-    memcpy(res, h, hl); len = hl;
+    memcpy(res, h, hl); len = hl; free(h);
     Carry cy; carry_init(&cy);
     for (size_t a = 0; a < blocks; a += cb) {
         size_t nb = a + cb <= blocks ? cb : blocks - a;
@@ -570,9 +570,10 @@ vkz_stream_t *vkz_stream_open(FILE *fp, int nch, uint32_t rate, const uint8_t *i
     z->fp = fp; z->N = nch; z->w = vkz_layout; z->reset = vkz_reset; z->crc = vkz_crc; carry_init(&z->cy);
     z->capblk = chunk_blocks(chunk_frames ? chunk_frames : 65536, 0);
     z->raw = malloc(z->capblk * (size_t)nch);
-    uint8_t h[12 + 256 + 32 + 3 + EXT_MAX];
+    uint8_t *h = malloc(12 + 256 + 32 + 3 + EXT_MAX);
     size_t hl = make_header(h, nch, rate, ids, z->w, chunk_frames ? chunk_frames : 65536);
     if (fwrite(h, 1, hl, fp) != hl) z->err = 1;
+    free(h);
     z->bytes = hl;
     return z;
 }

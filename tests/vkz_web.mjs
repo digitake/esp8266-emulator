@@ -28,6 +28,15 @@ const z3 = vkz.fromVcd(vcd);   // rate derived from timestamps
 assert.deepEqual(vkz.decodeRaw(z3).raw, raw, 'auto rate');
 console.log('vkz -> vcd -> vkz lossless (explicit and derived rate); vcd bytes', vcd.length);
 assert.throws(() => vkz.decodeRaw(new Uint8Array([1, 2, 3])), /VKZ1/);
+{   // Saleae CSV import: 24 MHz grid, times rounded to 1 ns, rate detected
+  let csv = 'Time [s],Channel 0,Channel 1\n', a = 0, b = 1; const fr = [];
+  for (let f = 0; f < 4000; f += 1 + (f * 7) % 5) { a ^= f % 3 === 0 ? 1 : 0; b ^= f % 11 === 0 ? 1 : 0; fr.push([f, a, b]); csv += (Math.round(f / 24e6 * 1e9) / 1e9).toFixed(9) + ',' + a + ',' + b + '\n'; }
+  const zz = vkz.fromCsv(csv), dd = vkz.decodeRaw(zz);
+  assert.equal(dd.rate, 24000000); assert.equal(dd.nch, 2);
+  let cur = [0, 0], k = 0;
+  for (let f = 0; f <= fr[fr.length - 1][0]; f++) { while (k < fr.length && fr[k][0] <= f) { cur = [fr[k][1], fr[k][2]]; k++; } for (let c = 0; c < 2; c++) assert.equal(dd.raw[(f >> 3) * 2 + c] >> (f & 7) & 1, cur[c], `csv f=${f} c=${c}`); }
+  console.log('saleae csv -> vkz OK, rate detected', dd.rate);
+}
 if (process.argv[3]) {   // optional real capture
   const cap = new Uint8Array(readFileSync(process.argv[3])), n = +process.argv[4], rate = +process.argv[5];
   const zc = vkz.encodeRaw(cap, n, rate);
