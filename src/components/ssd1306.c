@@ -26,6 +26,7 @@ static int ssd_bus_mode = SSD_BUS_I2C;
 static int ssd_sda_pin = 2, ssd_scl_pin = 12, ssd_w = 128, ssd_h = 64;
 static int ssd_mosi_pin = 13, ssd_sck_pin = 14, ssd_dc_pin = 5, ssd_cs_pin = 15;
 static int ssd_color_mode = SSD_COLOR_YELLOW_BLUE, ssd_rot = 0;
+static int ssd_ctrl = SSD_CTRL_SSD1306;
 static int ssd_bb_prev_sck = 0, ssd_bb_bits = 0;
 static uint8_t ssd_bb_shift = 0;
 static uint8_t ssd_addr = 0x3C;
@@ -97,6 +98,7 @@ void soc_ssd1306_config_ex(const ssd1306_cfg_t *cfg)
     if (cfg->h > 0 && cfg->h <= SSD1306_MAX_H) ssd_h = cfg->h;
     ssd_color_mode = (cfg->color_mode >= 0 && cfg->color_mode <= SSD_COLOR_YELLOW) ? cfg->color_mode : SSD_COLOR_YELLOW_BLUE;
     ssd_rot = cfg->rotation & 3;
+    ssd_ctrl = (cfg->controller >= SSD_CTRL_SSD1306 && cfg->controller <= SSD_CTRL_SSD1309) ? cfg->controller : SSD_CTRL_SSD1306;
     ssd_col_end = (uint8_t)(ssd_w - 1);
     ssd_page_end = (uint8_t)((ssd_h / 8) - 1);
     memset(ssd_hist, 0, sizeof(ssd_hist));
@@ -121,6 +123,7 @@ void soc_ssd1306_get_config(ssd1306_cfg_t *out)
     out->h = ssd_h;
     out->color_mode = ssd_color_mode;
     out->rotation = ssd_rot;
+    out->controller = ssd_ctrl;
 }
 
 void soc_ssd1306_config(bool enabled, int sda_pin, int scl_pin, uint8_t addr, int w, int h)
@@ -157,7 +160,7 @@ static inline bool ssd1306_eval_pixel(int x, int y)
     int row = ssd_com_flip ? (((int)ssd_mux_ratio - 1) - j) : j;
     if (ssd_zoom) row >>= 1;
     int gy = (row + (int)ssd_start_line) & 63;
-    int col_off = (ssd_w == 64 && ssd_col_start >= 32) ? 32 : 0;
+    int col_off = (ssd_w == 64 && ssd_col_start >= 32) ? 32 : (ssd_w == 72 && ssd_col_start >= 28) ? 28 : 0;
     int gx = col_off + (ssd_seg_remap ? x : (ssd_w - 1 - x));
     bool on = ssd_entire_on ? true
                             : (((ssd_gddram[(gy >> 3) * SSD1306_MAX_W + gx] >> (gy & 7)) & 1u) != 0);
@@ -258,8 +261,10 @@ static void ssd1306_exec_cmd(uint8_t b)
 
 static void ssd1306_write_data(uint8_t b)
 {
-    if (ssd_page < SSD1306_PAGES && ssd_col < SSD1306_MAX_W) {
-        ssd_gddram[ssd_page * SSD1306_MAX_W + ssd_col] = b;
+    int col_off = (ssd_ctrl == SSD_CTRL_SH1106) ? 2 : 0;
+    int dc = (int)ssd_col - col_off;
+    if (ssd_page < SSD1306_PAGES && dc >= 0 && dc < SSD1306_MAX_W) {
+        ssd_gddram[ssd_page * SSD1306_MAX_W + dc] = b;
         ssd_dirty_since_cap = true;
     }
     ssd_data_bytes++;
@@ -278,7 +283,8 @@ static void ssd1306_write_data(uint8_t b)
             ssd_page++;
         }
     } else { // Page addressing
-        ssd_col = (uint8_t)((ssd_col + 1) & 0x7Fu);
+        if (ssd_ctrl == SSD_CTRL_SH1106) ssd_col = (uint8_t)((ssd_col + 1) >= 132 ? 0 : (ssd_col + 1));
+        else ssd_col = (uint8_t)((ssd_col + 1) & 0x7Fu);
     }
 }
 

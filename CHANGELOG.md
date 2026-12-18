@@ -30,8 +30,51 @@ original project, [`digitake/esp8266-emulator`](https://github.com/digitake/esp8
 | 13 | Example firmware updated to Minespclone V64p | 2026-12-17 23:17 |
 | 14 | AGENTS.md toolchain section, web flasher | 2026-12-17 23:18 |
 | 12 | CHANGELOG.md and README screenshot showcase | 2026-12-17 23:18 |
+| 18 | README: layout, web flasher, new options, updated screenshots | 2026-12-17 23:33 |
+| 19 | ILI9341 `tft_scroller` example and `--tft-controller` CLI option | 2026-12-17 23:36 |
+| – | README feature & usage enhancements (`99a0d43`) | 2026-12-17 23:39 |
+| – | TFT `MADCTL MV` dimension handling & per-controller UI filtering (`b97ca46`) | 2026-12-17 23:59 |
+| – | ILI9488 TFT controller support (`480×480` max, RGB666 default) (`c92ea91`) | 2026-12-18 00:05 |
+| – | Generated code map (`docs/MAP.md`, `tools/gen_code_map.py`) & compact `AGENTS.md` (`d21e807`) | 2026-12-18 00:17 |
+| – | Optional iCache call-stack profiler, lean telemetry gating, full `--help`, `GC9A01`/`ST7796` & `SH1106`/`SSD1309` displays | Unreleased |
 
 ## Peripheral and emulator-core changes
+
+### Optional iCache call-stack profiler, lean telemetry gating & extended displays (Unreleased)
+- **Optional iCache call-stack profiler** (`src/components/icache_prof.{h,c}`, hooked in `src/components/icache.c` and `src/cpu.c`):
+  64-deep shadow call stack with recursion-deduped peak→root flash cache hit/miss propagation,
+  24-bucket hit/miss histograms, zero-overhead fast-path skip when inactive (`prof cpu|icache 0|1`, `prof reset`).
+- **Lean-when-off telemetry gating** (`src/main.c`, `gui/index.html`, `gui/wasm_worker.js`, `gui/server.py`):
+  added `watch pins|serial|buzz|net|all 0|1` gating `emit_pins()`, `pin_edge()`/`flush_edges()`,
+  `flush_uart()`, `emit_buzzers()`, and `emit_net()`. Web UI binds `watch` automatically to section
+  show/hide and collapse state; SDL `--gui` defaults all `watch_*` flags to off and skips periodic stdout JSON.
+- **Additional display controllers & resolutions**:
+  added `GC9A01` (`240×240` round IPS) and `ST7796` (`320×480`) SPI TFT controllers plus `240×280`,
+  `280×240`, and `480×480` resolutions; added `SH1106` (132-column RAM with 2 px column offset) and
+  `SSD1309` OLED controllers plus `64×32` and `72×40` resolutions across core C, CLI, SDL menu, Web UI,
+  `wasm_worker.js`, `esp32_worker.js`, and `server.py`.
+- **SDL2 GUI parity** (`src/gui_sdl.c`): Tab 5 (`Prf`) CPU/iCache mode toggle, `%`/`#` unit toggle,
+  and per-row stacked hit/miss histogram bars; Modules menu now includes TFT/OLED controller selectors
+  and full resolution lists.
+- **Experimental WebAssembly Dynamic JIT (Modes 0–3) & Benchmarks** (`gui/wasm_jit.js`, `src/components/wasm_jit_bridge.{h,c}`, `tests/wasm_jit_test.mjs`, `docs/BENCHMARKS.md`):
+  standalone, zero-dependency Xtensa LX106 → WebAssembly binary JIT sharing linear `WebAssembly.Memory` and `WebAssembly.Table`
+  (`EM_JS` `wasm_jit_export_runtime()` + `-sALLOW_TABLE_GROWTH=1`), featuring 4 modes in Web UI (`#wasmJitMode`: Off / Safe (iCache) / Fast Flash / Superblock (In-WASM)):
+  - **Modes 1–2 (Basic Blocks):** cached typed-array views, MRU slot, multi-block chaining, C-side pre-filtering, inline DRAM bounds/alignment checks with MMIO side-exits, and IRAM epoch invalidation.
+  - **Mode 3 (In-WASM Superblocks via `call_indirect`):** compiles reachable CFG superblocks (up to 48 blocks in `[-128, +512]`, inlining small `a0`-preserving leaf `CALL0` callees via a fast in-WASM `L_RET_BLK` return) into a single WASM `loop` + `br_table` with a shared epilogue, caches used guest registers `a0..a15` in WASM locals, handles inline DRAM + FlashMap read-only loads plus `MUL16U`/`MUL16S`/`SEXT`, and dispatches directly from C via a 4,096-entry direct-mapped `WebAssembly.Table` cache with zero JS crossings on hit (9.2× faster than Mode 2 and 96.4% JIT coverage on Minespclone V64p; 2,277.6 MIPS / 14.2× RT on compute loops).
+  - Includes Node.js unit tests (`tests/wasm_jit_test.mjs`) and full real-firmware + microbenchmark analysis in `docs/BENCHMARKS.md`.
+- **CLI GPIO / Logic Analyzer Export & Pin Filtering** (`src/components/gpio_export.{h,c}`, `src/main.c`, `docs/USER-MANUAL.md`): added streaming `--vcd FILE` (IEEE 1364 VCD at `1ns` timescale for PulseView/GTKWave/Surfer), `--gpio-csv FILE` (`tick,time_ns,time_us,pin,level,mode`), `--gpio-raw FILE` (uniform raw binary samples: packed 1B `uint8_t` for `1–8` pins, packed 2B LE `uint16_t` for `9–16` pins, and for all `17` pins `2B` `GPIO0–15` + companion `FILE.gpio16` at 8 samples/byte LSB-first for RTC `GPIO16`), `--gpio-rate HZ` (up to `160M`, with `k`/`M`/`Hz` suffixes, uniform raw rate + optional VCD/CSV downsampling), and `--gpio-pins LIST` (comma-separated pins/ranges such as `2,4,5` or `12-15` or `all`, plus runtime stdin command `gpio_pins <LIST|all>`) filtering all file exports and stdout NDJSON `edges`. Works with `--quiet` and has zero overhead when off.
+- **CLI help completeness** (`src/main.c`): documented all previously unlisted CLI flags (including `--vcd`, `--gpio-csv`, `--gpio-pins`),
+  added `-h`/`--help` (exit `0` to `stdout`), `--ssd1306-controller`, and updated `--tft-controller`.
+
+### ILI9488 TFT controller support (`c92ea91`, 2026-12-18T00:05:25Z)
+- Raised SPI TFT framebuffer ceiling to `480×480` (`TFT_MAX_W`/`TFT_MAX_H`) and added `TFT_CTRL_ILI9488`
+  with default 18-bit RGB666 (`COLMOD 0x06`, overridable via `0x3A`) and `320×480`/`480×320` presets
+  across `src/components/tft_spi.{h,c}`, `gui/index.html`, `gui/wasm_worker.js`, and `gui/esp32_worker.js`.
+
+### Honor `MADCTL MV` in TFT dimensions (`b97ca46`, 2026-12-17T23:59:00Z)
+- Updated `src/components/tft_spi.c` so `MADCTL` bit `MV` (`0x20`) swaps logical width/height and
+  X/Y panel offsets, allowing landscape writes on portrait panels (e.g. `240×320` → `320×240`).
+- Filtered `#stRes` and `#stVariant` dropdowns per selected TFT controller in `gui/index.html`.
 
 ### PR #11: RTC block, deep sleep and timer wake (merged 2026-12-17T23:03:34Z)
 Branch `claude/project-thread-f40yh5`, opened 2026-12-17T22:44:36Z.
@@ -93,6 +136,21 @@ Commits 95ff684, f0e525c (2026-12-17T23:22:11Z).
 - No behaviour change: Minespclone framebuffer, `--report` and UART log are byte-identical to the previous main.
 
 ## Examples and tooling
+
+### Generated code map for agents (`d21e807`, 2026-12-18T00:17:08Z)
+- Added `tools/gen_code_map.py` and generated `docs/MAP.md` (file & symbol index with line ranges
+  and SHA-256 fingerprint) and trimmed `AGENTS.md` to a concise ruleset for low-token navigation.
+
+### README enhancements (`99a0d43`, 2026-12-17T23:39:08Z)
+- Expanded `README.md` with updated feature descriptions, build options, and usage instructions.
+
+### PR #19: ILI9341 `tft_scroller` example and `--tft-controller` option (merged 2026-12-17T23:36:06Z)
+Branch `claude/project-thread-hp2qux` (`bdeab80`, commit `e94e904`).
+- Added `examples/tft_scroller` demo targeting ILI9341 SPI TFT and added `--tft-controller` CLI option.
+
+### PR #18: README layout, web flasher, new options, updated screenshots (merged 2026-12-17T23:33:47Z)
+Branch `claude/project-thread-nety9p` (`99e9cf2`, commits `49703c1`, `c09a74e`, `3a3bf71`).
+- Updated `README.md` for the tiling web UI, web flasher, new CLI options, and refreshed SDL/Web UI screenshots.
 
 ### PR #16: Flasher loads the booted ROM in the WASM/Pages build (merged 2026-12-17T23:20:53Z)
 Commit e982a5b (2026-12-17T23:19:35Z).

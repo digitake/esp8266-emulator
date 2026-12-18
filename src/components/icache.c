@@ -52,7 +52,7 @@ static const uint8_t *icache_line(uint32_t a, int data)
     if (!IC.enabled) { icache_refused(a); return NULL; }
     uint32_t off = a - FLASHMAP_BASE, line = off >> 5, set = line & (ICACHE_SETS - 1), tag = line | 0x80000000u;
     for (unsigned w = 0; w < IC.ways; w++)
-        if (IC.tag[w][set] == tag) { IC.victim[set] = (uint8_t)(w ^ 1); return icache_way(w) + set * ICACHE_LINE; }
+        if (IC.tag[w][set] == tag) { IC.victim[set] = (uint8_t)(w ^ 1); ic_prof_hit(data); return icache_way(w) + set * ICACHE_LINE; }
     uint32_t fo = E.flash_map_off + (off & ~(ICACHE_LINE - 1));
     if (!E.flash || fo >= E.flash_size) return NULL;
     unsigned w = IC.ways > 1 ? IC.victim[set] : 0;
@@ -65,6 +65,7 @@ static const uint8_t *icache_line(uint32_t a, int data)
     IC.last_line = ~0u;                 // the refill may have evicted the CPU's fast-path line
     IC.misses++;
     if (data) IC.data_misses++;
+    ic_prof_miss(data);
     IC.stall_ticks += IC.miss_ticks;
     E.tick += IC.miss_ticks;
     E.cycles += IC.miss_ticks / E.tpc;  // CCOUNT keeps counting while the core waits

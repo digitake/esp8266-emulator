@@ -5,6 +5,7 @@
 #include "net_profile.h"
 #include "host_net.h"
 #include "host_dns.h"
+#include "components/gpio_export.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -30,6 +31,10 @@ static int wasm_slices_left = 0;
 static int wasm_halted = 0;
 #endif
 
+static bool watch_pins   = true;
+static bool watch_serial = true;
+static bool watch_buzz   = true;
+static bool watch_net    = true;
 static uint64_t total_us(void);
 
 extern int pins_dirty;
@@ -40,13 +45,15 @@ uint32_t soc_uart_baud(int u);
 int soc_uart_on_pad(int u);
 
 static const char *flash_path, *flash_out, *uart_log_path, *report_path, *profile_path;
+static const char *vcd_out_path, *gpio_csv_path, *gpio_raw_path;
+static uint64_t gpio_export_rate_hz = 0;
 static const char *st7735_out_path;
 static int st7735_dc = 5, st7735_cs = 4, st7735_w = 128, st7735_h = 128;
 static int st7735_bus = ST_BUS_HSPI, st7735_mosi = 13, st7735_sck = 14, st7735_rot = 0;
 static const char *ssd1306_out_path;
 static int ssd1306_sda = 2, ssd1306_scl = 12, ssd1306_addr = 0x3C, ssd1306_w = 128, ssd1306_h = 64;
 static int ssd1306_bus = SSD_BUS_I2C, ssd1306_mosi = 13, ssd1306_sck = 14, ssd1306_dc = 5, ssd1306_cs = 15;
-static int ssd1306_color = SSD_COLOR_YELLOW_BLUE, ssd1306_rot = 0;
+static int ssd1306_color = SSD_COLOR_YELLOW_BLUE, ssd1306_rot = 0, ssd1306_ctrl = SSD_CTRL_SSD1306;
 static bool ssd1306_enable = false;
 static bool gui_enable = false;
 static int gui_scale = 4, gui_fps = 30, gui_mode = GUI_MODE_AUTO;
@@ -95,6 +102,10 @@ static int edges_len, edges_n, edges_dropped;
 // Every pin level/mode change, timestamped when it happens (not sampled per slice). Flushed with the UART.
 void pin_edge(int pin, int level, char mode)
 {
+    if (pin < 0 || pin > 16) return;
+    if (!(g_gpio_pin_mask & (1u << pin))) return;
+    if (gpio_export_active()) gpio_export_edge(E.tick, pin, level, mode);
+    if (!watch_pins) return;
     if (edges_n >= 256 || edges_len > (int)sizeof edges - 48) { edges_dropped++; return; }
     edges_len += snprintf(edges + edges_len, sizeof edges - (size_t)edges_len, "%s[%llu,%d,%d,\"%c\"]",
                           edges_n ? "," : "", (unsigned long long)total_us(), pin, level, mode);
@@ -278,6 +289,62 @@ static void emit_pins(int force)
     memcpy(lastpins[0], lv, 18); memcpy(lastpins[1], md, 18); memcpy(lastpins_sd, sd, sizeof sd);
     ev_printf("{\"t\":\"pins\",\"lv\":\"%s\",\"md\":\"%s\",\"sd\":{%s},\"vt_us\":%llu,\"t_us\":%llu}", lv, md, sd,
               (unsigned long long)now_us(), (unsigned long long)total_us());
+}
+
+static void emit_profilers(void)
+{
+    if (quiet || gui_enable) return;
+    bool cpu_on = emu_prof_is_active();
+    bool ic_on  = ic_prof_is_active();
+    if (!cpu_on && !ic_on) return;
+
+    fputs("{\"t\":\"prof\"", stdout);
+    printf(",\"cpu_on\":%s,\"ic_on\":%s", cpu_on ? "true" : "false", ic_on ? "true" : "false");
+
+    if (cpu_on) {
+        prof_entry_t top[12];
+        uint64_t total = 0;
+        int n = emu_prof_top(top, 12, &total);
+        printf(",\"cpu\":{\"total\":%llu,\"rows\":[", (unsigned long long)total);
+        for (int i = 0; i < n; i++) {
+            if (i) fputc(',', stdout);
+            printf("{\"addr\":%u,\"hits\":%llu,\"name\":\"%s\"}",
+                   top[i].addr, (unsigned long long)top[i].hits, top[i].name);
+        }
+        fputs("]}", stdout);
+    }
+
+    if (ic_on) {
+        ic_prof_entry_t top[12];
+        ic_prof_summary_t sum;
+        int n = ic_prof_top(top, 12, &sum);
+        printf(",\"ic\":{\"hits\":%llu,\"misses\":%llu,\"dmiss\":%llu,\"depth\":%d,\"rows\":[",
+               (unsigned long long)sum.total_hits,
+               (unsigned long long)sum.total_misses,
+               (unsigned long long)sum.total_data_misses,
+               sum.stack_depth);
+        for (int i = 0; i < n; i++) {
+            if (i) fputc(',', stdout);
+            printf("{\"addr\":%u,\"name\":\"%s\",\"sh\":%llu,\"sm\":%llu,\"ih\":%llu,\"im\":%llu,\"hh\":[",
+                   top[i].addr, top[i].name,
+                   (unsigned long long)top[i].self_hits,
+                   (unsigned long long)top[i].self_misses,
+                   (unsigned long long)top[i].incl_hits,
+                   (unsigned long long)top[i].incl_misses);
+            for (int b = 0; b < IC_PROF_HIST; b++) {
+                if (b) fputc(',', stdout);
+                printf("%u", top[i].hist_hits[b]);
+            }
+            fputs("],\"hm\":[", stdout);
+            for (int b = 0; b < IC_PROF_HIST; b++) {
+                if (b) fputc(',', stdout);
+                printf("%u", top[i].hist_misses[b]);
+            }
+            fputs("]}", stdout);
+        }
+        fputs("]}", stdout);
+    }
+    fputs("}\n", stdout);
 }
 
 static void emit_stat(uint64_t nowns)
@@ -519,6 +586,30 @@ static void handle_command(char *line)
         unsigned off; char hex[1024];
         if (sscanf(line, "%*s %x %1023s", &off, hex) == 2)
             for (char *p = hex; p[0] && p[1] && off < RTCMEM_SIZE; p += 2, off++) { unsigned v; sscanf(p, "%2x", &v); mem_rtc[off] = (uint8_t)v; }
+    } else if (!strcmp(cmd, "watch")) {
+        char sub[16] = {0}; int on = 1;
+        if (sscanf(line, "%*s %15s %d", sub, &on) == 2) {
+            bool b = (on != 0);
+            if (!strcmp(sub, "pins"))        { watch_pins = b; if (b) pins_dirty = 1; else { edges_len = edges_n = edges_dropped = 0; edges[0] = 0; } }
+            else if (!strcmp(sub, "serial")) { watch_serial = b; }
+            else if (!strcmp(sub, "buzz"))   { watch_buzz = b; if (b) emit_buzzers(true); }
+            else if (!strcmp(sub, "net"))    { watch_net = b; if (b) emit_net(); }
+            else if (!strcmp(sub, "all"))    { watch_pins = watch_serial = watch_buzz = watch_net = b; if (b) { pins_dirty = 1; emit_buzzers(true); emit_net(); } else { edges_len = edges_n = edges_dropped = 0; edges[0] = 0; } }
+        }
+    } else if (!strcmp(cmd, "prof")) {
+        char sub[16] = {0}, arg[16] = {0};
+        if (sscanf(line, "%*s %15s %15s", sub, arg) >= 1) {
+            if (!strcmp(sub, "cpu")) {
+                emu_prof_set_active(atoi(arg) != 0);
+            } else if (!strcmp(sub, "icache")) {
+                ic_prof_set_active(atoi(arg) != 0);
+            } else if (!strcmp(sub, "reset")) {
+                if (!strcmp(arg, "icache")) ic_prof_reset();
+                else if (!strcmp(arg, "all")) { emu_prof_reset(); ic_prof_reset(); }
+                else emu_prof_reset();
+            }
+            emit_profilers();
+        }
     } else if (!strcmp(cmd, "softreset")) {
         longjmp(E.reset_jmp, RJ_SOFT);     // what ESP.restart() does: jump to the ROM reset vector, RTC memory kept
     } else if (!strcmp(cmd, "st7735")) {
@@ -542,13 +633,15 @@ static void handle_command(char *line)
             emit_displays(true);
         }
     } else if (!strcmp(cmd, "ssd1306")) {
-        int en, bus, sda, scl, addr, mosi, sck, dc, cs, w, h, col, rot;
-        if (sscanf(line, "%*s %d %d %d %d %x %d %d %d %d %d %d %d %d",
-                   &en, &bus, &sda, &scl, &addr, &mosi, &sck, &dc, &cs, &w, &h, &col, &rot) == 13) {
+        int en, bus, sda, scl, addr, mosi, sck, dc, cs, w, h, col, rot, ctrl = 0;
+        int n = sscanf(line, "%*s %d %d %d %d %x %d %d %d %d %d %d %d %d %d",
+                       &en, &bus, &sda, &scl, &addr, &mosi, &sck, &dc, &cs, &w, &h, &col, &rot, &ctrl);
+        if (n >= 13) {
             ssd1306_cfg_t cfg; soc_ssd1306_get_config(&cfg);
             cfg.enabled = (en != 0); cfg.bus_mode = bus; cfg.sda_pin = sda; cfg.scl_pin = scl;
             cfg.addr = (uint8_t)addr; cfg.mosi_pin = mosi; cfg.sck_pin = sck; cfg.dc_pin = dc;
             cfg.cs_pin = cs; cfg.w = w; cfg.h = h; cfg.color_mode = col; cfg.rotation = rot & 3;
+            if (n >= 14) cfg.controller = ctrl;
             soc_ssd1306_config_ex(&cfg);
             emit_displays(true);
         }
@@ -577,6 +670,12 @@ static void handle_command(char *line)
         if (sscanf(line, "%*s %d %llu", &me, &dur) == 2) { soc_la_set_cap(me, (uint64_t)dur); emit_la_snapshot(); }
     } else if (!strcmp(cmd, "la_snap")) {
         emit_la_snapshot();
+    } else if (!strcmp(cmd, "gpio_pins")) {
+        char spec[128] = {0};
+        uint32_t m = 0;
+        if (sscanf(line, "%*s %127s", spec) == 1 && gpio_parse_pin_mask(spec, &m)) {
+            g_gpio_pin_mask = m;
+        }
     } else if (!strcmp(cmd, "disp_snap")) {
         emit_displays(true);
     } else if (!strcmp(cmd, "buzz_snap")) {
@@ -724,15 +823,15 @@ void host_service(void)
     if (until_loops && E.loop_total >= until_loops) longjmp(E.reset_jmp, RJ_QUIT);
 #ifdef __EMSCRIPTEN__
     static uint64_t last_pins_ns = 0;
-    if (pins_dirty && nowns - last_pins_ns >= 20000000ull) {
+    if (pins_dirty && watch_pins && nowns - last_pins_ns >= 20000000ull) {
         last_pins_ns = nowns;
         pins_dirty = 0;
         emit_pins(0);
     }
 #else
-    if (pins_dirty) { pins_dirty = 0; emit_pins(0); }
+    if (pins_dirty && watch_pins) { pins_dirty = 0; emit_pins(0); }
 #endif
-    if (edges_n >= 200) flush_edges();
+    if (watch_pins && edges_n >= 200) flush_edges();
 #ifdef HAVE_SDL2
     if (gui_enable) {
         do {
@@ -766,13 +865,13 @@ void host_service(void)
 #endif
     if (nowns - last_out_ns > 10000000ull) {
         last_out_ns = nowns;
-        flush_uart();
-        if (!quiet) fflush(stdout);
+        if (watch_serial) flush_uart();
+        if (!quiet && !gui_enable) fflush(stdout);
         if (stdin_live) poll_input(0);
     }
     if (!quiet && !gui_enable) {
         static uint64_t last_buzz_ns = 0, last_disp_ns = 0, last_la_ns = 0;
-        if (nowns - last_buzz_ns > 25000000ull) {
+        if (watch_buzz && nowns - last_buzz_ns > 25000000ull) {
             last_buzz_ns = nowns;
             emit_buzzers(false);
         }
@@ -787,8 +886,9 @@ void host_service(void)
     }
     if (nowns - last_stat_ns > 500000000ull) {
         last_stat_ns = nowns;
-        emit_stat(nowns);
-        emit_net();
+        if (!gui_enable) emit_stat(nowns);
+        emit_profilers();
+        if (watch_net) emit_net();
         save_flash();
     }
 #ifdef __EMSCRIPTEN__
@@ -1715,9 +1815,9 @@ static void write_report(const char *why)
     fclose(f);
 }
 
-static void usage(void)
+static void usage_exit(int code)
 {
-    fprintf(stderr,
+    fprintf(code ? stderr : stdout,
         "usage: esp8266emu --flash IMAGE.bin [options]\n"
         "  --chip NAME            esp8266, esp12e, esp12f, esp8285, esp8285h16\n"
         "  --flash-size BYTES     set physical capacity (fixed for ESP8285 profiles)\n"
@@ -1736,6 +1836,11 @@ static void usage(void)
         "  --sym-setup ADDR --sym-loop ADDR   count setup()/loop() entries (from the ELF)\n"
         "  --until-loops N        stop once loop() has run N times\n"
         "  --uart-log FILE        raw copy of everything the UARTs sent\n"
+        "  --vcd FILE             export GPIO waveform as IEEE 1364 VCD (PulseView/GTKWave, 1 ns timescale)\n"
+        "  --gpio-csv FILE        export timestamped GPIO edges as CSV (tick,time_ns,time_us,pin,level,mode)\n"
+        "  --gpio-raw FILE        export raw GPIO samples (1B <=8, 2B LE 9..16; 17 pins adds FILE.gpio16 @ 8 smp/B)\n"
+        "  --gpio-rate HZ         sample rate for --gpio-raw (default 1M) & downsampling VCD/CSV (e.g. 250k, 1M, 10M)\n"
+        "  --gpio-pins LIST       monitor/export only listed GPIO pins/ranges (e.g. 2,4,5 or 12-15 or all)\n"
         "  --report FILE          JSON summary at exit\n"
         "  --i2s-out FILE         write every I2S-transmitted 32-bit word (raw little-endian) to FILE\n"
         "  --i2s-in FILE          feed FILE's 32-bit words to the I2S receiver (zeros after the end)\n"
@@ -1747,21 +1852,41 @@ static void usage(void)
         "  --st7735-dc PIN        ST7735 D/C GPIO pin (default 5)\n"
         "  --st7735-cs PIN        ST7735 CS GPIO pin (default 4, -1 = always active)\n"
         "  --st7735-size WxH      ST7735 resolution (default 128x128)\n"
-        "  --tft-controller NAME  TFT controller: st7735 (default), st7789, ili9341\n"
+        "  --st7735-mosi PIN      TFT bit-bang SPI MOSI GPIO pin (enables bit-bang bus)\n"
+        "  --st7735-sck PIN       TFT bit-bang SPI SCK GPIO pin (enables bit-bang bus)\n"
+        "  --st7735-rot DEG       TFT rotation: 0..3 or 90/180/270 (default 0)\n"
+        "  --tft-controller NAME  TFT controller: st7735 (default), st7789, ili9341, ili9488, gc9a01, st7796\n"
+        "  --ssd1306-controller N OLED controller: ssd1306 (default), sh1106, ssd1309\n"
         "  --ssd1306-out FILE     enable virtual I2C SSD1306 and save framebuffer as PPM\n"
+        "  --ssd1306-bus MODE     SSD1306 bus: i2c (default), hspi, spi\n"
+        "  --ssd1306-color NAME   SSD1306 color: yb|yellow+blue, white, blue, yellow\n"
         "  --ssd1306-sda PIN      SSD1306 I2C SDA GPIO pin (default 2)\n"
         "  --ssd1306-scl PIN      SSD1306 I2C SCL GPIO pin (default 12)\n"
         "  --ssd1306-addr HEX     SSD1306 7-bit I2C address (default 0x3C)\n"
+        "  --ssd1306-mosi PIN     SSD1306 SPI MOSI GPIO pin\n"
+        "  --ssd1306-sck PIN      SSD1306 SPI SCK GPIO pin\n"
+        "  --ssd1306-dc PIN       SSD1306 SPI D/C GPIO pin\n"
+        "  --ssd1306-cs PIN       SSD1306 SPI CS GPIO pin\n"
+        "  --ssd1306-rot DEG      SSD1306 rotation: 0..3 or 90/180/270 (default 0)\n"
         "  --ssd1306-size WxH     SSD1306 resolution (default 128x64)\n"
         "  --gui                  open live SDL2 display window (requires HAVE_SDL2 build)\n"
         "  --gui-mode MODE        GUI layout: auto, tft, oled, dual (default auto)\n"
         "  --gui-scale N          GUI integer pixel scale 1..12 (default 4)\n"
         "  --gui-fps N            GUI refresh rate 5..120 Hz (default 30)\n"
+        "  --profile FILE         write PC sampling profile to FILE\n"
+        "  --script FILE          load scripted pin/input commands from FILE\n"
+        "  --calltrace FROM:TO    log call targets between virtual cycle range FROM:TO\n"
+        "  --mmiotrace LO:HI      log MMIO accesses in hex address range LO:HI\n"
+        "  --watch ADDR[=NAME]    watch execution at ADDR (optional label NAME)\n"
+        "  --trace                enable instruction trace output\n"
         "  --no-stdin             do not read commands\n"
         "  --quiet                no event stream (stderr summary only)\n"
-        "  --strict               stop at the first unimplemented ROM entry\n");
-    exit(2);
+        "  --strict               stop at the first unimplemented ROM entry\n"
+        "  -h, --help             show this help and exit\n");
+    exit(code);
 }
+
+static void usage(void) { usage_exit(2); }
 
 static int st7735_ctrl = TFT_CTRL_ST7735;
 int main(int argc, char **argv)
@@ -1830,12 +1955,30 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--sym-loop") && v) { E.sym_loop = (uint32_t)strtoul(v, NULL, 0); i++; }
         else if (!strcmp(a, "--until-loops") && v) { until_loops = strtoull(v, NULL, 0); i++; }
         else if (!strcmp(a, "--uart-log") && v) { uart_log_path = v; i++; }
+        else if (!strcmp(a, "--vcd") && v) { vcd_out_path = v; i++; }
+        else if (!strcmp(a, "--gpio-csv") && v) { gpio_csv_path = v; i++; }
+        else if (!strcmp(a, "--gpio-raw") && v) { gpio_raw_path = v; i++; }
+        else if (!strcmp(a, "--gpio-rate") && v) {
+            if (!gpio_parse_rate(v, &gpio_export_rate_hz)) {
+                fprintf(stderr, "error: invalid --gpio-rate '%s' (expected 0..160M, e.g. 250k, 1M, 10MHz)\n", v);
+                usage();
+            }
+            i++;
+        }
+        else if (!strcmp(a, "--gpio-pins") && v) {
+            if (!gpio_parse_pin_mask(v, &g_gpio_pin_mask)) {
+                fprintf(stderr, "error: invalid --gpio-pins spec '%s' (expected e.g. 2,4,5 or 12-15 or all)\n", v);
+                usage();
+            }
+            i++;
+        }
         else if (!strcmp(a, "--report") && v) { report_path = v; i++; }
         else if (!strcmp(a, "--i2s-out") && v) { if (!i2s_open_out_file(v)) { fprintf(stderr, "cannot open %s\n", v); return 2; } i++; }
         else if (!strcmp(a, "--i2s-in") && v) { if (!i2s_open_in_file(v)) { fprintf(stderr, "cannot open %s\n", v); return 2; } i++; }
         else if (!strcmp(a, "--gpio16-rst") && v) { E.rtc_unwired = !strcmp(v, "off"); i++; }
         else if (!strcmp(a, "--icache") && v) { IC.model = strcmp(v, "off") != 0; i++; }
-        else if (!strcmp(a, "--tft-controller") && v) { st7735_ctrl = !strcmp(v,"ili9341") ? TFT_CTRL_ILI9341 : !strcmp(v,"st7789") ? TFT_CTRL_ST7789 : TFT_CTRL_ST7735; i++; }
+        else if (!strcmp(a, "--tft-controller") && v) { st7735_ctrl = !strcmp(v,"st7796") ? TFT_CTRL_ST7796 : !strcmp(v,"gc9a01") ? TFT_CTRL_GC9A01 : !strcmp(v,"ili9488") ? TFT_CTRL_ILI9488 : !strcmp(v,"ili9341") ? TFT_CTRL_ILI9341 : !strcmp(v,"st7789") ? TFT_CTRL_ST7789 : TFT_CTRL_ST7735; i++; }
+        else if (!strcmp(a, "--ssd1306-controller") && v) { ssd1306_ctrl = !strcmp(v,"sh1106") ? SSD_CTRL_SH1106 : !strcmp(v,"ssd1309") ? SSD_CTRL_SSD1309 : SSD_CTRL_SSD1306; ssd1306_enable = true; i++; }
         else if (!strcmp(a, "--st7735-out") && v) { st7735_out_path = v; i++; }
         else if (!strcmp(a, "--st7735-dc") && v) { st7735_dc = atoi(v); i++; }
         else if (!strcmp(a, "--st7735-cs") && v) { st7735_cs = atoi(v); i++; }
@@ -1888,6 +2031,7 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--quiet")) quiet = 1;
         else if (!strcmp(a, "--strict")) E.strict = true;
         else if (!strcmp(a, "--trace")) E.trace = true;
+        else if (!strcmp(a, "--help") || !strcmp(a, "-h")) { usage_exit(0); }
         else usage();
     }
     g_forced_flash_size = forced_size;
@@ -1943,18 +2087,22 @@ int main(int argc, char **argv)
             .dc_pin = st7735_dc, .cs_pin = st7735_cs,
             .mosi_pin = st7735_mosi, .sck_pin = st7735_sck,
             .w = st7735_w, .h = st7735_h, .rotation = st7735_rot,
-            .controller = st7735_ctrl, .panel_bgr = true   // ST7735 modules are usually BGR panels
+            .controller = st7735_ctrl,
+            .panel_bgr = (st7735_ctrl != TFT_CTRL_ST7789),
+            .panel_inv = (st7735_ctrl == TFT_CTRL_ST7789 || st7735_ctrl == TFT_CTRL_GC9A01)
         };
         soc_st7735_config_ex(&stc);
         ssd1306_cfg_t ssd = {
             .enabled = ssd1306_enable, .bus_mode = ssd1306_bus,
             .sda_pin = ssd1306_sda, .scl_pin = ssd1306_scl, .addr = (uint8_t)ssd1306_addr,
             .mosi_pin = ssd1306_mosi, .sck_pin = ssd1306_sck, .dc_pin = ssd1306_dc, .cs_pin = ssd1306_cs,
-            .w = ssd1306_w, .h = ssd1306_h, .color_mode = ssd1306_color, .rotation = ssd1306_rot
+            .w = ssd1306_w, .h = ssd1306_h, .color_mode = ssd1306_color, .rotation = ssd1306_rot,
+            .controller = ssd1306_ctrl
         };
         soc_ssd1306_config_ex(&ssd);
     }
     if (gui_enable) {
+        watch_pins = watch_serial = watch_buzz = watch_net = false;
 #ifdef HAVE_SDL2
         if (!gui_init(gui_mode, gui_scale, gui_fps, "esp8266emu")) return 2;
 #else
@@ -2005,6 +2153,7 @@ int main(int argc, char **argv)
             else soc_ssd1306_save_ppm(ssd1306_out_path);
         }
         prof_dump();
+        gpio_export_close(E.tick);
         fflush(stdout);
         if (quiet) fprintf(stderr, "end: stage %s, %llu us virtual, %llu insn, loop() %llu, loop task %u\n",
                            stage_name(E.stage), (unsigned long long)now_us(), (unsigned long long)(E.cycles - E.boot_cycles),
@@ -2027,6 +2176,13 @@ int main(int argc, char **argv)
     // A rapid watchdog reset must not postpone host I/O and --max-seconds forever.
     if (code != RJ_WDT) E.slice_end = E.tick + 160000;
     cpu_fetch_invalidate();
+    static bool gpio_export_opened = false;
+    if ((vcd_out_path || gpio_csv_path || gpio_raw_path) && !gpio_export_opened) {
+        gpio_export_opened = true;
+        uint32_t init_lv = 0;
+        for (int p = 0; p <= 16; p++) { int lv = 0; char m = 0; soc_pin_state(p, &lv, &m); if (lv) init_lv |= (1u << p); }
+        if (!gpio_export_open(vcd_out_path, gpio_csv_path, gpio_raw_path, g_gpio_pin_mask, gpio_export_rate_hz, init_lv)) return 2;
+    }
     if (code != RJ_SOFT) emit_pins(1);
     rom_boot();
     cpu_run(0);

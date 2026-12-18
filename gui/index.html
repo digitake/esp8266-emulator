@@ -384,6 +384,23 @@ main { display: flex; flex-direction: row; gap: 0; padding: 10px 14px 14px; flex
           click a pad: LOW → HIGH → release</div>
       </div>
     </section>
+    <section class="card" id="profcard">
+      <h2>Profilers (CPU / iCache) <span class="right">
+        <button id="btnProfUnit" class="small" title="Toggle percentage vs raw count">%</button>
+        <button id="btnProfReset" class="small" title="Reset profiler counters">Reset</button>
+      </span></h2>
+      <div class="body">
+        <div class="mod-row" style="gap:8px;flex-wrap:wrap">
+          <label><input type="checkbox" id="profCpuEn"> <b>CPU Hotspots</b></label>
+          <label><input type="checkbox" id="profIcEn"> <b>iCache Call-Stack</b></label>
+          <label title="Experimental dynamic WebAssembly JIT (Safe respects iCache; Fast Flash ignores iCache &amp; assumes immutable ROM)"><b>JIT</b> <select id="wasmJitMode" style="font-size:11px"><option value="0">Off</option><option value="1">Safe (iCache)</option><option value="2">Fast Flash (Basic Block)</option><option value="3">Superblock (In-WASM)</option></select></label>
+          <span id="profSummary" style="font-size:11px;opacity:.75;margin-left:auto">Off (zero overhead)</span>
+        </div>
+        <div id="profBody" style="font-family:ui-monospace,monospace;font-size:11px;display:flex;flex-direction:column;gap:5px;margin-top:6px">
+          <span style="opacity:.6">Enable CPU or iCache above to record hotspots and peak→root flash cache hit/miss histograms.</span>
+        </div>
+      </div>
+    </section>
     <section class="card" id="dispcard">
       <h2>Displays (SPI TFT / SSD1306) <span class="right">
         <button id="btnDispPng" class="small" title="Save displayed canvas as PNG">Save PNG</button>
@@ -396,6 +413,8 @@ main { display: flex; flex-direction: row; gap: 0; padding: 10px 14px 14px; flex
             <option value="st7789">ST7789</option>
             <option value="ili9341">ILI9341</option>
             <option value="ili9488">ILI9488</option>
+            <option value="gc9a01">GC9A01</option>
+            <option value="st7796">ST7796</option>
           </select>
           <select id="stBus" title="Bus mode"><option value="0">HSPI</option><option value="1">BitBang</option></select>
           <select id="stRes" title="Resolution">
@@ -413,8 +432,11 @@ main { display: flex; flex-direction: row; gap: 0; padding: 10px 14px 14px; flex
             <option value="320x170">320×170</option>
             <option value="172x320">172×320</option>
             <option value="320x172">320×172</option>
+            <option value="240x280">240×280</option>
+            <option value="280x240">280×240</option>
             <option value="320x480">320×480</option>
             <option value="480x320">480×320</option>
+            <option value="480x480">480×480</option>
           </select>
           <select id="stVariant" title="TFT panel variant (RAM col/row offsets, BGR &amp; IPS inversion)">
             <optgroup label="ST7735">
@@ -431,6 +453,8 @@ main { display: flex; flex-direction: row; gap: 0; padding: 10px 14px 14px; flex
               <option value="st7789_135x240">ST7789 1.14″ T-Display 135×240 (52,40)</option>
               <option value="st7789_170x320">ST7789 1.9″ 170×320 IPS (35,0)</option>
               <option value="st7789_172x320">ST7789 1.47″ 172×320 IPS (34,0)</option>
+              <option value="st7789_240x280">ST7789 1.69″ 240×280 IPS (0,20)</option>
+              <option value="st7789_480x480">ST7789 480×480 Square IPS (0,0)</option>
             </optgroup>
             <optgroup label="ILI9341">
               <option value="ili9341_240x320">ILI9341 2.4″/2.8″ 240×320 (0,0 BGR)</option>
@@ -439,6 +463,13 @@ main { display: flex; flex-direction: row; gap: 0; padding: 10px 14px 14px; flex
             <optgroup label="ILI9488">
               <option value="ili9488_320x480">ILI9488 3.5″/4.0″ 320×480 (0,0 BGR)</option>
               <option value="ili9488_480x320">ILI9488 480×320 Landscape (0,0 BGR)</option>
+            </optgroup>
+            <optgroup label="GC9A01">
+              <option value="gc9a01_240x240">GC9A01 1.28″ 240×240 Round IPS (0,0 BGR)</option>
+            </optgroup>
+            <optgroup label="ST7796">
+              <option value="st7796_320x480">ST7796 3.5″/4.0″ 320×480 (0,0 BGR)</option>
+              <option value="st7796_480x320">ST7796 480×320 Landscape (0,0 BGR)</option>
             </optgroup>
             <option value="custom">Custom offset…</option>
           </select>
@@ -455,9 +486,10 @@ main { display: flex; flex-direction: row; gap: 0; padding: 10px 14px 14px; flex
           </span>
         </div>
         <div class="mod-row">
-          <label><input type="checkbox" id="ssdEn"> <b>SSD1306 OLED</b></label>
+          <label><input type="checkbox" id="ssdEn"> <b>OLED</b></label>
+          <select id="ssdCtrl" title="OLED controller"><option value="ssd1306">SSD1306</option><option value="sh1106">SH1106</option><option value="ssd1309">SSD1309</option></select>
           <select id="ssdBus" title="Bus mode"><option value="0">I2C</option><option value="1">HSPI</option><option value="2">BitBang</option></select>
-          <select id="ssdRes" title="Resolution"><option value="128x64">128×64</option><option value="128x32">128×32</option><option value="64x48">64×48</option></select>
+          <select id="ssdRes" title="Resolution"><option value="128x64">128×64</option><option value="128x32">128×32</option><option value="64x48">64×48</option><option value="64x32">64×32</option><option value="72x40">72×40</option></select>
           <select id="ssdCol" title="Color"><option value="0">Yel/Blu</option><option value="1">White</option><option value="2">Blue</option><option value="3">Yellow</option></select>
           <label>SDA<input id="ssdSda" type="number" min="0" max="48" value="2" style="width:42px"></label>
           <label>SCL<input id="ssdScl" type="number" min="0" max="48" value="12" style="width:42px"></label>
@@ -1543,6 +1575,7 @@ function onEvent(e) {
     case 'esp32_parts': renderEsp32Parts(e.parts || []); break;
     case 'buzz': onBuzzEvent(e); break;
     case 'la': onLaEvent(e); break;
+    case 'prof': onProfEvent(e); break;
     case 'log': emuLine(e.m); break;
     case 'stopped': $('stagepill').textContent = 'stopped'; stopAllBuzzAudio(); break;
   }
@@ -1652,20 +1685,29 @@ const TFT_VARIANTS = {
   st7789_172x320:  { ctrl: 'st7789',  res: '172x320', xOff: 34, yOff: 0,  bgr: false, inv: true  },
   ili9341_240x320: { ctrl: 'ili9341', res: '240x320', xOff: 0,  yOff: 0,  bgr: true,  inv: false },
   ili9341_320x240: { ctrl: 'ili9341', res: '320x240', xOff: 0,  yOff: 0,  bgr: true,  inv: false },
+  st7789_240x280:  { ctrl: 'st7789',  res: '240x280', xOff: 0,  yOff: 20, bgr: false, inv: true  },
+  st7789_480x480:  { ctrl: 'st7789',  res: '480x480', xOff: 0,  yOff: 0,  bgr: false, inv: true  },
   ili9488_320x480: { ctrl: 'ili9488', res: '320x480', xOff: 0,  yOff: 0,  bgr: true,  inv: false },
   ili9488_480x320: { ctrl: 'ili9488', res: '480x320', xOff: 0,  yOff: 0,  bgr: true,  inv: false },
+  gc9a01_240x240:  { ctrl: 'gc9a01',  res: '240x240', xOff: 0,  yOff: 0,  bgr: true,  inv: true  },
+  st7796_320x480:  { ctrl: 'st7796',  res: '320x480', xOff: 0,  yOff: 0,  bgr: true,  inv: false },
+  st7796_480x320:  { ctrl: 'st7796',  res: '480x320', xOff: 0,  yOff: 0,  bgr: true,  inv: false },
 };
 const TFT_CTRL_RES = {
   st7735:  ['160x128', '128x128', '128x160', '160x80', '80x160'],
-  st7789:  ['240x320', '320x240', '240x240', '135x240', '240x135', '170x320', '320x170', '172x320', '320x172'],
+  st7789:  ['240x320', '320x240', '240x240', '240x280', '280x240', '135x240', '240x135', '170x320', '320x170', '172x320', '320x172', '480x480'],
   ili9341: ['240x320', '320x240'],
   ili9488: ['320x480', '480x320'],
+  gc9a01:  ['240x240'],
+  st7796:  ['320x480', '480x320'],
 };
 const TFT_CTRL_DEFAULT = {
   st7735: 'st7735_generic',
   st7789: 'st7789_240x320',
   ili9341: 'ili9341_240x320',
   ili9488: 'ili9488_320x480',
+  gc9a01: 'gc9a01_240x240',
+  st7796: 'st7796_320x480',
 };
 const _allStResOpts = $('stRes') ? Array.from($('stRes').options).map(o => ({ v: o.value, t: o.textContent })) : [];
 const _allStVarGroups = $('stVariant') ? Array.from($('stVariant').querySelectorAll('optgroup')).map(g => ({
@@ -1724,7 +1766,8 @@ function syncSsd1306() {
   $('ssdBox').style.display = en ? 'flex' : 'none';
   $('ssdCan').width = w; $('ssdCan').height = h;
   applyDisplayZoom('ssd');
-  cmd({ cmd: 'ssd1306', enabled: en, bus: +$('ssdBus').value, sda: +$('ssdSda').value, scl: +$('ssdScl').value, addr: 0x3c, mosi: 13, sck: 14, dc: 5, cs: 15, w, h, color: +$('ssdCol').value, rot: 0 });
+  const ctrl = $('ssdCtrl') ? $('ssdCtrl').value : 'ssd1306';
+  cmd({ cmd: 'ssd1306', controller: ctrl, enabled: en, bus: +$('ssdBus').value, sda: +$('ssdSda').value, scl: +$('ssdScl').value, addr: 0x3c, mosi: 13, sck: 14, dc: 5, cs: 15, w, h, color: +$('ssdCol').value, rot: 0 });
 }
 function applyTftVariantPreset(key) {
   const p = TFT_VARIANTS[key];
@@ -1756,7 +1799,104 @@ if ($('stVariant')) {
   };
 }
 ['stEn','stBus','stRes','stRot','stDc','stCs','stXOff','stYOff'].forEach(id => { if ($(id)) $(id).onchange = syncSt7735; });
-['ssdEn','ssdBus','ssdRes','ssdCol','ssdSda','ssdScl'].forEach(id => $(id).onchange = syncSsd1306);
+['ssdEn','ssdCtrl','ssdBus','ssdRes','ssdCol','ssdSda','ssdScl'].forEach(id => $(id).onchange = syncSsd1306);
+
+let profUnit = 'pct'; // 'pct' | 'unit'
+let lastProfEvt = null;
+function fmtProfNum(n) {
+  n = Number(n) || 0;
+  if (n >= 1e6) return (n / 1e6).toFixed(1) + 'M';
+  if (n >= 1e3) return (n / 1e3).toFixed(1) + 'K';
+  return String(n);
+}
+function renderProfHistBar(hh, hm, pctFallback) {
+  const wrap = document.createElement('div');
+  wrap.style.cssText = 'display:flex;align-items:flex-end;gap:1px;height:7px;width:100%;background:rgba(148,163,184,0.12);border-radius:2px;overflow:hidden;margin-top:2px';
+  if (!hh || !hm || !hh.length) {
+    const f = document.createElement('div');
+    const p = Math.max(0, Math.min(100, pctFallback || 0));
+    f.style.cssText = `height:100%;width:${p.toFixed(1)}%;background:${p > 25 ? '#f87171' : '#60a5fa'}`;
+    wrap.appendChild(f);
+    return wrap;
+  }
+  let maxB = 1;
+  for (let i = 0; i < hh.length; i++) maxB = Math.max(maxB, (hh[i] || 0) + (hm[i] || 0));
+  for (let i = 0; i < hh.length; i++) {
+    const hVal = hh[i] || 0, mVal = hm[i] || 0, tVal = hVal + mVal;
+    const col = document.createElement('div');
+    col.style.cssText = 'flex:1;display:flex;flex-direction:column;justify-content:flex-end;height:100%';
+    if (tVal > 0) {
+      const th = Math.max(15, Math.round((tVal / maxB) * 100));
+      const mPct = Math.round((mVal / tVal) * 100);
+      const hDiv = document.createElement('div');
+      hDiv.style.cssText = `width:100%;height:${Math.round(th * (100 - mPct) / 100)}%;background:#34d399`;
+      const mDiv = document.createElement('div');
+      mDiv.style.cssText = `width:100%;height:${Math.round(th * mPct / 100)}%;background:#f87171`;
+      if (hVal > 0) col.appendChild(hDiv);
+      if (mVal > 0) col.appendChild(mDiv);
+    }
+    wrap.appendChild(col);
+  }
+  return wrap;
+}
+function onProfEvent(e) {
+  lastProfEvt = e;
+  renderProfUI();
+}
+function renderProfUI() {
+  const body = $('profBody'), sumEl = $('profSummary');
+  if (!body || !sumEl) return;
+  const cpuOn = !!($('profCpuEn') && $('profCpuEn').checked);
+  const icOn = !!($('profIcEn') && $('profIcEn').checked);
+  if (!cpuOn && !icOn) {
+    sumEl.textContent = 'Off (zero overhead)';
+    body.innerHTML = '<span style="opacity:.6">Enable CPU or iCache above to record hotspots and peak→root flash cache hit/miss histograms.</span>';
+    return;
+  }
+  const e = lastProfEvt;
+  if (!e) { sumEl.textContent = 'Waiting for samples…'; return; }
+  const parts = [];
+  if (icOn && e.ic) {
+    const gt = (e.ic.hits || 0) + (e.ic.misses || 0);
+    const hr = gt ? ((e.ic.hits * 100) / gt).toFixed(1) : '0.0';
+    parts.push(`iCache Hit:${hr}% M:${fmtProfNum(e.ic.misses)} SP:${e.ic.depth || 0}`);
+  }
+  if (cpuOn && e.cpu) parts.push(`CPU:${fmtProfNum(e.cpu.total)} samples`);
+  sumEl.textContent = parts.join(' · ') || 'Recording…';
+
+  body.innerHTML = '';
+  const showIc = icOn && e.ic && e.ic.rows && e.ic.rows.length;
+  const showCpu = cpuOn && e.cpu && e.cpu.rows && e.cpu.rows.length;
+  if (showIc) {
+    for (const r of e.ic.rows.slice(0, 10)) {
+      const tot = (r.ih || 0) + (r.im || 0);
+      const hp = tot ? ((r.ih * 100) / tot).toFixed(1) : '0.0';
+      const mp = tot ? ((r.im * 100) / tot).toFixed(1) : '0.0';
+      const label = (profUnit === 'pct') ? `${hp}% / ${mp}%` : `${fmtProfNum(r.ih)} / ${fmtProfNum(r.im)}`;
+      const row = document.createElement('div');
+      row.innerHTML = `<div style="display:flex;justify-content:space-between;gap:6px"><span style="white-space:nowrap;color:#93c5fd">${label}</span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="Self H/M: ${r.sh}/${r.sm}">${r.name}</span></div>`;
+      row.appendChild(renderProfHistBar(r.hh, r.hm, 0));
+      body.appendChild(row);
+    }
+  } else if (showCpu) {
+    const total = e.cpu.total || 1;
+    for (const r of e.cpu.rows.slice(0, 10)) {
+      const pct = (r.hits * 100) / total;
+      const label = (profUnit === 'pct') ? `${pct.toFixed(1)}%` : fmtProfNum(r.hits);
+      const row = document.createElement('div');
+      row.innerHTML = `<div style="display:flex;justify-content:space-between;gap:6px"><span style="white-space:nowrap;color:#93c5fd">${label}</span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${r.name}</span></div>`;
+      row.appendChild(renderProfHistBar(null, null, pct));
+      body.appendChild(row);
+    }
+  } else {
+    body.innerHTML = '<span style="opacity:.6">Recording… waiting for samples.</span>';
+  }
+}
+if ($('profCpuEn')) $('profCpuEn').onchange = () => { cmd({ cmd: 'prof', sub: 'cpu', arg: $('profCpuEn').checked ? '1' : '0' }); renderProfUI(); };
+if ($('profIcEn')) $('profIcEn').onchange = () => { cmd({ cmd: 'prof', sub: 'icache', arg: $('profIcEn').checked ? '1' : '0' }); renderProfUI(); };
+if ($('wasmJitMode')) $('wasmJitMode').onchange = () => { cmd({ cmd: 'jit', mode: +$('wasmJitMode').value }); };
+if ($('btnProfUnit')) $('btnProfUnit').onclick = () => { profUnit = (profUnit === 'pct') ? 'unit' : 'pct'; $('btnProfUnit').textContent = (profUnit === 'pct') ? '%' : '#'; renderProfUI(); };
+if ($('btnProfReset')) $('btnProfReset').onclick = () => { cmd({ cmd: 'prof', sub: 'reset', arg: 'all' }); lastProfEvt = null; renderProfUI(); };
 function onDispEvent(e) {
   if (e.st && e.st.en && e.st.rgb) { $('stBox').style.display = 'flex'; rgb565ToCanvas(e.st.rgb, e.st.w, e.st.h, $('stCan')); applyDisplayZoom('st'); }
   if (e.ssd && e.ssd.en && e.ssd.rgb) { $('ssdBox').style.display = 'flex'; rgb565ToCanvas(e.ssd.rgb, e.ssd.w, e.ssd.h, $('ssdCan')); applyDisplayZoom('ssd'); }
@@ -2024,6 +2164,7 @@ function syncAllModulesToEmu() {
   cmd({ cmd: 'la_cap', edges, dur_us });
   cmd({ cmd: 'la_trig', mode: LA.trigMode, pin: LA.trigPin });
   if (LA.en) cmd({ cmd: 'la_en', enabled: true });
+  if (typeof window._syncWatchFromLayout === 'function') window._syncWatchFromLayout(true);
 }
 
 renderBuzzers();
@@ -2082,6 +2223,23 @@ drawSig();
 
   function isEnabled(id) { return enabledMap[id] !== false; }
   function isCollapsed(id) { return collapsedMap[id] === true; }
+  const watchCache = { pins: null, serial: null, buzz: null, net: null };
+  function isVisibleExpanded(id) { return isEnabled(id) && !isCollapsed(id); }
+  function syncWatchFromLayout(force) {
+    const next = {
+      pins: isVisibleExpanded('boardcard') || isVisibleExpanded('sigcard'),
+      serial: isVisibleExpanded('consolecard'),
+      buzz: isVisibleExpanded('iocard'),
+      net: isVisibleExpanded('netcard'),
+    };
+    for (const sub of ['pins', 'serial', 'buzz', 'net']) {
+      if (force || watchCache[sub] !== next[sub]) {
+        watchCache[sub] = next[sub];
+        cmd({ cmd: 'watch', sub, on: next[sub] });
+      }
+    }
+  }
+  window._syncWatchFromLayout = syncWatchFromLayout;
   function saveAll() {
     try {
       localStorage.setItem('esp8266-sec-enabled', JSON.stringify(enabledMap));
@@ -2147,6 +2305,7 @@ drawSig();
       collapsedMap[s.id] = next;
       updateSectionCollapseUI(sec, next);
       saveAll();
+      syncWatchFromLayout(false);
       if (!next && s.id === 'sigcard') requestAnimationFrame(() => drawSig());
     });
 
@@ -2187,6 +2346,7 @@ drawSig();
       empty.className = 'tile-empty-msg';
       empty.textContent = 'All sections hidden — click any button in the Sections bar above to add it back.';
       main.appendChild(empty);
+      syncWatchFromLayout(false);
       return;
     }
 
@@ -2217,6 +2377,7 @@ drawSig();
       }
     });
 
+    syncWatchFromLayout(false);
     requestAnimationFrame(() => { if (typeof drawSig === 'function') drawSig(); });
   }
 

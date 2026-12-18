@@ -77,6 +77,7 @@ function sendCosim(port, msgObj) {
 // ============================================================================
 const ssd = {
   enabled: false,
+  controller: 'ssd1306', // 'ssd1306' | 'sh1106' | 'ssd1309'
   sda: 21,
   scl: 22,
   addr: 0x3c,
@@ -171,8 +172,9 @@ const ssd = {
   },
 
   feedData(b) {
-    const idx = (this.page & 7) * 128 + (this.col & 127);
-    this.gddram[idx] = b;
+    const colOff = (this.controller === 'sh1106') ? 2 : 0;
+    const dc = this.col - colOff;
+    if (dc >= 0 && dc < 128) this.gddram[(this.page & 7) * 128 + dc] = b;
     if (this.addrMode === 0) {
       this.col++;
       if (this.col > this.colEnd) {
@@ -188,7 +190,7 @@ const ssd = {
         if (this.col > this.colEnd) this.col = this.colStart;
       }
     } else {
-      this.col = (this.col + 1) & 127;
+      this.col = (this.controller === 'sh1106') ? ((this.col + 1) >= 132 ? 0 : (this.col + 1)) : ((this.col + 1) & 127);
     }
     this.dirty = true;
   },
@@ -804,6 +806,7 @@ self.onmessage = async (ev) => {
       } else if (c.cmd === 'ssd1306') {
         const changed = (ssd.enabled !== !!c.enabled) || (ssd.sda !== (c.sda | 0)) || (ssd.scl !== (c.scl | 0));
         ssd.enabled = !!c.enabled;
+        if (c.controller) ssd.controller = String(c.controller);
         if (c.sda != null) ssd.sda = c.sda | 0;
         if (c.scl != null) ssd.scl = c.scl | 0;
         if (c.addr != null) ssd.addr = c.addr | 0;

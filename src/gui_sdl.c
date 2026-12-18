@@ -348,6 +348,8 @@ static int      g_mem_grid_x = 0, g_mem_grid_y = 0, g_mem_grid_rows = 0;
 static uint32_t g_prof_row_addr[16];
 static int      g_prof_row_y[16];
 static int      g_prof_row_cnt = 0;
+static int      g_prof_mode = 0; // 0=CPU, 1=iCache
+static int      g_prof_unit = 0; // 0=Pct (%), 1=Units (#)
 static SDL_Rect g_dbg_sub_btns[16];
 static int  g_dbg_sub_cnt = 0;
 static int  g_dbg_sub_ids[16];
@@ -592,8 +594,8 @@ typedef enum {
     MI_FILE_CLOSE, MI_FILE_SHOT_PNG, MI_FILE_SHOT_PNG_AS, MI_FILE_SHOT, MI_FILE_SAVE_FLASH, MI_FILE_EXIT,
     MI_EMU_PAUSE, MI_EMU_HARD_RESET, MI_EMU_SOFT_RESET,
     MI_EMU_SPEED, MI_EMU_HALF, MI_EMU_DOUBLE, MI_EMU_SET_MIPS, MI_EMU_CPU, MI_EMU_LAYOUT, MI_EMU_SCALE, MI_EMU_FPS,
-    MI_MOD_ST_EN, MI_MOD_ST_RES, MI_MOD_ST_ROT, MI_MOD_ST_BUS, MI_MOD_ST_DC, MI_MOD_ST_CS, MI_MOD_ST_MOSI, MI_MOD_ST_SCK,
-    MI_MOD_SSD_EN, MI_MOD_SSD_BUS, MI_MOD_SSD_RES, MI_MOD_SSD_ROT, MI_MOD_SSD_COLOR, MI_MOD_SSD_PRESET,
+    MI_MOD_ST_EN, MI_MOD_ST_CTRL, MI_MOD_ST_RES, MI_MOD_ST_ROT, MI_MOD_ST_BUS, MI_MOD_ST_DC, MI_MOD_ST_CS, MI_MOD_ST_MOSI, MI_MOD_ST_SCK,
+    MI_MOD_SSD_EN, MI_MOD_SSD_CTRL, MI_MOD_SSD_BUS, MI_MOD_SSD_RES, MI_MOD_SSD_ROT, MI_MOD_SSD_COLOR, MI_MOD_SSD_PRESET,
     MI_MOD_SSD_PIN1, MI_MOD_SSD_PIN2, MI_MOD_SSD_PIN3, MI_MOD_SSD_PIN4, MI_MOD_LA,
     MI_IO_BZ_SLOT, MI_IO_BZ_EN, MI_IO_BZ_TYPE, MI_IO_BZ_PIN, MI_IO_BZ_FREQ, MI_IO_BZ_POL,
     MI_IO_BTN_SLOT, MI_IO_BTN_EN, MI_IO_BTN_PIN, MI_IO_BTN_LVL, MI_IO_BTN_KEY,
@@ -641,6 +643,7 @@ static const MenuEntry MENU_EMU[] = {
 
 static const MenuEntry MENU_MOD[] = {
     { MI_MOD_ST_EN, true },
+    { MI_MOD_ST_CTRL, true },
     { MI_MOD_ST_RES, true },
     { MI_MOD_ST_ROT, true },
     { MI_MOD_ST_BUS, true },
@@ -650,6 +653,7 @@ static const MenuEntry MENU_MOD[] = {
     { MI_MOD_ST_SCK, true },
     { MI_SEP, true },
     { MI_MOD_SSD_EN, true },
+    { MI_MOD_SSD_CTRL, true },
     { MI_MOD_SSD_BUS, true },
     { MI_MOD_SSD_RES, true },
     { MI_MOD_SSD_ROT, true },
@@ -846,7 +850,13 @@ static void format_menu_label(MenuItemId id, char *buf, size_t cap)
     case MI_EMU_SCALE:        snprintf(buf, cap, "Scale:        < %dx >", g_scale); break;
     case MI_EMU_FPS:          snprintf(buf, cap, "GUI FPS:      < %d Hz >", g_fps_target); break;
 
-    case MI_MOD_ST_EN:        snprintf(buf, cap, "ST7735 TFT:   [%s]", st.enabled ? "ON " : "OFF"); break;
+    case MI_MOD_ST_EN:        snprintf(buf, cap, "SPI TFT:      [%s]", st.enabled ? "ON " : "OFF"); break;
+    case MI_MOD_ST_CTRL: {
+        static const char *cn[] = { "ST7735", "ST7789", "ILI9341", "ILI9488", "GC9A01", "ST7796" };
+        int c = (st.controller >= 0 && st.controller < 6) ? st.controller : 0;
+        snprintf(buf, cap, "  Controller: < %s >", cn[c]);
+        break;
+    }
     case MI_MOD_ST_RES:       snprintf(buf, cap, "  Resolution: < %dx%d >", st.w, st.h); break;
     case MI_MOD_ST_ROT:       snprintf(buf, cap, "  Rotation:   < %d deg >", (st.rotation & 3) * 90); break;
     case MI_MOD_ST_BUS:       snprintf(buf, cap, "  SPI Bus:    < %s >", st.bus_mode == ST_BUS_HSPI ? "Hardware HSPI" : "Bit-bang SPI"); break;
@@ -858,7 +868,13 @@ static void format_menu_label(MenuItemId id, char *buf, size_t cap)
     case MI_MOD_ST_MOSI:      snprintf(buf, cap, "  MOSI (BB):  < %s >", gpio_pin_label(st.mosi_pin)); break;
     case MI_MOD_ST_SCK:       snprintf(buf, cap, "  SCK  (BB):  < %s >", gpio_pin_label(st.sck_pin)); break;
 
-    case MI_MOD_SSD_EN:       snprintf(buf, cap, "SSD1306 OLED: [%s]", ol.enabled ? "ON " : "OFF"); break;
+    case MI_MOD_SSD_EN:       snprintf(buf, cap, "OLED Display: [%s]", ol.enabled ? "ON " : "OFF"); break;
+    case MI_MOD_SSD_CTRL: {
+        static const char *on[] = { "SSD1306", "SH1106", "SSD1309" };
+        int c = (ol.controller >= 0 && ol.controller < 3) ? ol.controller : 0;
+        snprintf(buf, cap, "  Controller: < %s >", on[c]);
+        break;
+    }
     case MI_MOD_SSD_BUS: {
         const char *bn = ol.bus_mode == SSD_BUS_I2C ? "I2C" : ol.bus_mode == SSD_BUS_HSPI ? "Hardware HSPI" : "Bit-bang SPI";
         snprintf(buf, cap, "  Bus:        < %s >", bn);
@@ -1168,11 +1184,29 @@ static int handle_menu_click(MenuItemId id, int dir, uint64_t now_ns)
         gui_rebuild_surface(resolve_layout(g_mode), true);
         return GUI_ACT_NONE;
 
+    case MI_MOD_ST_CTRL: {
+        st.controller = (st.controller + dir + 6) % 6;
+        st.panel_bgr = (st.controller != TFT_CTRL_ST7789);
+        st.panel_inv = (st.controller == TFT_CTRL_ST7789 || st.controller == TFT_CTRL_GC9A01);
+        if (st.controller == TFT_CTRL_GC9A01) { st.w = 240; st.h = 240; }
+        else if (st.controller == TFT_CTRL_ILI9488 || st.controller == TFT_CTRL_ST7796) { st.w = 320; st.h = 480; }
+        else if (st.controller == TFT_CTRL_ILI9341 || st.controller == TFT_CTRL_ST7789) { st.w = 240; st.h = 320; }
+        else { st.w = 128; st.h = 160; }
+        soc_st7735_config_ex(&st);
+        gui_rebuild_surface(resolve_layout(g_mode), true);
+        return GUI_ACT_NONE;
+    }
     case MI_MOD_ST_RES: {
-        static const int res[4][2] = { {128,128}, {128,160}, {80,160}, {160,80} };
+        static const int res[][2] = {
+            {128,128}, {128,160}, {160,128}, {80,160}, {160,80},
+            {240,240}, {240,280}, {280,240}, {240,320}, {320,240},
+            {135,240}, {240,135}, {170,320}, {320,170}, {172,320}, {320,172},
+            {320,480}, {480,320}, {480,480}
+        };
+        const int n = (int)(sizeof(res) / sizeof(res[0]));
         int idx = 0;
-        for (int i = 0; i < 4; i++) if (st.w == res[i][0] && st.h == res[i][1]) { idx = i; break; }
-        idx = (idx + dir + 4) % 4;
+        for (int i = 0; i < n; i++) if (st.w == res[i][0] && st.h == res[i][1]) { idx = i; break; }
+        idx = (idx + dir + n) % n;
         st.w = res[idx][0]; st.h = res[idx][1];
         soc_st7735_config_ex(&st);
         gui_rebuild_surface(resolve_layout(g_mode), true);
@@ -1200,16 +1234,22 @@ static int handle_menu_click(MenuItemId id, int dir, uint64_t now_ns)
         gui_rebuild_surface(resolve_layout(g_mode), true);
         return GUI_ACT_NONE;
 
+    case MI_MOD_SSD_CTRL:
+        ol.controller = (ol.controller + dir + 3) % 3;
+        soc_ssd1306_config_ex(&ol);
+        return GUI_ACT_NONE;
+
     case MI_MOD_SSD_BUS:
         ol.bus_mode = (ol.bus_mode + dir + 3) % 3;
         soc_ssd1306_config_ex(&ol);
         return GUI_ACT_NONE;
 
     case MI_MOD_SSD_RES: {
-        static const int res[3][2] = { {128,64}, {128,32}, {64,48} };
+        static const int res[][2] = { {128,64}, {128,32}, {64,48}, {64,32}, {72,40} };
+        const int n = (int)(sizeof(res) / sizeof(res[0]));
         int idx = 0;
-        for (int i = 0; i < 3; i++) if (ol.w == res[i][0] && ol.h == res[i][1]) { idx = i; break; }
-        idx = (idx + dir + 3) % 3;
+        for (int i = 0; i < n; i++) if (ol.w == res[i][0] && ol.h == res[i][1]) { idx = i; break; }
+        idx = (idx + dir + n) % n;
         ol.w = res[idx][0]; ol.h = res[idx][1];
         soc_ssd1306_config_ex(&ol);
         gui_rebuild_surface(resolve_layout(g_mode), true);
@@ -2081,51 +2121,131 @@ static void gui_draw_menubar_and_overlays(int win_w, int win_h, uint64_t wall_no
                 }
             }
         } else if (g_dbg_tab == 5) {
-            // ---- TAB 5: CPU HOTSPOT PROFILER (.map / .elf symbols) ----
+            // ---- TAB 5: OPTIONAL PROFILERS (CPU / iCache Hit-Miss Call-Stack) ----
             int sx = px + 6;
-            ADD_SUB_BTN(501, sx, cy, emu_prof_is_active() ? "Stop" : "Start");
+            bool active = (g_prof_mode == 1) ? ic_prof_is_active() : emu_prof_is_active();
+            ADD_SUB_BTN(504, sx, cy, (g_prof_mode == 1) ? "iCache" : "CPU");
+            ADD_SUB_BTN(501, sx, cy, active ? "Stop" : "Start");
             ADD_SUB_BTN(502, sx, cy, "Reset");
-            ADD_SUB_BTN(503, sx, cy, "Load .map...");
+            ADD_SUB_BTN(505, sx, cy, (g_prof_unit == 1) ? "#" : "%");
+            ADD_SUB_BTN(503, sx, cy, ".map");
             cy += 20;
 
-            prof_entry_t top[16];
-            uint64_t total = 0;
-            int ntop = emu_prof_top(top, 14, &total);
+            int hist_w = pw - 16;
+            if (hist_w < 48) hist_w = 48;
 
-            if (total >= 1000000ull)
-                snprintf(ln, sizeof ln, "State:%s  Syms:%d  Samples:%.2fM", emu_prof_is_active() ? "REC " : "IDLE", emu_sym_count(), (double)total / 1e6);
-            else if (total >= 1000ull)
-                snprintf(ln, sizeof ln, "State:%s  Syms:%d  Samples:%.1fK", emu_prof_is_active() ? "REC " : "IDLE", emu_sym_count(), (double)total / 1e3);
-            else
-                snprintf(ln, sizeof ln, "State:%s  Syms:%d  Samples:%llu", emu_prof_is_active() ? "REC " : "IDLE", emu_sym_count(), (unsigned long long)total);
-            draw_text(g_ren, px + 8, cy, ln, 1, emu_prof_is_active() ? green : gold); cy += 13;
+            if (g_prof_mode == 0) {
+                prof_entry_t top[14];
+                uint64_t total = 0;
+                int ntop = emu_prof_top(top, 12, &total);
 
-            draw_text(g_ren, px + 8, cy, "Pct    Hits    Symbol / Address (click = Disasm)", 1, cyan); cy += 12;
-            if (ntop == 0) {
-                draw_text(g_ren, px + 8, cy + 6, "Click [Start] to record CPU instruction hotspots.", 1, dim);
-                draw_text(g_ren, px + 8, cy + 20, "Tip: Load a .map file (or .elf) for function names.", 1, dim);
+                if (total >= 1000000ull)
+                    snprintf(ln, sizeof ln, "CPU:%s  Syms:%d  Samples:%.2fM", active ? "REC " : "OFF ", emu_sym_count(), (double)total / 1e6);
+                else if (total >= 1000ull)
+                    snprintf(ln, sizeof ln, "CPU:%s  Syms:%d  Samples:%.1fK", active ? "REC " : "OFF ", emu_sym_count(), (double)total / 1e3);
+                else
+                    snprintf(ln, sizeof ln, "CPU:%s  Syms:%d  Samples:%llu", active ? "REC " : "OFF ", emu_sym_count(), (unsigned long long)total);
+                draw_text(g_ren, px + 8, cy, ln, 1, active ? green : gold); cy += 13;
+
+                draw_text(g_ren, px + 8, cy, (g_prof_unit == 0) ? "Pct     Symbol / Address (click=Disasm)" : "Hits    Symbol / Address (click=Disasm)", 1, cyan); cy += 12;
+                if (ntop == 0) {
+                    draw_text(g_ren, px + 8, cy + 6, "Click [Start] to record CPU hotspots (off=0% cost).", 1, dim);
+                } else {
+                    for (int i = 0; i < ntop && cy < py + ph - 26; i++) {
+                        double pct = (total > 0) ? (100.0 * (double)top[i].hits / (double)total) : 0.0;
+                        if (g_prof_unit == 0) snprintf(ln, sizeof ln, "%5.1f%%  %.40s", pct, top[i].name);
+                        else if (top[i].hits >= 1000000ull) snprintf(ln, sizeof ln, "%5.1fM  %.40s", (double)top[i].hits / 1e6, top[i].name);
+                        else if (top[i].hits >= 1000ull) snprintf(ln, sizeof ln, "%5.1fK  %.40s", (double)top[i].hits / 1e3, top[i].name);
+                        else snprintf(ln, sizeof ln, "%6llu  %.40s", (unsigned long long)top[i].hits, top[i].name);
+                        draw_text(g_ren, px + 8, cy, ln, 1, (i == 0) ? gold : fg);
+                        SDL_Rect bg = { px + 8, cy + 9, hist_w, 5 };
+                        SDL_SetRenderDrawColor(g_ren, 28, 34, 46, 220);
+                        SDL_RenderFillRect(g_ren, &bg);
+                        int fw = (int)((double)hist_w * (pct / 100.0));
+                        if (fw > hist_w) fw = hist_w;
+                        if (fw > 0) {
+                            SDL_Rect bf = { px + 8, cy + 9, fw, 5 };
+                            SDL_SetRenderDrawColor(g_ren, (pct > 25.0) ? 235 : 70, (pct > 25.0) ? 95 : 155, (pct > 25.0) ? 80 : 230, 230);
+                            SDL_RenderFillRect(g_ren, &bf);
+                        }
+                        if (g_prof_row_cnt < 16) {
+                            g_prof_row_addr[g_prof_row_cnt] = top[i].addr;
+                            g_prof_row_y[g_prof_row_cnt] = cy;
+                            g_prof_row_cnt++;
+                        }
+                        cy += 16;
+                    }
+                }
             } else {
-                for (int i = 0; i < ntop && cy < py + ph - 24; i++) {
-                    double pct = (total > 0) ? (100.0 * (double)top[i].hits / (double)total) : 0.0;
-                    int bar_w = (int)((double)(pw - 16) * (pct / 100.0));
-                    if (bar_w > pw - 16) bar_w = pw - 16;
-                    if (bar_w > 0) {
-                        SDL_Rect bar = { px + 6, cy - 1, bar_w, 11 };
-                        SDL_SetRenderDrawColor(g_ren, (pct > 25.0) ? 110 : 34, (pct > 25.0) ? 42 : 68, (pct > 25.0) ? 46 : 112, 180);
-                        SDL_RenderFillRect(g_ren, &bar);
+                ic_prof_entry_t top[12];
+                ic_prof_summary_t sum;
+                int ntop = ic_prof_top(top, 10, &sum);
+                uint64_t gtot = sum.total_hits + sum.total_misses;
+                double hit_rate = gtot ? (100.0 * (double)sum.total_hits / (double)gtot) : 0.0;
+                snprintf(ln, sizeof ln, "iC:%s Hit:%.1f%% M:%llu D:%llu SP:%d",
+                         active ? "REC" : "OFF", hit_rate,
+                         (unsigned long long)sum.total_misses,
+                         (unsigned long long)sum.total_data_misses,
+                         sum.stack_depth);
+                draw_text(g_ren, px + 8, cy, ln, 1, active ? green : gold); cy += 13;
+
+                draw_text(g_ren, px + 8, cy, (g_prof_unit == 0) ? "Hit%/Miss%  Incl Symbol (peak->root)" : "Incl H/M    Symbol (peak->root)", 1, cyan); cy += 12;
+                if (ntop == 0) {
+                    draw_text(g_ren, px + 8, cy + 6, "Click [Start] to record flash cache call-stack hits.", 1, dim);
+                } else {
+                    for (int i = 0; i < ntop && cy < py + ph - 26; i++) {
+                        uint64_t etot = top[i].incl_hits + top[i].incl_misses;
+                        if (g_prof_unit == 0) {
+                            double hp = etot ? (100.0 * (double)top[i].incl_hits / (double)etot) : 0.0;
+                            double mp = etot ? (100.0 * (double)top[i].incl_misses / (double)etot) : 0.0;
+                            snprintf(ln, sizeof ln, "%4.1f/%4.1f%%  %.32s", hp, mp, top[i].name);
+                        } else {
+                            snprintf(ln, sizeof ln, "%5llu/%-4llu  %.32s",
+                                     (unsigned long long)top[i].incl_hits,
+                                     (unsigned long long)top[i].incl_misses,
+                                     top[i].name);
+                        }
+                        draw_text(g_ren, px + 8, cy, ln, 1, (i == 0) ? gold : fg);
+
+                        SDL_Rect bg = { px + 8, cy + 9, hist_w, 6 };
+                        SDL_SetRenderDrawColor(g_ren, 26, 30, 42, 230);
+                        SDL_RenderFillRect(g_ren, &bg);
+                        uint32_t max_b = 1;
+                        for (int b = 0; b < IC_PROF_HIST; b++) {
+                            uint32_t s_b = top[i].hist_hits[b] + top[i].hist_misses[b];
+                            if (s_b > max_b) max_b = s_b;
+                        }
+                        int bw = hist_w / IC_PROF_HIST;
+                        if (bw < 2) bw = 2;
+                        for (int b = 0; b < IC_PROF_HIST; b++) {
+                            uint32_t bh = top[i].hist_hits[b];
+                            uint32_t bm = top[i].hist_misses[b];
+                            uint32_t bt = bh + bm;
+                            if (!bt) continue;
+                            int bx = px + 8 + (b * hist_w) / IC_PROF_HIST;
+                            int th = (int)(((uint64_t)bt * 6u) / max_b);
+                            if (th < 1) th = 1;
+                            int mh = (int)(((uint64_t)bm * (uint64_t)th) / bt);
+                            if (bm > 0 && mh < 1) mh = 1;
+                            int hh = th - mh;
+                            if (hh > 0) {
+                                SDL_Rect r_h = { bx, cy + 9 + (6 - th), (bw > 1 ? bw - 1 : 1), hh };
+                                SDL_SetRenderDrawColor(g_ren, 52, 211, 153, 235);
+                                SDL_RenderFillRect(g_ren, &r_h);
+                            }
+                            if (mh > 0) {
+                                SDL_Rect r_m = { bx, cy + 9 + (6 - mh), (bw > 1 ? bw - 1 : 1), mh };
+                                SDL_SetRenderDrawColor(g_ren, 248, 113, 113, 235);
+                                SDL_RenderFillRect(g_ren, &r_m);
+                            }
+                        }
+                        if (g_prof_row_cnt < 16) {
+                            g_prof_row_addr[g_prof_row_cnt] = top[i].addr;
+                            g_prof_row_y[g_prof_row_cnt] = cy;
+                            g_prof_row_cnt++;
+                        }
+                        cy += 17;
                     }
-                    char hstr[16];
-                    if (top[i].hits >= 1000000ull) snprintf(hstr, sizeof hstr, "%5.1fM", (double)top[i].hits / 1e6);
-                    else if (top[i].hits >= 1000ull) snprintf(hstr, sizeof hstr, "%5.1fK", (double)top[i].hits / 1e3);
-                    else snprintf(hstr, sizeof hstr, "%6llu", (unsigned long long)top[i].hits);
-                    snprintf(ln, sizeof ln, "%5.1f%% %s  %.36s", pct, hstr, top[i].name);
-                    draw_text(g_ren, px + 8, cy, ln, 1, (i == 0) ? gold : fg);
-                    if (g_prof_row_cnt < 16) {
-                        g_prof_row_addr[g_prof_row_cnt] = top[i].addr;
-                        g_prof_row_y[g_prof_row_cnt] = cy;
-                        g_prof_row_cnt++;
-                    }
-                    cy += 12;
                 }
             }
         } else if (g_dbg_tab == 6) {
@@ -3175,9 +3295,17 @@ int gui_poll_and_render(uint64_t wall_now_ns)
                             else if (id == 302) { g_mem_addr += 0x100u; }
                             else if (id == 303) { g_hex_mode = 3; g_bp_hex[0] = 0; }
                             else if (id == 304) { g_edit_addr = g_mem_addr; emu_peek_byte(g_edit_addr, &g_edit_old); g_hex_mode = 5; snprintf(g_bp_hex, sizeof g_bp_hex, "%02X", g_edit_old); }
-                            else if (id == 501) { emu_prof_set_active(!emu_prof_is_active()); gui_toast(emu_prof_is_active() ? "Profiler started" : "Profiler stopped", wall_now_ns); }
-                            else if (id == 502) { emu_prof_reset(); gui_toast("Profiler cleared", wall_now_ns); }
+                            else if (id == 501) {
+                                if (g_prof_mode == 1) { ic_prof_set_active(!ic_prof_is_active()); gui_toast(ic_prof_is_active() ? "iCache profiler started" : "iCache profiler stopped", wall_now_ns); }
+                                else { emu_prof_set_active(!emu_prof_is_active()); gui_toast(emu_prof_is_active() ? "CPU profiler started" : "CPU profiler stopped", wall_now_ns); }
+                            }
+                            else if (id == 502) {
+                                if (g_prof_mode == 1) { ic_prof_reset(); gui_toast("iCache profiler cleared", wall_now_ns); }
+                                else { emu_prof_reset(); gui_toast("CPU profiler cleared", wall_now_ns); }
+                            }
                             else if (id == 503) { handle_menu_click(MI_DBG_LOAD_MAP, 1, wall_now_ns); }
+                            else if (id == 504) { g_prof_mode ^= 1; gui_toast(g_prof_mode ? "Profiler: iCache (hit/miss)" : "Profiler: CPU hotspots", wall_now_ns); }
+                            else if (id == 505) { g_prof_unit ^= 1; }
                             else if (id == 401) { g_map_preset = 8; g_map_addr -= csz / 2u; map_sync_watcher(); }
                             else if (id == 402) { g_map_preset = 8; g_map_addr += csz / 2u; map_sync_watcher(); }
                             else if (id == 403) { g_map_size_idx = (g_map_size_idx + 1) % 3; map_sync_watcher(); }

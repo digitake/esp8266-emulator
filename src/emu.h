@@ -243,10 +243,17 @@ typedef struct {
     int     sck_pin;    // SPI SCK  (default 14)
     int     dc_pin;     // SPI D/C  (default 5)
     int     cs_pin;     // SPI CS   (default 15, -1 = always active)
-    int     w, h;       // 128x64, 128x32, 64x48
+    int     w, h;       // 128x64, 128x32, 64x48, 64x32, 72x40
     int     color_mode; // SSD_COLOR_*
     int     rotation;   // 0=0, 1=90, 2=180, 3=270 deg CW
+    int     controller; // SSD_CTRL_SSD1306, SSD_CTRL_SH1106, SSD_CTRL_SSD1309
 } ssd1306_cfg_t;
+
+enum {
+    SSD_CTRL_SSD1306 = 0,
+    SSD_CTRL_SH1106  = 1,
+    SSD_CTRL_SSD1309 = 2,
+};
 
 void soc_st7735_config(int dc_pin, int cs_pin, int w, int h);
 void soc_st7735_config_ex(const st7735_cfg_t *cfg);
@@ -384,6 +391,9 @@ typedef struct {
     uint64_t hits;
     char     name[48];
 } prof_entry_t;
+
+#include "components/icache_prof.h"
+#include "components/wasm_jit_bridge.h"
 
 void emu_prof_set_active(bool on);
 bool emu_prof_is_active(void);

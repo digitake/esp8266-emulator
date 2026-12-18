@@ -8,7 +8,7 @@ NET_SRC = src/net.c src/net_profile.c src/host_net.c src/host_dns.c
 COMPONENTS_SRC = src/components/tft_spi.c src/components/spi_flash_chip.c src/components/i2s_slc.c \
 	src/components/uart.c src/components/gpio.c src/components/rtc.c src/components/timers.c src/components/watchdog.c \
 	src/components/spi0_flash.c src/components/hspi.c src/components/ssd1306.c src/components/png_writer.c \
-	src/components/dport_mac.c src/components/icache.c src/components/buzzer.c src/components/logic_analyzer.c
+	src/components/dport_mac.c src/components/icache.c src/components/icache_prof.c src/components/wasm_jit_bridge.c src/components/buzzer.c src/components/logic_analyzer.c src/components/gpio_export.c
 SRC = src/cpu.c src/soc.c src/rom.c src/crypto.c src/main.c src/chip_profile.c $(COMPONENTS_SRC) $(NET_SRC)
 HEADERS = $(wildcard src/*.h src/components/*.h)
 EXE := $(if $(filter Windows_NT,$(OS)),.exe,)
@@ -29,12 +29,13 @@ WASM_LDFLAGS ?= \
 	-sEXPORT_NAME=createEsp8266Emu \
 	-sENVIRONMENT=worker \
 	-sALLOW_MEMORY_GROWTH=1 \
+	-sALLOW_TABLE_GROWTH=1 \
 	-sINITIAL_MEMORY=33619968 \
 	-sWASM_BIGINT=1 \
 	-sSUPPORT_LONGJMP=wasm \
 	-sASSERTIONS=0 \
-	-sEXPORTED_FUNCTIONS='["_wasm_boot_mem","_wasm_step","_wasm_cmd","_wasm_flash_ptr","_wasm_flash_size","_malloc","_free"]' \
-	-sEXPORTED_RUNTIME_METHODS='["ccall","cwrap","HEAPU8","stringToUTF8","lengthBytesUTF8"]'
+	-sEXPORTED_FUNCTIONS='["_wasm_boot_mem","_wasm_step","_wasm_cmd","_wasm_flash_ptr","_wasm_flash_size","_wasm_jit_get_info","_wasm_jit_set_enabled","_malloc","_free"]' \
+	-sEXPORTED_RUNTIME_METHODS='["ccall","cwrap","HEAPU8","HEAPU32","wasmMemory","stringToUTF8","lengthBytesUTF8"]'
 
 $(OUT): $(SRC) $(HEADERS)
 	@mkdir -p build
@@ -54,12 +55,13 @@ $(GUI_OUT): $(SRC) src/gui_sdl.c $(HEADERS)
 
 gui: $(GUI_OUT)
 
-$(WASM_SITE)/esp8266emu.js: $(SRC) $(HEADERS) gui/index.html gui/flasher.html gui/wasm_worker.js
+$(WASM_SITE)/esp8266emu.js: $(SRC) $(HEADERS) gui/index.html gui/flasher.html gui/wasm_worker.js gui/wasm_jit.js
 	@mkdir -p $(WASM_SITE)
 	$(EMCC) $(WASM_CFLAGS) $(SRC) -lm $(WASM_LDFLAGS) -o $(WASM_SITE)/esp8266emu.js
 	cp gui/index.html $(WASM_SITE)/index.html
 	cp gui/flasher.html $(WASM_SITE)/flasher.html
 	cp gui/wasm_worker.js $(WASM_SITE)/wasm_worker.js
+	cp gui/wasm_jit.js $(WASM_SITE)/wasm_jit.js
 	cp gui/esp32_worker.js $(WASM_SITE)/esp32_worker.js
 	@if [ -f examples/minespclone/minespclone_nonos.bin ]; then \
 		mkdir -p $(WASM_SITE)/examples/minespclone; \

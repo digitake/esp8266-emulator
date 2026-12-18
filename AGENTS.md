@@ -7,7 +7,7 @@ Read **`docs/MAP.md` first** to locate the exact file/symbol, then open only the
 1. **Peripherals live in `src/components/<name>.{h,c}`** — static state, `*_reset()`, `*_read()`/`*_write()`, optional `*_due()`/`*_event()`. Register in `COMPONENTS_SRC` (`Makefile`), hook in `src/soc.c`, add a test in `tests/`. Keep `src/soc.c` thin (dispatch/schedule/reset only).
 2. **Timebase**: `E.tick` = 160 MHz (`160 ticks = 1 µs`). LA divider quantizes to `2 * div` ticks (`80 MHz / div`). UART bit time = `2 * CLKDIV`.
 3. **SPI TFT (`src/components/tft_spi.{h,c}` & `gui/esp32_worker.js`)**:
-   - Controllers: `ST7735`, `ST7789` (IPS: `INVON 0x21` = normal), `ILI9341` (BGR), `ILI9488` (BGR + default 18-bit RGB666 `0x06`). Max `480×480`.
+   - Controllers: `ST7735`, `ST7789` (IPS: `INVON 0x21` = normal), `ILI9341` (BGR), `ILI9488` (BGR + default 18-bit RGB666 `0x06`), `GC9A01` (240×240 round IPS BGR), `ST7796` (320×480 BGR). Max `480×480`. OLED (`src/components/ssd1306.c`): `SSD1306`, `SH1106` (132-col RAM, 2 px offset), `SSD1309`.
    - `MADCTL` `MV` (`0x20`) swaps logical `w`/`h` and `x_off`/`y_off`; `BGR` (`0x08`) XORs `panel_bgr`.
    - Keep `gui/index.html` `#stRes` / `#stVariant` filtered per controller.
 4. **RTC / deep sleep (`src/components/rtc.c`)**: Window `0x60000700..7FF` survives `soc_reset(true)`; only `soc_power_on()` clears it. Deep sleep requires `0x708` bit 20 **and** `0x744` bit 5 (`system_deep_sleep_instant`).
@@ -15,6 +15,7 @@ Read **`docs/MAP.md` first** to locate the exact file/symbol, then open only the
 6. **Zero external deps in `gui/`**: Keep `gui/server.py` (stdlib) and `gui/index.html` / `gui/flasher.html` zero-build. `src/main.c` emits `disp` (50 ms), `buzz` (25 ms), and `la` (100 ms) JSON only when `!quiet && !gui_enable`.
 7. **SDL2 GUI limits (`src/gui_sdl.c`)**: `g_dbg_sub_btns[16]`, 9 tabs (`g_dbg_tab_rects[9]`), `g_bp_hex[64]`, VCD-safe LA labels (`[A-Za-z0-9_.-/]`).
 8. **Hardware reference**: [pvvx/esp8266web](https://github.com/pvvx/esp8266web). Cite it when behavior is inferred.
+9. **CLI & telemetry sync (`src/main.c`)**: Document every new CLI flag in `usage_exit()` (`-h`/`--help`), keep `--tft-controller` synced with `TFT_CTRL_*`, and gate optional stdout telemetry behind `watch_*` (which default `false` in `--gui` mode).
 
 ## Verify Before Finishing
 
@@ -26,4 +27,4 @@ python3 -m py_compile gui/server.py       # web server syntax
 node --input-type=module --check < gui/esp32_worker.js
 ```
 
-More detail (only read when needed): `docs/ARCHITECTURE.md`, `docs/TESTING.md`, `docs/NETWORKING.md`, `docs/USER-MANUAL.md`.
+More detail (only read when needed): `docs/ARCHITECTURE.md`, `docs/TESTING.md`, `docs/NETWORKING.md`, `docs/USER-MANUAL.md`, `docs/BENCHMARKS.md`.
