@@ -760,6 +760,12 @@ static void handle_command(char *line)
             soc_pcf8574_set_input(pin, level);
             emit_extgpio(0);
         }
+    } else if (!strcmp(cmd, "icache_spi")) {
+        int on = 0;
+        if (sscanf(line, "%*s %d", &on) == 1) {
+            IC.spi_emu = on ? 1 : 0;
+            if (IC.spi_emu) IC.model = 1;
+        }
     } else if (!strcmp(cmd, "extgpio_snap")) {
         emit_extgpio(1);
     } else if (!strcmp(cmd, "buzz_snap")) {
@@ -1891,10 +1897,13 @@ static void write_report(const char *why)
                 (unsigned long long)hspi_b, (unsigned long long)st_px,
                 (unsigned long long)i2c_b, (unsigned long long)ssd_b);
     }
-    fprintf(f, ",\n  \"icache\": {\"model\": %s, \"enabled\": %s, \"size_kib\": %u, \"misses\": %llu, "
-               "\"data_misses\": %llu, \"miss_ns\": %llu, \"stall_us\": %llu, \"refused\": %llu}",
-            IC.model ? "true" : "false", IC.enabled ? "true" : "false", IC.ways * 16u, (unsigned long long)IC.misses,
-            (unsigned long long)IC.data_misses, (unsigned long long)IC.miss_ticks * 25 / 4,
+    fprintf(f, ",\n  \"icache\": {\"model\": %s, \"enabled\": %s, \"spi_emu\": %s, \"size_kib\": %u, \"misses\": %llu, "
+               "\"data_misses\": %llu, \"spi_xfers\": %llu, \"data_spi_xfers\": %llu, \"spi_bytes\": %llu, "
+               "\"miss_ns\": %llu, \"stall_us\": %llu, \"refused\": %llu}",
+            IC.model ? "true" : "false", IC.enabled ? "true" : "false", IC.spi_emu ? "true" : "false", IC.ways * 16u,
+            (unsigned long long)IC.misses, (unsigned long long)IC.data_misses,
+            (unsigned long long)IC.spi_xfers, (unsigned long long)IC.data_spi_xfers, (unsigned long long)IC.spi_bytes,
+            (unsigned long long)IC.miss_ticks * 25 / 4,
             (unsigned long long)(IC.stall_ticks / 160), (unsigned long long)IC.refused);
     fputs("\n}\n", f);
     fclose(f);
@@ -1933,6 +1942,7 @@ static void usage_exit(int code)
         "                         off: deep sleep lasts until a reset command\n"
         "  --icache on|off        flash cache model: miss stalls, Cache_Read_Disable unmaps flash (default on);\n"
         "                         off = flash always readable at 1 cycle per instruction\n"
+        "  --icache-spi           emulate SPI0 flash chip transfers on iCache & PROGMEM refills (+ GPIO6-11 waves)\n"
         "  --st7735-out FILE      save virtual HSPI ST7735 framebuffer as PPM\n"
         "  --st7735-dc PIN        ST7735 D/C GPIO pin (default 5)\n"
         "  --st7735-cs PIN        ST7735 CS GPIO pin (default 4, -1 = always active)\n"
@@ -2073,6 +2083,7 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--i2s-in") && v) { if (!i2s_open_in_file(v)) { fprintf(stderr, "cannot open %s\n", v); return 2; } i++; }
         else if (!strcmp(a, "--gpio16-rst") && v) { E.rtc_unwired = !strcmp(v, "off"); i++; }
         else if (!strcmp(a, "--icache") && v) { IC.model = strcmp(v, "off") != 0; i++; }
+        else if (!strcmp(a, "--icache-spi")) { IC.model = 1; IC.spi_emu = 1; }
         else if (!strcmp(a, "--tft-controller") && v) { st7735_ctrl = !strcmp(v,"st7796") ? TFT_CTRL_ST7796 : !strcmp(v,"gc9a01") ? TFT_CTRL_GC9A01 : !strcmp(v,"ili9488") ? TFT_CTRL_ILI9488 : !strcmp(v,"ili9341") ? TFT_CTRL_ILI9341 : !strcmp(v,"st7789") ? TFT_CTRL_ST7789 : TFT_CTRL_ST7735; i++; }
         else if (!strcmp(a, "--ssd1306-controller") && v) { ssd1306_ctrl = !strcmp(v,"sh1106") ? SSD_CTRL_SH1106 : !strcmp(v,"ssd1309") ? SSD_CTRL_SSD1309 : SSD_CTRL_SSD1306; ssd1306_enable = true; i++; }
         else if (!strcmp(a, "--st7735-out") && v) { st7735_out_path = v; i++; }
