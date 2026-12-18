@@ -57,14 +57,15 @@ static void bprintf(Buf *b, const char *fmt, ...)
 char *vkz_to_vcd(const uint8_t *vkz, size_t len, size_t *out_len)
 {
     size_t rawn; int N; uint32_t rate;
-    uint8_t *raw = vkz_decode_raw(vkz, len, &rawn, &N, &rate);
+    uint8_t ids[256];
+    uint8_t *raw = vkz_decode_raw(vkz, len, &rawn, &N, &rate, ids);
     if (!raw) return NULL;
     if (!rate) rate = 1000000;
     Buf b = {0};
     bprintf(&b, "$version vkz1 $end\n$timescale 1ns $end\n$scope module esp8266 $end\n");
     for (int c = 0; c < N; c++) {
         char id[8], nm[24]; vcd_id(c, id);
-        bprintf(&b, "$var wire 1 %s %s $end\n", id, vkz_channel_name(vkz[9 + c], nm));
+        bprintf(&b, "$var wire 1 %s %s $end\n", id, vkz_channel_name(ids[c], nm));
     }
     bprintf(&b, "$upscope $end\n$enddefinitions $end\n");
     size_t blocks = rawn / (size_t)N;

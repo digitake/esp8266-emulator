@@ -767,8 +767,9 @@ options at the end of this table are accepted as well.
 | `--vcd FILE` | none | Export GPIO transitions—plus `hc595` (`Q0–Q31`, `OE`) and `pcf8574` (`P0–P7`) scopes when enabled—as an IEEE 1364 VCD waveform (`1ns` timescale, opens in PulseView / sigrok / GTKWave / Surfer); works even with `--quiet` |
 | `--gpio-csv FILE` | none | Export timestamped GPIO edges as CSV (`tick,time_ns,time_us,pin,level,mode`); works even with `--quiet` |
 | `--gpio-raw FILE` | none | Export uniform bit-packed raw binary samples in a single file (**1 byte per 8 samples per active channel**, LSB-first, zero wasted bits — each 8-sample block stores `N` bytes for all monitored `GPIO0–16` plus any enabled `74HC595` / `PCF8574` channels); unpack in NumPy via `np.unpackbits(np.fromfile(f, np.uint8).reshape(-1, N), axis=1, bitorder="little")` |
-| `--gpio-vkz FILE` | none | Write the same capture as a compressed **VKZ1** file (encoded at exit; format and decoder in `tools/vkz/`). ~50x smaller than `--gpio-raw` on SPI traffic |
-| `--gpio-vkz-chunk N` | `0` | Stream VKZ1 in chunks of N frames (e.g. `65536`) while the run is going instead of encoding the whole capture at exit. State carries across chunks, so the file is one ordinary VKZ1 stream; about 1% larger at 64K frames, 4% at 4K. Not combined with `--gpio-pins used` (needs the whole capture) |
+| `--gpio-vkz FILE` | none | Write the same capture as a compressed **VKZ2** file (encoded at exit; format and decoder in `tools/vkz/`). ~50x smaller than `--gpio-raw` on SPI traffic |
+| `--gpio-vkz-chunk N` | `65536` | Frames per VKZ chunk. Every chunk is coded independently (fresh state) and written as soon as it is full, so the file grows during the run; `0` = a single chunk written at exit. `--gpio-pins used` always writes at exit |
+| `--gpio-vkz-layout L` | `8` | `8`/`16`/`32`/`64`/`128`/`256` = per-channel symbols of that many samples (channel 0's chunk, then channel 1's, ...); `interleave` = whole frames. `8` is smaller on busy captures with 12+ channels and about the same below that |
 | `--gpio-rate HZ` | `0` (`1M` for raw) | Sample rate up to `160M` (supports `k`/`M`/`Hz` suffixes, e.g. `250k`, `1M`, `10MHz`). Sets uniform rate for `--gpio-raw` and quantizes/downsamples `--vcd`/`--gpio-csv` (`0` = full 160 MHz edge-triggered) |
 | `--gpio-pins LIST` | `all` | Monitor/export only listed GPIO pins or ranges (e.g. `2,4,5`, `12-15`, `0,2,12-15`, or `all`; `used` = all pins, but `--gpio-raw`/`--gpio-vkz` drop channels that never changed); filters `--vcd`, `--gpio-csv`, `--gpio-raw`, and stdout NDJSON `edges` so unrelated pins do not clutter captures |
 | `--hc595` | off | Enable virtual 74HC595 SPI/bit-bang shift register GPIO expander (`8–32` extra outputs) |
@@ -820,10 +821,10 @@ build/esp8266emu --flash examples/minespclone/minespclone_nonos.bin \
 cc -O2 -Isrc -o vkz tools/vkz/vkz.c src/components/vkz.c src/components/vkz_vcd.c -lm
 vkz tovcd cap.vkz cap.vcd            # VKZ1 -> VCD (1 ns timescale, value changes only)
 vkz fromvcd cap.vcd cap.vkz          # VCD -> VKZ1, sample rate derived from the timestamps
-vkz fromvcd -r 10000000 --chunk 65536 cap.vcd cap.vkz   # explicit rate, chunked encoding
+vkz fromvcd -r 10000000 --layout interleave --chunk 0 cap.vcd cap.vkz   # explicit rate, interleaved frames, one chunk
 ```
 
-Both directions encode the whole capture in one pass unless `--chunk N` is given. `fromvcd` reads one-bit signals
+Defaults are per-channel 8-sample symbols and independent 64K-frame chunks; `--layout interleave|8|16|...` and `--chunk N` (0 = one chunk) change that. `fromvcd` reads one-bit signals
 (x/z count as 0); names like `GPIO6`, `Q3` (in an `hc595` scope) get the matching export channel ID, other names get IDs from 64.
 The web UI has the same converter: `make wasm` also builds `vkz.js` (+ `vkz_api.js`), the Signals panel's **VKZ⇄VCD…** button
 converts a `.vkz` or `.vcd` file in the browser, and **Export… → VKZ1** saves the shown pins as a `.vkz`.
