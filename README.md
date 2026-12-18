@@ -66,6 +66,8 @@ Minespclone still boots to the same menu after each peripheral model landed:
 
 - **More displays**
   - TFT controllers `ST7735`, `ST7789`, `ILI9341`, `ILI9488`, `GC9A01` and `ST7796` (pick with `--tft-controller`, up to 480×480), honouring `MADCTL` MV/MX/MY; OLED controllers `SSD1306`, `SH1106` and `SSD1309` (`--ssd1306-controller`).
+- **Optional SPI-accurate cache refills**
+  - `--icache-spi` routes 32-byte iCache and PROGMEM refills through the SPI0 flash chip model (live mode, lanes and dummy clocks, so strict QE and deep power-down apply). With GPIO6-11 monitored, SPI0 CLK/IO0-3/CS# waveforms appear in `--vcd` / `--gpio-csv` / `--gpio-raw` (large files). Off by default.
 - **Virtual GPIO expanders**
   - 74HC595 shift registers (1–4 chained, bit-bang or HSPI, optional OE) and PCF8574/PCF8574A I²C expanders, with CLI flags, a Web UI card and an SDL menu / `Board` tab view. See [`docs/USER-MANUAL.md`](docs/USER-MANUAL.md).
 - **CLI GPIO export and profiling**

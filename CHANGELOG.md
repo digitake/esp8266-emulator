@@ -38,8 +38,14 @@ original project, [`digitake/esp8266-emulator`](https://github.com/digitake/esp8
 | – | Generated code map (`docs/MAP.md`, `tools/gen_code_map.py`) & compact `AGENTS.md` (`d21e807`) | 2026-12-18 00:17 |
 | 20 | iCache profiler, telemetry gating, GPIO export (`--vcd`), more displays, experimental WASM JIT, TFT `MADCTL` MX/MY | 2026-12-18 03:49 |
 | 22 | Virtual 74HC595 and PCF8574/PCF8574A GPIO expanders | 2026-12-18 04:02 |
+| 23 | `--icache-spi`: iCache/PROGMEM refills through the SPI0 flash chip, GPIO6-11 SPI waveform capture | 2026-12-18 04:15 |
 
 ## Peripheral and emulator-core changes
+
+### PR #23: `--icache-spi` flash SPI emulation for iCache refills (merged 2026-12-18T04:15:15Z)
+Branch `claude/project-thread-huh3mq`, commit bcd7ba8 (2026-12-18T04:12:42Z).
+- **Optional SPI0 iCache & `PROGMEM` Transfer Emulation (`--icache-spi`)** (`src/components/icache.c`, `src/components/spi0_flash.{h,c}`, `src/emu.h`, `src/main.c`, `tests/test_icache_spi.c`, `docs/USER-MANUAL.md`): routes 32-byte instruction-fetch and `PROGMEM` data cache refills through `flash_chip_xfer()` using the active `SPI0_CTRL_REG` mode/lanes/dummy clocks (enforcing `strict_qe` and Deep Power-Down on cache refills), tracks `spi_xfers`/`data_spi_xfers`/`spi_bytes` in `--report`, supports runtime `icache_spi 0|1`, and synthesizes bit-level `GPIO6–11` (`CLK`, `IO0–IO3`, `CS0#`) SPI0 waveforms into `--vcd`/`--gpio-csv`/`--gpio-raw` whenever `GPIO6–11` are monitored.
+- `tests/test_icache_spi.c` wired into `make test`; `--report` gains `spi_emu`, `spi_xfers`, `data_spi_xfers`, `spi_bytes`.
 
 ### PR #22: Virtual 74HC595 and PCF8574 GPIO expanders (merged 2026-12-18T04:02:49Z)
 Branch `claude/project-thread-vp6m1w`, commit 7aa60a7 (2026-12-18T04:00:02Z).

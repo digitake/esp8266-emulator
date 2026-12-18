@@ -1,6 +1,7 @@
 #include "soc_internal.h"
 #include "components/spi_flash_chip.h"
 #include "components/spi0_flash.h"
+#include "components/gpio_export.h"
 
 // ---------------------------------------------------------------- SPI flash
 uint32_t spi_flash_read(uint32_t addr, void *dst, uint32_t n)
@@ -143,6 +144,112 @@ void soc_flash_command(uint32_t cmd)
     }
     if (cmd & (1u << 18)) spi0_user();
     peri[SPI0] = 0;
+}
+
+// Emit bit-level SPI0 flash bus transitions on GPIO6..11 when those pins are monitored by gpio_export.
+// ESP8266 SPI0 pinout: GPIO6=CLK, GPIO7=IO1(MISO), GPIO8=IO0(MOSI), GPIO9=IO2(WP), GPIO10=IO3(HD), GPIO11=CS0#.
+static inline void spi0_emit_pin(uint64_t tick, uint32_t mask, int *cur, int pin, int lv)
+{
+    int bit = lv ? 1 : 0;
+    if (cur[pin] != bit) {
+        cur[pin] = bit;
+        if (mask & (1u << pin)) gpio_export_edge(tick, pin, bit, 'u');
+    }
+}
+
+static void spi0_emit_waveforms(uint64_t start_tick, uint32_t ticks_per_clk,
+                                uint8_t op, uint32_t addr, int addr_bits, int addr_lanes,
+                                int dummy, int data_lanes, const uint8_t *miso, uint32_t n)
+{
+    uint32_t mask = g_gpio_pin_mask & 0x0FC0u;
+    if (!mask) return;
+    if (ticks_per_clk < 2) ticks_per_clk = 2;
+    uint32_t half = ticks_per_clk / 2;
+    uint64_t t = start_tick;
+    int cur[12];
+    for (int i = 0; i < 12; i++) cur[i] = -1;
+
+    // CS0# low, CLK low
+    spi0_emit_pin(t, mask, cur, 11, 0);
+    spi0_emit_pin(t, mask, cur, 6, 0);
+
+    // 8-bit opcode (always 1-lane on IO0 = GPIO8)
+    for (int i = 7; i >= 0; i--) {
+        spi0_emit_pin(t, mask, cur, 8, (op >> i) & 1);
+        t += half;
+        spi0_emit_pin(t, mask, cur, 6, 1);
+        t += ticks_per_clk - half;
+        spi0_emit_pin(t, mask, cur, 6, 0);
+    }
+
+    // Address + optional mode bits (MSB-first across addr_lanes)
+    uint32_t a_val = (addr_bits == 32) ? ((addr & 0xFFFFFFu) << 8) : (addr & 0xFFFFFFu);
+    int a_step = (addr_lanes == 4) ? 4 : (addr_lanes == 2) ? 2 : 1;
+    for (int pos = addr_bits - a_step; pos >= 0; pos -= a_step) {
+        uint32_t nib = (a_val >> pos) & ((1u << a_step) - 1u);
+        if (a_step == 1) {
+            spi0_emit_pin(t, mask, cur, 8, (int)(nib & 1u));
+        } else if (a_step == 2) {
+            spi0_emit_pin(t, mask, cur, 8, (int)(nib & 1u));
+            spi0_emit_pin(t, mask, cur, 7, (int)((nib >> 1) & 1u));
+        } else {
+            spi0_emit_pin(t, mask, cur, 8, (int)(nib & 1u));
+            spi0_emit_pin(t, mask, cur, 7, (int)((nib >> 1) & 1u));
+            spi0_emit_pin(t, mask, cur, 9, (int)((nib >> 2) & 1u));
+            spi0_emit_pin(t, mask, cur, 10, (int)((nib >> 3) & 1u));
+        }
+        t += half;
+        spi0_emit_pin(t, mask, cur, 6, 1);
+        t += ticks_per_clk - half;
+        spi0_emit_pin(t, mask, cur, 6, 0);
+    }
+
+    // Dummy clocks
+    for (int d = 0; d < dummy; d++) {
+        t += half;
+        spi0_emit_pin(t, mask, cur, 6, 1);
+        t += ticks_per_clk - half;
+        spi0_emit_pin(t, mask, cur, 6, 0);
+    }
+
+    // Data bytes (MSB-first across data_lanes)
+    int d_step = (data_lanes == 4) ? 4 : (data_lanes == 2) ? 2 : 1;
+    for (uint32_t bi = 0; bi < n; bi++) {
+        uint8_t b = miso[bi];
+        for (int pos = 8 - d_step; pos >= 0; pos -= d_step) {
+            uint32_t nib = (b >> pos) & ((1u << d_step) - 1u);
+            if (d_step == 1) {
+                spi0_emit_pin(t, mask, cur, 7, (int)(nib & 1u));
+            } else if (d_step == 2) {
+                spi0_emit_pin(t, mask, cur, 8, (int)(nib & 1u));
+                spi0_emit_pin(t, mask, cur, 7, (int)((nib >> 1) & 1u));
+            } else {
+                spi0_emit_pin(t, mask, cur, 8, (int)(nib & 1u));
+                spi0_emit_pin(t, mask, cur, 7, (int)((nib >> 1) & 1u));
+                spi0_emit_pin(t, mask, cur, 9, (int)((nib >> 2) & 1u));
+                spi0_emit_pin(t, mask, cur, 10, (int)((nib >> 3) & 1u));
+            }
+            t += half;
+            spi0_emit_pin(t, mask, cur, 6, 1);
+            t += ticks_per_clk - half;
+            spi0_emit_pin(t, mask, cur, 6, 0);
+        }
+    }
+
+    // CS0# high (end of transaction)
+    spi0_emit_pin(t, mask, cur, 11, 1);
+}
+
+void spi0_icache_read(uint32_t flash_off, uint8_t *dst, uint32_t n, uint64_t start_tick, uint32_t ticks_per_clk)
+{
+    uint32_t ctrl = peri[SPI0_CTRL_REG];
+    uint8_t op; int al, dl, ab, dm;
+    spi0_read_mode(ctrl, &op, &al, &dl, &ab, &dm);
+    memset(dst, 0xFF, n);
+    flash_chip_xfer(&flash_chip, op, flash_off, ab, al, dm, dl, NULL, 0, dst, n);
+    if (gpio_export_active() && (g_gpio_pin_mask & 0x0FC0u)) {
+        spi0_emit_waveforms(start_tick, ticks_per_clk, op, flash_off, ab, al, dm, dl, dst, n);
+    }
 }
 
 // Reset: the chip model follows --flash-qe, SPI_CTRL comes from the image header.

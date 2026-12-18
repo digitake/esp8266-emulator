@@ -777,6 +777,7 @@ options at the end of this table are accepted as well.
 | `--pcf8574` | off | Enable virtual PCF8574/PCF8574A I2C 8-bit quasi-bidirectional GPIO expander (full write + read + ACK) |
 | `--pcf8574-sda PIN`, `--pcf8574-scl PIN` | `4`, `5` | PCF8574 I2C `SDA` and `SCL` GPIO pins |
 | `--pcf8574-addr HEX` | `0x20` | PCF8574 7-bit I2C address (`0x20–0x27` for PCF8574, `0x38–0x3F` for PCF8574A) |
+| `--icache-spi` | off | Route 32-byte iCache & `PROGMEM` data refills through the SPI0 `flash_chip_xfer()` model (enforcing QE, Deep Power-Down, and `SPI0_CTRL` lanes/dummy cycles) and emit bit-level `GPIO6–11` SPI0 waveforms when those pins are captured via `--vcd`/`--gpio-csv`/`--gpio-raw` |
 | `--no-stdin` | off | Do not read commands from stdin |
 | `--quiet` | off | No JSON event stream; short summary on stderr |
 | `--strict` | off | Halt at the first unimplemented ROM entry |
@@ -843,6 +844,7 @@ To expand past the ESP8266's 17 native pins without slowing down runs that don't
 | `pcf8574 EN [SDA SCL ADDR]` | Enable/configure PCF8574/PCF8574A at runtime (e.g. `pcf8574 1 4 5 0x20`) |
 | `pcf_in PIN LEVEL` | Drive PCF8574 external input `PIN` (`0..7`) to `0`, `1`, or `z`/`-1` (release) |
 | `extgpio_snap` | Emit current 74HC595 / PCF8574 state immediately as an `extgpio` JSON event |
+| `icache_spi 0\|1` | Toggle full SPI0 flash chip transfer emulation for iCache & `PROGMEM` refills at runtime |
 | `trace` | Toggle `--trace` |
 | `quit` | Stop, save flash and write the report |
 
