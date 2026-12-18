@@ -44,7 +44,7 @@ static inline const uint8_t *fetch(uint32_t pc)
     uint32_t off = pc - FLASHMAP_BASE;
     if (IC.model && off < FLASHMAP_SIZE) {
         // Same cache line as the last fetch, instruction not crossing its end: a hit with nothing to update.
-        if ((off >> 5) == IC.last_line && (off & (ICACHE_LINE - 1)) <= ICACHE_LINE - 3) return IC.last_ptr + (off & (ICACHE_LINE - 1));
+        if ((off >> 5) == IC.last_line && (off & (ICACHE_LINE - 1)) <= ICACHE_LINE - 3) { ic_prof_hit(0); return IC.last_ptr + (off & (ICACHE_LINE - 1)); }
         return icache_fetch(pc);
     }
     if (off < fw_len) return fw_base + off;
@@ -88,6 +88,7 @@ void cpu_reset(void)
     C.vecbase = ROM_BASE;
     C.pc = 0x40000080;
     E.irq_req = 0;
+    wasm_jit_invalidate_all();
 }
 
 void cpu_exception(uint32_t cause, uint32_t vaddr, uint32_t fault_pc)
@@ -238,7 +239,7 @@ static inline void st32(uint32_t a, uint32_t v)
 {
     dbg_watch_w(a, 4);
     if (a - DRAM_BASE < DRAM_SIZE) { memcpy(mem_dram + (a - DRAM_BASE), &v, 4); return; }
-    if (a - IRAM_BASE < IRAM_SIZE) { memcpy(mem_iram + (a - IRAM_BASE), &v, 4); return; }
+    if (a - IRAM_BASE < IRAM_SIZE) { memcpy(mem_iram + (a - IRAM_BASE), &v, 4); wasm_jit_invalidate(); return; }
     mem_st32(a, v);
 }
 static inline uint32_t ld8(uint32_t a)
@@ -324,7 +325,7 @@ static void step_slow(void)
             if (r == 0) { A[t] = A[s]; break; }                                // MOV.N
             if (r == 15) {
                 switch (t) {
-                case 0: npc = A[0]; pc_ring[pc_ring_i++ & 63] = pc; break;     // RET.N
+                case 0: npc = A[0]; pc_ring[pc_ring_i++ & 63] = pc; ic_prof_ret(A[0]); break;     // RET.N
                 case 2: C.pc = npc; debug_exception(pc, 1u << 4); return;      // BREAK.N
                 case 3: break;                                                 // NOP.N
                 default: ILLEGAL();                                            // RETW.N, ILL.N
@@ -349,9 +350,9 @@ static void step_slow(void)
                 switch (r) {
                 case 0: {  // SNM0
                     uint32_t m = (insn >> 6) & 3, n = (insn >> 4) & 3;
-                    if (m == 2 && n == 0) { npc = A[0]; pc_ring[pc_ring_i++ & 63] = pc; break; }   // RET
+                    if (m == 2 && n == 0) { npc = A[0]; pc_ring[pc_ring_i++ & 63] = pc; ic_prof_ret(A[0]); break; }   // RET
                     if (m == 2 && n == 2) { npc = A[s]; pc_ring[pc_ring_i++ & 63] = pc; break; }   // JX
-                    if (m == 3 && n == 0) { uint32_t tg = A[s]; A[0] = pc + 3; npc = tg; pc_ring[pc_ring_i++ & 63] = pc; if (E.ctrace) ctrace_log(pc, tg); break; } // CALLX0
+                    if (m == 3 && n == 0) { uint32_t tg = A[s]; A[0] = pc + 3; npc = tg; pc_ring[pc_ring_i++ & 63] = pc; ic_prof_call(tg, pc + 3); if (E.ctrace) ctrace_log(pc, tg); break; } // CALLX0
                     ILLEGAL();
                 }
                 case 2:  // SYNC group: ISYNC RSYNC ESYNC DSYNC EXCW MEMW EXTW NOP
@@ -513,6 +514,7 @@ static void step_slow(void)
         A[0] = pc + 3;
         npc = (pc & ~3u) + (off << 2) + 4;
         pc_ring[pc_ring_i++ & 63] = pc;
+        ic_prof_call(npc, pc + 3);
         if (E.ctrace) ctrace_log(pc, npc);
         break;
     }
@@ -834,7 +836,7 @@ OP(D_MOVIN): { A[s]=imm; } NEXT();
 OP(D_BEQZN): OP(D_BEQZ): { if(A[s]==0) npc=imm; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
 OP(D_BNEZN): OP(D_BNEZ): { if(A[s]!=0) npc=imm; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
 OP(D_MOVN): { A[t]=A[s]; } NEXT();
-OP(D_RETN): { npc=A[0]; pc_ring[pc_ring_i++&63]=pc; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
+OP(D_RETN): { npc=A[0]; pc_ring[pc_ring_i++&63]=pc; ic_prof_ret(A[0]); } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
 OP(D_NOPN): {  } NEXT();
 OP(D_L8UI): { A[t]=ld8(A[s]+imm); } NEXT();
 OP(D_L16UI): { A[t]=ld16(A[s]+imm); } NEXT();
@@ -855,7 +857,7 @@ OP(D_SUBX4): { A[r]=(A[s]<<2)-A[t]; } NEXT();
 OP(D_SUBX8): { A[r]=(A[s]<<3)-A[t]; } NEXT();
 OP(D_MULL): { A[r]=A[s]*A[t]; } NEXT();
 OP(D_J): { npc=imm; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
-OP(D_CALL0): { A[0]=pc+3; npc=imm; pc_ring[pc_ring_i++&63]=pc; if(E.ctrace) ctrace_log(pc,npc); } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
+OP(D_CALL0): { A[0]=pc+3; npc=imm; pc_ring[pc_ring_i++&63]=pc; ic_prof_call(npc, pc+3); if(E.ctrace) ctrace_log(pc,npc); } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
 OP(D_BLTZ): { if((int32_t)A[s]<0) npc=imm; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
 OP(D_BGEZ): { if((int32_t)A[s]>=0) npc=imm; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
 OP(D_BEQI): { if((int32_t)A[s]==B4CONST[r]) npc=imm; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
@@ -897,7 +899,7 @@ OP(D_MOVLTZ): { if((int32_t)A[t]<0) A[r]=A[s]; } NEXT();
 OP(D_MOVGEZ): { if((int32_t)A[t]>=0) A[r]=A[s]; } NEXT();
 OP(D_L32R): { A[t]=ld32(((C.litbase&1)?(C.litbase&0xfffff000u):((pc+3)&~3u))+imm); } NEXT();
 OP(D_JX): { npc=A[s]; pc_ring[pc_ring_i++&63]=pc; } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
-OP(D_CALLX0): { npc=A[s]; A[0]=pc+3; pc_ring[pc_ring_i++&63]=pc; if(E.ctrace) ctrace_log(pc,npc); } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
+OP(D_CALLX0): { npc=A[s]; A[0]=pc+3; pc_ring[pc_ring_i++&63]=pc; ic_prof_call(npc, pc+3); if(E.ctrace) ctrace_log(pc,npc); } if(npc-ROM_BASE<ROM_SIZE) END(); NEXT();
 #ifdef __EMSCRIPTEN__
 default:
 #endif
@@ -956,6 +958,13 @@ int cpu_run(uint32_t stop_pc)
         unsigned budget = !remaining ? 1 : remaining >= 512 ? 256 : (unsigned)((remaining + E.tpc - 1) / E.tpc);
         if (budget > 256) budget = 256;
         int observe = E.sym_setup || E.sym_loop || E.watch_any || E.entry_hook || E.dbg_hook || g_mem_watch.active || g_prof.active;
+#ifdef __EMSCRIPTEN__
+        int jmode = wasm_jit_get_mode();
+        if (jmode && !observe && !ic_prof_is_active() && budget >= 2 &&
+            ((pc - IRAM_BASE < IRAM_SIZE) || ((jmode >= 2 || !IC.model) && pc - FLASHMAP_BASE < FLASHMAP_SIZE))) {
+            if (wasm_jit_try_exec(pc, budget) > 0) continue;
+        }
+#endif
         cpu_block(budget, observe);
     }
 }

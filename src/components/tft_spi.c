@@ -75,6 +75,10 @@ static void tft_write_pixel(uint16_t c565)
     int dx = tft_x - ox;
     int dy = tft_y - oy;
     if (dx >= 0 && dx < log_w && dy >= 0 && dy < log_h) {
+        // MADCTL MX (0x40) mirrors the column address, MY (0x80) the row address
+        // (applied after MV swap, at write time as on real controllers).
+        if (tft_madctl & 0x40u) dx = log_w - 1 - dx;
+        if (tft_madctl & 0x80u) dy = log_h - 1 - dy;
         tft_fb[dy * log_w + dx] = c565;
     }
 
@@ -120,7 +124,7 @@ void soc_st7735_config_ex(const st7735_cfg_t *cfg)
     if (cfg->w > 0 && cfg->w <= TFT_MAX_W) tft_w = cfg->w;
     if (cfg->h > 0 && cfg->h <= TFT_MAX_H) tft_h = cfg->h;
     tft_rot       = cfg->rotation & 3;
-    tft_ctrl      = (cfg->controller >= TFT_CTRL_ST7735 && cfg->controller <= TFT_CTRL_ILI9488)
+    tft_ctrl      = (cfg->controller >= TFT_CTRL_ST7735 && cfg->controller <= TFT_CTRL_ST7796)
                         ? cfg->controller : TFT_CTRL_ST7735;
     // ILI9488 4-wire SPI requires 18-bit RGB666 by default (overridable via COLMOD 0x3A)
     tft_colmod    = (tft_ctrl == TFT_CTRL_ILI9488) ? 0x06u : 0x05u;

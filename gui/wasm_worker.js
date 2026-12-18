@@ -1,3 +1,4 @@
+try { importScripts('wasm_jit.js'); } catch (_) {}
 'use strict';
 
 // Web Worker hosting the Emscripten-compiled esp8266emu WASM core.
@@ -6,6 +7,8 @@
 
 let modPromise = null;
 let M = null;
+let jit = null;
+let jitMode = 0;
 let running = false;
 let loopTimer = null;
 let curSpeed = 1.0;
@@ -259,6 +262,16 @@ async function bootFirmware(bytes, name, flashBytes) {
     throw new Error('Firmware boot failed (code ' + rc + ')');
   }
 
+  if (typeof XtensaWasmJit === 'function' && mod._wasm_jit_get_info) {
+    const infoPtr = mod._wasm_jit_get_info();
+    const mem = mod.wasmMemory || (mod.asm && mod.asm.memory) || null;
+    if (mem) {
+      jit = new XtensaWasmJit(mem, infoPtr, { wasmTable: mod.wasmTable || null });
+      jit.setMode(jitMode);
+      if (mod._wasm_jit_set_enabled) mod._wasm_jit_set_enabled(jitMode);
+      globalThis.__xtensaWasmJitExec = (pc, budget) => jit ? jit.exec(pc, budget) : 0;
+    }
+  }
   const flashSize = mod._wasm_flash_size();
   emit({
     t: 'image',
@@ -318,8 +331,33 @@ async function handleCmd(c) {
       if (hex) sendCCommand('rx 0 ' + hex);
       break;
     }
+    case 'prof': {
+      const sub = String(c.sub || 'cpu');
+      const arg = c.arg == null ? (c.on ? '1' : '0') : String(c.arg);
+      sendCCommand(`prof ${sub} ${arg}`);
+      break;
+    }
+    case 'jit': {
+      if (c.sub === 'flush') {
+        if (jit) jit.flush();
+      } else if (c.sub === 'stats') {
+        postMessage({ type: 'ev', ev: { t: 'jit', enabled: !!(jit && jit.enabled), stats: jit ? jit.stats : null } });
+      } else {
+        jitMode = (c.mode != null) ? (c.mode | 0) : (c.on ? 1 : 0);
+        if (jit) {
+          jit.setMode(jitMode);
+          if (M && M._wasm_jit_set_enabled) M._wasm_jit_set_enabled(jitMode);
+        }
+        postMessage({ type: 'ev', ev: { t: 'jit', mode: jitMode, enabled: jitMode !== 0, stats: jit ? jit.stats : null } });
+      }
+      break;
+    }
+    case 'watch': {
+      sendCCommand(`watch ${String(c.sub || 'pins')} ${c.on ? 1 : 0}`);
+      break;
+    }
     case 'st7735': {
-      const ctrlIdx = c.controller === 'st7789' ? 1 : (c.controller === 'ili9341' ? 2 : (c.controller === 'ili9488' ? 3 : 0));
+      const ctrlIdx = c.controller === 'st7789' ? 1 : (c.controller === 'ili9341' ? 2 : (c.controller === 'ili9488' ? 3 : (c.controller === 'gc9a01' ? 4 : (c.controller === 'st7796' ? 5 : 0))));
       sendCCommand(
         `st7735 ${c.enabled ? 1 : 0} ${c.bus | 0} ${c.dc | 0} ${c.cs | 0} ` +
         `${c.mosi == null ? 13 : (c.mosi | 0)} ${c.sck == null ? 14 : (c.sck | 0)} ` +
@@ -330,11 +368,12 @@ async function handleCmd(c) {
     }
     case 'ssd1306': {
       const addr = (c.addr == null ? 0x3c : (c.addr | 0)).toString(16);
+      const sCtrl = c.controller === 'sh1106' ? 1 : (c.controller === 'ssd1309' ? 2 : 0);
       sendCCommand(
         `ssd1306 ${c.enabled ? 1 : 0} ${c.bus | 0} ${c.sda | 0} ${c.scl | 0} ${addr} ` +
         `${c.mosi == null ? 13 : (c.mosi | 0)} ${c.sck == null ? 14 : (c.sck | 0)} ` +
         `${c.dc == null ? 5 : (c.dc | 0)} ${c.cs == null ? 15 : (c.cs | 0)} ` +
-        `${c.w | 0} ${c.h | 0} ${c.color | 0} ${c.rot | 0}`
+        `${c.w | 0} ${c.h | 0} ${c.color | 0} ${c.rot | 0} ${sCtrl}`
       );
       break;
     }

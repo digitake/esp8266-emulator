@@ -764,6 +764,11 @@ options at the end of this table are accepted as well.
 | `--gpio16-rst on\|off` | `on` | GPIO16 wired to RST, as on most boards: the RTC timer wakes the chip from deep sleep (reset reason 2). `off`: deep sleep lasts until a reset |
 | `--icache on\|off` | `on` | Flash instruction cache model. `on`: misses stall the CPU, flash is unreadable after `Cache_Read_Disable` (code missing `IRAM_ATTR` crashes as on the chip), and IRAM 0x40108000–0x4010FFFF holds cache lines once given to the cache. `off`: flash always readable at one cycle per instruction |
 | `--uart-log FILE` | none | Raw copy of all UART output |
+| `--vcd FILE` | none | Export GPIO transitions as an IEEE 1364 VCD waveform (`1ns` timescale, opens in PulseView / sigrok / GTKWave / Surfer); works even with `--quiet` |
+| `--gpio-csv FILE` | none | Export timestamped GPIO edges as CSV (`tick,time_ns,time_us,pin,level,mode`); works even with `--quiet` |
+| `--gpio-raw FILE` | none | Export uniform raw binary GPIO samples (`1 byte/sample` packed `uint8_t` for `1–8` pins; `2 bytes/sample` packed `uint16_t` LE for `9–16` pins; when all `17` pins `GPIO0–16` are selected, writes `2 bytes/sample` `uint16_t` LE for `GPIO0–15` plus companion `FILE.gpio16` packed at **8 samples/byte** LSB-first for RTC `GPIO16` — `2.125 B/sample` total); opens in PulseView / `sigrok-cli -I binary` / NumPy |
+| `--gpio-rate HZ` | `0` (`1M` for raw) | Sample rate up to `160M` (supports `k`/`M`/`Hz` suffixes, e.g. `250k`, `1M`, `10MHz`). Sets uniform rate for `--gpio-raw` and quantizes/downsamples `--vcd`/`--gpio-csv` (`0` = full 160 MHz edge-triggered) |
+| `--gpio-pins LIST` | `all` | Monitor/export only listed GPIO pins or ranges (e.g. `2,4,5`, `12-15`, `0,2,12-15`, or `all`); filters `--vcd`, `--gpio-csv`, `--gpio-raw`, and stdout NDJSON `edges` so unrelated pins do not clutter captures |
 | `--no-stdin` | off | Do not read commands from stdin |
 | `--quiet` | off | No JSON event stream; short summary on stderr |
 | `--strict` | off | Halt at the first unimplemented ROM entry |
@@ -783,6 +788,21 @@ The exit status is `0` whenever a run ends, **including a halt**, and `2` for
 invalid options or an unreadable image or script. Check `"end"` in the report to
 tell `quit` from `halt`.
 
+### Exporting GPIO / Logic Analyzer Captures (`--vcd`, `--gpio-csv`, `--gpio-raw`, `--gpio-rate`, `--gpio-pins`)
+
+To capture only the pins you care about (for example, SPI/TFT or I2C lines) at full 160 MHz tick resolution (`6.25 ns`) without noisy unrelated pins or stdout JSON overhead:
+
+```sh
+build/esp8266emu --flash examples/minespclone/minespclone_nonos.bin \
+  --speed 0 --max-seconds 1 --no-stdin --quiet \
+  --gpio-pins 4,5,12-15 --gpio-rate 1M --vcd spi.vcd --gpio-csv spi_edges.csv --gpio-raw spi_1M.bin
+```
+
+- Open `spi.vcd` directly in **PulseView (sigrok)**, **GTKWave**, or **Surfer** to run protocol decoders (SPI, I2C, UART, 1-Wire).
+- Open `spi_edges.csv` in Python/pandas/Excel (`tick,time_ns,time_us,pin,level,mode`).
+- Open `spi_1M.bin` in PulseView (**Import Raw Binary Data**, `1 MHz`, 1 byte/sample; exact bit-to-GPIO mapping is printed to `stderr` at exit) or `numpy.fromfile("spi_1M.bin", dtype=np.uint8)`.
+- Omit `--vcd`/`--gpio-csv` and pass `--gpio-pins 4,5` alone to filter the live NDJSON `edges` stream on `stdout`.
+
 ### Commands on stdin
 
 | Command | Effect |
@@ -793,6 +813,7 @@ tell `quit` from `halt`.
 | `power` | Power cycle |
 | `speed X` | Change speed |
 | `pins` | Print the current pin state now |
+| `gpio_pins LIST\|all` | Update the monitored GPIO pin filter at runtime (e.g. `gpio_pins 4,5,12-15` or `gpio_pins all`) |
 | `trace` | Toggle `--trace` |
 | `quit` | Stop, save flash and write the report |
 

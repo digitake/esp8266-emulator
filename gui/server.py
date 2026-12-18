@@ -881,19 +881,34 @@ def make_handler(hub, emu, port, workdir):
                 hub.send({'t': 'profile', **PROFILES[name]}, key='profile')
                 return True
         elif cmd == 'st7735':
-            return emu.send('st7735 %d %d %d %d %d %d %d %d %d' % (
+            ctrl_map = {'st7735': 0, 'st7789': 1, 'ili9341': 2, 'ili9488': 3, 'gc9a01': 4, 'st7796': 5}
+            ctrl = ctrl_map.get(str(c.get('controller', 'st7735')).lower(), 0)
+            return emu.send('st7735 %d %d %d %d %d %d %d %d %d %d %d %d %d %d' % (
                 1 if c.get('enabled') else 0, int(c.get('bus', 0)),
                 int(c.get('dc', 5)), int(c.get('cs', 4)),
                 int(c.get('mosi', 13)), int(c.get('sck', 14)),
-                int(c.get('w', 160)), int(c.get('h', 128)), int(c.get('rot', 0)) & 3))
+                int(c.get('w', 160)), int(c.get('h', 128)), int(c.get('rot', 0)) & 3,
+                ctrl, int(c.get('xOff', 0)), int(c.get('yOff', 0)),
+                1 if c.get('bgr', True) else 0, 1 if c.get('inv', False) else 0))
         elif cmd == 'ssd1306':
-            return emu.send('ssd1306 %d %d %d %d %x %d %d %d %d %d %d %d %d' % (
+            sctrl_map = {'ssd1306': 0, 'sh1106': 1, 'ssd1309': 2}
+            sctrl = sctrl_map.get(str(c.get('controller', 'ssd1306')).lower(), 0)
+            return emu.send('ssd1306 %d %d %d %d %x %d %d %d %d %d %d %d %d %d' % (
                 1 if c.get('enabled') else 0, int(c.get('bus', 0)),
                 int(c.get('sda', 2)), int(c.get('scl', 12)), int(c.get('addr', 0x3c)) & 0x7f,
                 int(c.get('mosi', 13)), int(c.get('sck', 14)),
                 int(c.get('dc', 5)), int(c.get('cs', 15)),
                 int(c.get('w', 128)), int(c.get('h', 64)),
-                int(c.get('color', 0)), int(c.get('rot', 0)) & 3))
+                int(c.get('color', 0)), int(c.get('rot', 0)) & 3, sctrl))
+        elif cmd == 'prof':
+            sub = str(c.get('sub', '')).strip()
+            arg = str(c.get('arg', '')).strip()
+            if sub in ('cpu', 'icache', 'reset'):
+                return emu.send(f'prof {sub} {arg}'.strip())
+        elif cmd == 'watch':
+            sub = str(c.get('sub', '')).strip()
+            if sub in ('pins', 'serial', 'buzz', 'net', 'all'):
+                return emu.send(f'watch {sub} {1 if c.get("on") else 0}')
         elif cmd == 'buzzer':
             idx = int(c.get('idx', 0))
             if 0 <= idx < 4:
