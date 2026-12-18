@@ -6,6 +6,7 @@
 #include "host_net.h"
 #include "host_dns.h"
 #include "components/gpio_export.h"
+#include "components/gpio_expander.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -55,6 +56,10 @@ static int ssd1306_sda = 2, ssd1306_scl = 12, ssd1306_addr = 0x3C, ssd1306_w = 1
 static int ssd1306_bus = SSD_BUS_I2C, ssd1306_mosi = 13, ssd1306_sck = 14, ssd1306_dc = 5, ssd1306_cs = 15;
 static int ssd1306_color = SSD_COLOR_YELLOW_BLUE, ssd1306_rot = 0, ssd1306_ctrl = SSD_CTRL_SSD1306;
 static bool ssd1306_enable = false;
+static bool hc595_enable = false;
+static int hc595_bus = HC595_BUS_SPI, hc595_data = 13, hc595_clk = 14, hc595_latch = 15, hc595_oe = -1, hc595_count = 1;
+static bool pcf8574_enable = false;
+static int pcf8574_sda = 4, pcf8574_scl = 5, pcf8574_addr = 0x20;
 static bool gui_enable = false;
 static int gui_scale = 4, gui_fps = 30, gui_mode = GUI_MODE_AUTO;
 static bool firmware_loaded = false;
@@ -289,6 +294,40 @@ static void emit_pins(int force)
     memcpy(lastpins[0], lv, 18); memcpy(lastpins[1], md, 18); memcpy(lastpins_sd, sd, sizeof sd);
     ev_printf("{\"t\":\"pins\",\"lv\":\"%s\",\"md\":\"%s\",\"sd\":{%s},\"vt_us\":%llu,\"t_us\":%llu}", lv, md, sd,
               (unsigned long long)now_us(), (unsigned long long)total_us());
+}
+
+static void emit_extgpio(int force)
+{
+    bool has_hc = soc_hc595_is_enabled();
+    bool has_pcf = soc_pcf8574_is_enabled();
+    if (!has_hc && !has_pcf) return;
+    if (!force && !soc_gpio_expander_take_dirty()) return;
+    if (quiet || gui_enable) return;
+    fputs("{\"t\":\"extgpio\"", stdout);
+    if (has_hc) {
+        int bits = 8;
+        bool oe = true;
+        uint32_t v = soc_hc595_outputs(&bits, &oe);
+        char lv[33];
+        if (bits < 8) bits = 8;
+        if (bits > 32) bits = 32;
+        for (int i = 0; i < bits; i++) lv[i] = ((v >> i) & 1u) ? '1' : '0';
+        lv[bits] = 0;
+        printf(",\"hc595\":{\"bits\":%d,\"val\":%u,\"lv\":\"%s\",\"oe\":%s}",
+               bits, (unsigned)v, lv, oe ? "true" : "false");
+    }
+    if (has_pcf) {
+        uint8_t latch = 0, ext_in = 0, addr = 0;
+        uint8_t v = soc_pcf8574_state(&latch, &ext_in, &addr);
+        char lv[9];
+        for (int i = 0; i < 8; i++) lv[i] = ((v >> i) & 1u) ? '1' : '0';
+        lv[8] = 0;
+        printf(",\"pcf8574\":{\"addr\":%u,\"val\":%u,\"latch\":%u,\"ext\":%u,\"lv\":\"%s\"}",
+               (unsigned)addr, (unsigned)v, (unsigned)latch, (unsigned)ext_in, lv);
+    }
+    printf(",\"vt_us\":%llu,\"t_us\":%llu}\n",
+           (unsigned long long)now_us(), (unsigned long long)total_us());
+    fflush(stdout);
 }
 
 static void emit_profilers(void)
@@ -678,6 +717,51 @@ static void handle_command(char *line)
         }
     } else if (!strcmp(cmd, "disp_snap")) {
         emit_displays(true);
+    } else if (!strcmp(cmd, "hc595")) {
+        int en = 0, dp = hc595_data, cp = hc595_clk, lp = hc595_latch, oe = hc595_oe, cnt = hc595_count;
+        char bm[16] = "";
+        int n = sscanf(line, "%*s %d %15s %d %d %d %d %d", &en, bm, &dp, &cp, &lp, &oe, &cnt);
+        if (n >= 1) {
+            hc595_enable = (en != 0);
+            if (n >= 2) hc595_bus = (!strcmp(bm, "hspi")) ? HC595_BUS_HSPI : HC595_BUS_SPI;
+            if (n >= 3) hc595_data = dp;
+            if (n >= 4) hc595_clk = cp;
+            if (n >= 5) hc595_latch = lp;
+            if (n >= 6) hc595_oe = oe;
+            if (n >= 7) hc595_count = cnt;
+            hc595_cfg_t cfg = {
+                .enabled = hc595_enable, .bus_mode = hc595_bus,
+                .data_pin = hc595_data, .clk_pin = hc595_clk,
+                .latch_pin = hc595_latch, .oe_pin = hc595_oe, .count = hc595_count
+            };
+            soc_hc595_config(&cfg);
+            emit_extgpio(1);
+        }
+    } else if (!strcmp(cmd, "pcf8574")) {
+        int en = 0, sda = pcf8574_sda, scl = pcf8574_scl;
+        char addr_s[32] = "";
+        int n = sscanf(line, "%*s %d %d %d %31s", &en, &sda, &scl, addr_s);
+        if (n >= 1) {
+            pcf8574_enable = (en != 0);
+            if (n >= 2) pcf8574_sda = sda;
+            if (n >= 3) pcf8574_scl = scl;
+            if (n >= 4) pcf8574_addr = (int)strtol(addr_s, NULL, 0);
+            pcf8574_cfg_t cfg = {
+                .enabled = pcf8574_enable, .sda_pin = pcf8574_sda,
+                .scl_pin = pcf8574_scl, .addr = (uint8_t)(pcf8574_addr & 0x7F)
+            };
+            soc_pcf8574_config(&cfg);
+            emit_extgpio(1);
+        }
+    } else if (!strcmp(cmd, "pcf_in")) {
+        int pin = -1; char lv[16] = "";
+        if (sscanf(line, "%*s %d %15s", &pin, lv) == 2 && pin >= 0 && pin <= 7) {
+            int level = (lv[0] == 'z' || lv[0] == 'Z' || lv[0] == '-') ? -1 : (atoi(lv) ? 1 : 0);
+            soc_pcf8574_set_input(pin, level);
+            emit_extgpio(0);
+        }
+    } else if (!strcmp(cmd, "extgpio_snap")) {
+        emit_extgpio(1);
     } else if (!strcmp(cmd, "buzz_snap")) {
         emit_buzzers(true);
     }
@@ -832,6 +916,7 @@ void host_service(void)
     if (pins_dirty && watch_pins) { pins_dirty = 0; emit_pins(0); }
 #endif
     if (watch_pins && edges_n >= 200) flush_edges();
+    if (watch_pins && (soc_hc595_is_enabled() || soc_pcf8574_is_enabled())) emit_extgpio(0);
 #ifdef HAVE_SDL2
     if (gui_enable) {
         do {
@@ -1869,6 +1954,17 @@ static void usage_exit(int code)
         "  --ssd1306-cs PIN       SSD1306 SPI CS GPIO pin\n"
         "  --ssd1306-rot DEG      SSD1306 rotation: 0..3 or 90/180/270 (default 0)\n"
         "  --ssd1306-size WxH     SSD1306 resolution (default 128x64)\n"
+        "  --hc595                enable 74HC595 shift register GPIO expander\n"
+        "  --hc595-bus MODE       74HC595 bus: spi (bit-bang, default) or hspi\n"
+        "  --hc595-data PIN       74HC595 DS/SER GPIO pin (default 13)\n"
+        "  --hc595-clk PIN        74HC595 SHCP/SRCLK GPIO pin (default 14)\n"
+        "  --hc595-latch PIN      74HC595 STCP/RCLK GPIO pin (default 15)\n"
+        "  --hc595-oe PIN         74HC595 active-low OE pin (-1 = always on)\n"
+        "  --hc595-count N        daisy-chained 74HC595 chips 1..4 (8..32 bits)\n"
+        "  --pcf8574              enable PCF8574/PCF8574A I2C 8-bit GPIO expander\n"
+        "  --pcf8574-sda PIN      PCF8574 I2C SDA GPIO pin (default 4)\n"
+        "  --pcf8574-scl PIN      PCF8574 I2C SCL GPIO pin (default 5)\n"
+        "  --pcf8574-addr HEX     PCF8574 7-bit I2C address (default 0x20)\n"
         "  --gui                  open live SDL2 display window (requires HAVE_SDL2 build)\n"
         "  --gui-mode MODE        GUI layout: auto, tft, oled, dual (default auto)\n"
         "  --gui-scale N          GUI integer pixel scale 1..12 (default 4)\n"
@@ -2011,6 +2107,22 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--ssd1306-dc") && v) { ssd1306_dc = atoi(v); ssd1306_enable = true; i++; }
         else if (!strcmp(a, "--ssd1306-cs") && v) { ssd1306_cs = atoi(v); ssd1306_enable = true; i++; }
         else if (!strcmp(a, "--ssd1306-rot") && v) { int r = atoi(v); ssd1306_rot = (r >= 90 ? (r / 90) : r) & 3; ssd1306_enable = true; i++; }
+        else if (!strcmp(a, "--hc595")) { hc595_enable = true; }
+        else if (!strcmp(a, "--hc595-bus") && v) {
+            if (!strcmp(v, "spi")) hc595_bus = HC595_BUS_SPI;
+            else if (!strcmp(v, "hspi")) hc595_bus = HC595_BUS_HSPI;
+            else { fprintf(stderr, "unknown --hc595-bus: %s (expected spi|hspi)\n", v); return 2; }
+            hc595_enable = true; i++;
+        }
+        else if (!strcmp(a, "--hc595-data") && v) { hc595_data = atoi(v); hc595_enable = true; i++; }
+        else if (!strcmp(a, "--hc595-clk") && v) { hc595_clk = atoi(v); hc595_enable = true; i++; }
+        else if (!strcmp(a, "--hc595-latch") && v) { hc595_latch = atoi(v); hc595_enable = true; i++; }
+        else if (!strcmp(a, "--hc595-oe") && v) { hc595_oe = atoi(v); hc595_enable = true; i++; }
+        else if (!strcmp(a, "--hc595-count") && v) { hc595_count = atoi(v); hc595_enable = true; i++; }
+        else if (!strcmp(a, "--pcf8574")) { pcf8574_enable = true; }
+        else if (!strcmp(a, "--pcf8574-sda") && v) { pcf8574_sda = atoi(v); pcf8574_enable = true; i++; }
+        else if (!strcmp(a, "--pcf8574-scl") && v) { pcf8574_scl = atoi(v); pcf8574_enable = true; i++; }
+        else if (!strcmp(a, "--pcf8574-addr") && v) { pcf8574_addr = (int)strtol(v, NULL, 0); pcf8574_enable = true; i++; }
         else if (!strcmp(a, "--gui")) gui_enable = true;
         else if (!strcmp(a, "--gui-scale") && v) { gui_scale = atoi(v); i++; }
         else if (!strcmp(a, "--gui-fps") && v) { gui_fps = atoi(v); i++; }
@@ -2100,6 +2212,17 @@ int main(int argc, char **argv)
             .controller = ssd1306_ctrl
         };
         soc_ssd1306_config_ex(&ssd);
+        hc595_cfg_t hc = {
+            .enabled = hc595_enable, .bus_mode = hc595_bus,
+            .data_pin = hc595_data, .clk_pin = hc595_clk,
+            .latch_pin = hc595_latch, .oe_pin = hc595_oe, .count = hc595_count
+        };
+        soc_hc595_config(&hc);
+        pcf8574_cfg_t pcf = {
+            .enabled = pcf8574_enable, .sda_pin = pcf8574_sda,
+            .scl_pin = pcf8574_scl, .addr = (uint8_t)(pcf8574_addr & 0x7F)
+        };
+        soc_pcf8574_config(&pcf);
     }
     if (gui_enable) {
         watch_pins = watch_serial = watch_buzz = watch_net = false;

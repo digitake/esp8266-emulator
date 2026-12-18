@@ -109,7 +109,7 @@ function handleEmuLine(line) {
     stages.push(e);
     if (stages.length > 40) stages = stages.slice(-40);
     emit({ t: 'stages', list: stages.slice() });
-  } else if (t === 'stat' || t === 'disp' || t === 'buzz' || t === 'la' || t === 'halt') {
+  } else if (t === 'stat' || t === 'disp' || t === 'buzz' || t === 'la' || t === 'extgpio' || t === 'prof' || t === 'halt') {
     emit(e);
   } else if (t === 'log') {
     if (!e.m || !e.m.includes('romfunc')) emit(e);
@@ -377,6 +377,31 @@ async function handleCmd(c) {
       );
       break;
     }
+    case 'hc595': {
+      const bus = c.bus === 'hspi' ? 'hspi' : 'spi';
+      sendCCommand(
+        `hc595 ${c.enabled ? 1 : 0} ${bus} ${c.data == null ? 13 : (c.data | 0)} ` +
+        `${c.clk == null ? 14 : (c.clk | 0)} ${c.latch == null ? 15 : (c.latch | 0)} ` +
+        `${c.oe == null ? -1 : (c.oe | 0)} ${c.count == null ? 1 : (c.count | 0)}`
+      );
+      break;
+    }
+    case 'pcf8574': {
+      const addr = '0x' + ((c.addr == null ? 0x20 : (c.addr | 0)) & 0x7f).toString(16);
+      sendCCommand(
+        `pcf8574 ${c.enabled ? 1 : 0} ${c.sda == null ? 4 : (c.sda | 0)} ` +
+        `${c.scl == null ? 5 : (c.scl | 0)} ${addr}`
+      );
+      break;
+    }
+    case 'pcf_in': {
+      const lv = (c.level == null || c.level < 0 || c.level === 'z') ? 'z' : (c.level ? '1' : '0');
+      sendCCommand(`pcf_in ${c.pin | 0} ${lv}`);
+      break;
+    }
+    case 'extgpio_snap':
+      sendCCommand('extgpio_snap');
+      break;
     case 'buzzer':
       sendCCommand(
         `buzzer ${c.idx | 0} ${c.enabled ? 1 : 0} ${c.type | 0} ${c.pin | 0} ` +

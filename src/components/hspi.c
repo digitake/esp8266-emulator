@@ -3,6 +3,7 @@
 #include "components/gpio.h"
 #include "components/ssd1306.h"
 #include "components/tft_spi.h"
+#include "components/gpio_expander.h"
 
 // ---- HSPI (SPI1 @ 0x60000100) + External SPI TFT Component (src/components/tft_spi.c) ----
 #define SPI1 (0x100 / 4)
@@ -91,7 +92,9 @@ static uint64_t hspi_phase(int phase, const uint8_t *tx, uint8_t *rx, int nb, in
             if (nacc == 8) {
                 hspi_tx_bytes++;
                 if (st_active) tft_spi_feed_byte((uint8_t)acc, st_dc);
+        soc_hc595_hspi_byte((uint8_t)acc);
                 if (ssd_active) ssd1306_spi_byte((uint8_t)acc, ssd_dc);
+                soc_hc595_hspi_byte((uint8_t)acc);
                 acc = 0; nacc = 0;
             }
         } else if (width == 2 && fdual) {           // 2 bits/clock: high bit -> GPIO12 (MISO), low -> GPIO13 (MOSI)
