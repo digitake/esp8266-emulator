@@ -7,7 +7,8 @@ emulator. Input is the bit-packed `--gpio-raw` file (N bytes per 8-sample block)
     vkz enc -n 6 -r 10000000 -i 6,7,8,9,10,11 capture.bin capture.vkz
     vkz dec capture.vkz restored.bin      # cmp capture.bin restored.bin
 
-Encoder tuning: `--rep N` / `--lz N` = minimum match length for rep / explicit LZ.
+Encoder tuning: `--rep N` / `--lz N` = minimum length for slot reuse / explicit LZ,
+`--gap N` = prefer reuse unless explicit LZ is more than N longer.
 
 ## Interpretation (guesses where the spec was open)
 
@@ -20,7 +21,7 @@ Encoder tuning: `--rep N` / `--lz N` = minimum match length for rep / explicit L
 - `11xxxxxx`: xxxxxx+1 packed LRU bytes follow (1..64), each yielding 1..6 symbols.
 - `01LLLLLL DDDDDDDD`: copy L+2 symbols (2..65) from D+1 (1..256) symbols back,
   overlap allowed.
-- `00SSLLLL`: repeat-distance pick. 4-slot LRU of recent LZ distances (initial
-  1,2,3,4); copy LLLL+2 symbols (2..17) at distance rep[SS]; used slot moves to front.
+- `00XXXXXX`: reuse slot X of an LRU of the last 64 distinct (length, distance) pairs
+  used by LZ / reuse ops; copies that whole earlier match. Used slot moves to front.
 - Stream ends at end of file; the decoder emits whole frames, the raw writer pads
   the final 8-sample block with zeros.
