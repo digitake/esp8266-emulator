@@ -4,6 +4,7 @@
 #include "soc_internal.h"
 #include "components/gpio.h"
 #include "components/gpio_expander.h"
+#include "components/gpio_export.h"
 #include <string.h>
 
 // ---- 74HC595 state ----
@@ -146,7 +147,10 @@ void soc_pcf8574_set_input(int pin, int level)
     int8_t next = (level < 0) ? -1 : (level ? 1 : 0);
     if (pcf_ext_in[pin] != next) {
         pcf_ext_in[pin] = next;
-        if (pcf_cfg.enabled) exp_dirty = true;
+        if (pcf_cfg.enabled) {
+            exp_dirty = true;
+            if (gpio_export_active()) gpio_export_pcf8574(E.tick, pcf_effective_pins());
+        }
     }
 }
 
@@ -176,6 +180,7 @@ static void hc595_step(void)
             if (next != hc_latch) {
                 hc_latch = next;
                 exp_dirty = true;
+                if (gpio_export_active()) gpio_export_hc595(E.tick, hc_oe_active ? (hc_latch & hc_mask()) : 0u, hc_oe_active);
             }
         }
         hc_prev_latch = latch;
@@ -186,6 +191,7 @@ static void hc595_step(void)
         if (oe_act != hc_oe_active) {
             hc_oe_active = oe_act;
             exp_dirty = true;
+            if (gpio_export_active()) gpio_export_hc595(E.tick, hc_oe_active ? (hc_latch & hc_mask()) : 0u, hc_oe_active);
         }
     }
 }
@@ -250,6 +256,7 @@ static void pcf8574_step(void)
             if (pcf_out_latch != pcf_i2c_shift) {
                 pcf_out_latch = pcf_i2c_shift;
                 exp_dirty = true;
+                if (gpio_export_active()) gpio_export_pcf8574(E.tick, pcf_effective_pins());
             }
             pcf_drive_sda(1); // ACK
             pcf_i2c_state = PCF_ACK_WRITE;

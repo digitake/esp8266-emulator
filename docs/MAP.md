@@ -1,6 +1,6 @@
 # Code Map (`docs/MAP.md`)
 
-Generated 2026-12-18 04:12 UTC by `tools/gen_code_map.py` (fingerprint `2db9afb51b68`). Read this first, then open only the target file or line range.
+Generated 2026-12-18 05:22 UTC by `tools/gen_code_map.py` (fingerprint `58f874d13866`). Read this first, then open only the target file or line range.
 
 ## Architecture (1 paragraph)
 
@@ -65,10 +65,10 @@ Generated 2026-12-18 04:12 UTC by `tools/gen_code_map.py` (fingerprint `2db9afb5
 | `src/components/dport_mac.h` | 9 | 0.3 | DPORT/MAC hooks. |
 | `src/components/gpio.c` | 222 | 8.0 | GPIO, GPIO16, IO_MUX, sigma-delta, pin levels, soc_set_input. |
 | `src/components/gpio.h` | 22 | 1.1 | GPIO component hooks. |
-| `src/components/gpio_expander.c` | 335 | 10.3 | Test / example / support file. |
+| `src/components/gpio_expander.c` | 342 | 10.8 | Test / example / support file. |
 | `src/components/gpio_expander.h` | 49 | 1.9 | Test / example / support file. |
-| `src/components/gpio_export.c` | 459 | 15.7 | Test / example / support file. |
-| `src/components/gpio_export.h` | 38 | 1.8 | Test / example / support file. |
+| `src/components/gpio_export.c` | 488 | 16.4 | Test / example / support file. |
+| `src/components/gpio_export.h` | 48 | 2.5 | Test / example / support file. |
 | `src/components/hspi.c` | 207 | 9.2 | SPI1 master (MOSI/MISO, DOUTDIN, dual/quad, SPI_FWRITE_DUAL, clock timing). |
 | `src/components/hspi.h` | 12 | 0.5 | HSPI component hooks. |
 | `src/components/i2s_slc.c` | 394 | 13.8 | I2S + SLC DMA (128-word FIFOs, descriptor chains, INUM_SLC). |
@@ -107,7 +107,7 @@ Generated 2026-12-18 04:12 UTC by `tools/gen_code_map.py` (fingerprint `2db9afb5
 | `src/host_dns.h` | 19 | 0.9 | Local DNS API. |
 | `src/host_net.c` | 245 | 8.1 | libslirp host networking backend. |
 | `src/host_net.h` | 10 | 0.4 | Host networking API. |
-| `src/main.c` | 2484 | 104.4 | CLI runner, stdin cmd loop, JSON events (disp/buzz/la/pins), SDL2 host loop. |
+| `src/main.c` | 2489 | 104.7 | CLI runner, stdin cmd loop, JSON events (disp/buzz/la/pins), SDL2 host loop. |
 | `src/net.c` | 355 | 15.3 | Virtual Wi-Fi/net stack glue. |
 | `src/net.h` | 48 | 1.9 | Virtual net stack API. |
 | `src/net_profile.c` | 296 | 13.4 | Network profile loader. |
@@ -129,7 +129,7 @@ Generated 2026-12-18 04:12 UTC by `tools/gen_code_map.py` (fingerprint `2db9afb5
 | `tests/scheduler.c` | 74 | 2.6 | Test / example / support file. |
 | `tests/spiflash.c` | 168 | 7.5 | Test / example / support file. |
 | `tests/test_chip_cli.py` | 59 | 2.9 | Test / example / support file. |
-| `tests/test_gpio_expander.c` | 238 | 6.4 | Test / example / support file. |
+| `tests/test_gpio_expander.c` | 301 | 8.8 | Test / example / support file. |
 | `tests/test_gui.py` | 755 | 38.7 | Test / example / support file. |
 | `tests/test_icache_spi.c` | 160 | 5.4 | Test / example / support file. |
 | `tests/test_network_profile.py` | 189 | 8.6 | Test / example / support file. |
