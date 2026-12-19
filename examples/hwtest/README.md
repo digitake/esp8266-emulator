@@ -23,6 +23,7 @@ rising edge after the gap. The 1 ms pulse tells you the real CPU clock, so a wro
 | 14 | Sigma-delta at every CPU/APB clock step (52, 80, 115, 160, 173, 231, 320 MHz): (255,64), (63,128), (15,192) per step; step j = j+1 pulses of 200 us on GPIO5 | 4, 5 | 24 MHz |
 | 10 | iCache layout probe: data loads from flash 0x40280000+, GPIO4 pulse per load (wide = miss); stride walks + aliasing at S = 1 KB..256 KB. Probe flash CS (GPIO11) as an extra channel | 4, 5, CS | 24 MHz |
 | 15 | iCache capacity (N = 128..2048 lines, two passes) and associativity (8 same-set candidates at S = 4K..64K, forward then backward); probe flash CS | 4, 5, CS | 24 MHz |
+| 16 | Which SPI register sets the flash clock: prints the original SPI_CTRL / SPI_CLOCK as 32-bit words on GPIO4, then reads cache misses with SPI_CLOCK = sysclk, /2, /4, /8, /16, prescaler, and with SPI_CLOCK = 0 and SPI_CTRL fast/divider bits; flash CS width per miss | 4, 5, CS | 24 MHz |
 | 11 | I2S TX from the CPU FIFO: 16 words at 1 MHz, 2 MHz, 500 kHz BCK; GPIO15 BCK, GPIO2 WS, GPIO3 DATA; variant n announced by n pulses on GPIO4 | 15, 2, 3, 4, 5 | 24 MHz |
 | 12 | Same as 11 but fed by SLC DMA (descriptor in DRAM); GPIO4 pulse after DMA done, 3 pulses on timeout | 15, 2, 3, 4, 5 | 24 MHz |
 

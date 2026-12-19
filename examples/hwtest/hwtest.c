@@ -360,14 +360,19 @@ static void body6(void)
 //  4 aliasing: for S = 1K,2K,4K,8K,16K,32K,64K,128K,256K, 5 probes: A, A+S, A, A+2S, A+S. Pulse 3 wide = A+S evicted A (direct-mapped
 //    and S a multiple of the cache size). Pulse 5 wide with pulse 3 narrow = 2-way LRU, A+2S evicted A+S. All narrow = no alias.
 //    The 9 groups are separated by 100 us. Emulator: 2 ways x 16 KB, so the first alias is S=16K.
-#if TEST == 10 || TEST == 15
+#if TEST == 10 || TEST == 15 || TEST == 16
+#if TEST == 16
+#define PROBE_GAP 150      // a miss at /16 takes ~35 us; keep the probes well separated
+#else
+#define PROBE_GAP 8
+#endif
 static inline void probe(uint32_t addr)
 {
     uint32_t m = 1u << SIG, tmp;
     __asm__ volatile("s32i %1, %2, 0\n memw\n l32i %0, %3, 0\n memw\n s32i %1, %4, 0\n memw\n"
                      : "=&a"(tmp) : "a"(m), "a"(0x60000304), "a"(addr), "a"(0x60000308) : "memory");
     (void)tmp;
-    delay_us(8);
+    delay_us(PROBE_GAP);
 }
 static void phase(int p)
 {
@@ -423,6 +428,47 @@ static void body15(void)
         for (int j = 0; j < 8; j++) probe(FB + j * ss[k]);
         delay_us(50);
         for (int j = 7; j >= 0; j--) probe(FB + j * ss[k]);
+        delay_us(100);
+    }
+}
+#endif
+
+// ---- TEST 16: does SPI0_CLOCK (0x60000218), not only SPI_CTRL (0x60000208), set the real flash clock? (follow-up to the Minespclone V64ae/ae
+// observation that its SPI0_CLOCK programming is unconfirmed on hardware). Frame: the original SPI_CTRL then SPI_CLOCK as 32 bits each, MSB first,
+// 10 us per bit on GPIO4 (bit 1 = high), each word started by a falling edge pair on GPIO5; then phases 1..10: write the setting, flush the cache,
+// read 3 probes (line A miss, line B miss, line A hit); flash CS low time per miss = flash clock. Original values are restored after each phase.
+//   1 original   2 CLOCK=0x80000000 (sysclk)   3 CLOCK /2 (N=1)   4 /4 (N=3)   5 /8 (N=7)   6 /16 (N=15)
+//   7 CLOCK pre=1,N=1 (/4 by prescaler)   8 CLOCK=0 and CTRL bit 12 set (CTRL fast clock)   9 CLOCK=0 and CTRL bits 11:8 = 3 (CTRL divider)   10 CLOCK=0, CTRL as original
+#if TEST == 16
+#define SPI0_CTRL_A  (*(volatile uint32_t *)0x60000208)
+#define SPI0_CLOCK_A (*(volatile uint32_t *)0x60000218)
+static void send_word(uint32_t w)
+{
+    lo(SYNC); delay_us(30); hi(SYNC); delay_us(30); lo(SYNC); delay_us(30); hi(SYNC); delay_us(100);
+    for (int i = 31; i >= 0; i--) { if ((w >> i) & 1) hi(SIG); else lo(SIG); delay_us(10); }
+    lo(SIG); delay_us(100);
+}
+static void body16(void)
+{
+    uint32_t octrl = SPI0_CTRL_A, oclk = SPI0_CLOCK_A;
+    send_word(octrl); send_word(oclk);
+    for (int k = 1; k <= 10; k++) {
+        phase(k);
+        switch (k) {
+        case 2: SPI0_CLOCK_A = 0x80000000u; break;
+        case 3: SPI0_CLOCK_A = 0x1001u; break;
+        case 4: SPI0_CLOCK_A = 0x3043u; break;
+        case 5: SPI0_CLOCK_A = 0x70C7u; break;
+        case 6: SPI0_CLOCK_A = 0xF1CFu; break;
+        case 7: SPI0_CLOCK_A = 0x41001u; break;
+        case 8: SPI0_CLOCK_A = 0; SPI0_CTRL_A = octrl | 0x1000u; break;
+        case 9: SPI0_CLOCK_A = 0; SPI0_CTRL_A = (octrl & ~0x1F00u) | 0x0300u; break;
+        case 10: SPI0_CLOCK_A = 0; break;
+        default: break;
+        }
+        Cache_Read_Enable(0, 0, 1);
+        probe(FB); probe(FB + 32); probe(FB);
+        SPI0_CTRL_A = octrl; SPI0_CLOCK_A = oclk;
         delay_us(100);
     }
 }
