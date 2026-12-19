@@ -745,11 +745,33 @@ class GuiTests(unittest.TestCase):
                 self.assertIn(message, r.stderr)
 
     def test_page_is_self_contained(self):
-        # The page must work offline: no CDN scripts, fonts, stylesheets or remote images.
-        page = (CHIP / 'gui/index.html').read_text(encoding='utf-8')
-        self.assertNotRegex(page, r'''(src|href)=["']?(https?:)?//''')
-        self.assertNotRegex(page, r'''@import|url\(\s*["']?(https?:)?//''')
-        self.assertNotIn('<link', page)
+        # The pages must work offline: no CDN scripts, fonts, stylesheets or remote images.
+        for rel in ('gui/index.html', 'gui/analyzer.html'):
+            page = (CHIP / rel).read_text(encoding='utf-8')
+            self.assertNotRegex(page, r'''(src|href)=["']?(https?:)?//''', rel)
+            self.assertNotRegex(page, r'''@import|url\(\s*["']?(https?:)?//''', rel)
+            self.assertNotIn('<link', page, rel)
+
+    def test_analyzer_and_sigrok_endpoints(self):
+        code, body = self.request(path='/analyzer.html', method='GET')
+        self.assertEqual(code, 200)
+        self.assertIn('text/html', self.sent_headers['Content-Type'])
+        self.assertIn(b'fx2StartCmd', body)
+        code, body = self.request(path='/api/sigrok/status', method='GET')
+        self.assertEqual(code, 200)
+        st = json.loads(body)
+        self.assertIn('available', st)
+        self.assertIn('devices', st)
+        self.assertIn('firmwares', st)
+        # Path traversal / invalid firmware names must be rejected
+        for bad in ('../server.py', 'fx2lafw-../../etc/passwd', 'not-fx2.fw'):
+            code, _ = self.request(path='/api/fx2lafw/' + bad, method='GET')
+            self.assertEqual(code, 404, bad)
+        # Input validation in sigrok_capture helper
+        with self.assertRaises(ValueError):
+            server.sigrok_capture('/bin/true', 'bad;cmd', 1000000, 1000)
+        with self.assertRaises(ValueError):
+            server.sigrok_capture('/bin/true', 'fx2lafw', 1000000, 1000, 'D0=r;rm')
 
 if __name__=='__main__':
     unittest.main()
