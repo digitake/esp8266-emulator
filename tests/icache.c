@@ -1,5 +1,6 @@
 // Flash instruction cache: Cache_Read_Enable/Disable register effects, miss stalls, the cache living in IRAM blocks,
 // and flash being unreadable while the cache is off.
+#include "../src/components/clock.h"
 #include "emu.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -44,7 +45,7 @@ int main(void)
     // add a2, a2, a3; ret.n
     const uint8_t code[] = { 0x30, 0x22, 0x80, 0x0d, 0xf0 };
     memcpy(E.flash + FN_OFF, code, sizeof code);
-    cpu_reset(); soc_power_on(); rom_init();
+    cpu_reset(); clock_set_reset_khz(80000); soc_power_on(); rom_init();
 
     // Reset: cache off, so flash is not readable (the boot ROM itself only uses SPIRead).
     CHECK(IC.model && !IC.enabled);

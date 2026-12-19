@@ -1,3 +1,4 @@
+#include "../src/components/clock.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -7,7 +8,7 @@
 static void overdue_event(uint64_t start) {
     memset(&E,0,sizeof E);
     E.tpc = 2; E.tpc_fp = 2u<<16; E.cpu_khz = E.apb_khz = 80000; E.cpu_mhz=80; E.flash_size=0x200000;
-    soc_power_on(); cpu_reset();
+    clock_set_reset_khz(80000); soc_power_on(); cpu_reset();
     E.slice_end=UINT64_MAX; E.ccomp_tick=UINT64_MAX;
     mem_st32(0x60000600,1); mem_st32(0x60000608,0xc0);
     E.tick=start; E.cycles=start/2;

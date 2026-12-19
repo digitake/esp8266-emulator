@@ -1,4 +1,5 @@
 // SPI0 flash command model: status register, write enable, protection, read modes, USR path, QE.
+#include "../src/components/clock.h"
 #include "emu.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -25,7 +26,7 @@ static void reset(uint8_t mode, bool strict)
     E.flash_id = 0x1640EF;
     E.flash_qe_strict = strict;
     for (int i = 0; i < 256; i++) E.flash[0x2000 + i] = (uint8_t)i;
-    cpu_reset(); soc_power_on();
+    cpu_reset(); clock_set_reset_khz(80000); soc_power_on();
 }
 
 // Run one USR transaction: op, 24-bit address (0 = none), dummy clocks, MISO byte count, extra user flags.

@@ -1,4 +1,5 @@
 // SDK priority 32 must run before Arduino's continuously reposted priority 1.
+#include "../src/components/clock.h"
 #include "emu.h"
 #include <stdio.h>
 #include <string.h>
@@ -53,7 +54,7 @@ int main(void)
     memset(&E, 0, sizeof E);
     E.tpc = 2; E.tpc_fp = 2u<<16; E.cpu_khz = E.apb_khz = 80000; E.cpu_mhz = 80;
     E.slice_end = E.ccomp_tick = UINT64_MAX;
-    cpu_reset(); soc_power_on(); rom_init();
+    cpu_reset(); clock_set_reset_khz(80000); soc_power_on(); rom_init();
     task(1, IRAM_BASE + 0x100, DRAM_BASE + 0x100);
     task(32, IRAM_BASE + 0x200, DRAM_BASE + 0x200);
     CHECK(post(1, 11) == 0);

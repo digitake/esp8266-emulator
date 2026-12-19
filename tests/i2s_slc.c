@@ -1,4 +1,5 @@
 // I2S + SLC DMA: FIFO ports, word timing, descriptor chains in both directions, interrupts.
+#include "../src/components/clock.h"
 #include "emu.h"
 #include <stdio.h>
 #include <string.h>
@@ -26,7 +27,7 @@ static void reset(void)
     E.flash = flash; E.flash_size = sizeof flash;
     E.tpc = 2; E.tpc_fp = 2u<<16; E.cpu_khz = E.apb_khz = 80000; E.cpu_mhz = 80;
     E.slice_end = E.ccomp_tick = UINT64_MAX;
-    cpu_reset(); soc_power_on(); soc_schedule();
+    cpu_reset(); clock_set_reset_khz(80000); soc_power_on(); soc_schedule();
     nsunk = 0; rx_counter = 0;
     i2s_tx_sink = sink; i2s_rx_source = source;
 }

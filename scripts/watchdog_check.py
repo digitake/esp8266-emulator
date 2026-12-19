@@ -34,7 +34,7 @@ def main():
         image, report = Path(work) / 'hang.bin', Path(work) / 'report.json'
         image.write_bytes(body)
         run = subprocess.run([str(exe), '--flash', str(image), '--speed', '0',
-                              '--max-seconds', '0.003', '--no-stdin', '--report', str(report)],
+                              '--reset-clock', '80', '--max-seconds', '0.003', '--no-stdin', '--report', str(report)],
                              capture_output=True, text=True, check=True, timeout=10)
         events = [json.loads(line) for line in run.stdout.splitlines()]
         boots = [e for e in events if e.get('t') == 'stage' and e.get('s') == 'rom']

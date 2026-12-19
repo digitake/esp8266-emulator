@@ -10,7 +10,7 @@ static const struct { uint8_t r1, r2; uint32_t khz; } pll_table[] = {
     { 0xC8, 0x91, 160000 }, { 0xC8, 0x11, 231111 }, { 0xC8, 0xA1, 346667 },
 };
 
-static uint32_t reg1, reg2, base_khz, reset_khz = 80000;
+static uint32_t reg1, reg2, base_khz, reset_khz = 52000;
 static int x2;
 
 static void apply(void)

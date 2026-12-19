@@ -1,4 +1,5 @@
 // RTC block: free-running timer, SLP_VAL match + interrupt, deep sleep entry, and what survives a reset.
+#include "../src/components/clock.h"
 #include "emu.h"
 #include <stdio.h>
 #include <string.h>
@@ -15,7 +16,7 @@ static void reset(void)
     E.flash = flash; E.flash_size = sizeof flash;
     E.tpc = 2; E.tpc_fp = 2u<<16; E.cpu_khz = E.apb_khz = 80000; E.cpu_mhz = 80;
     E.slice_end = E.ccomp_tick = UINT64_MAX;
-    cpu_reset(); soc_power_on(); soc_schedule();
+    cpu_reset(); clock_set_reset_khz(80000); soc_power_on(); soc_schedule();
 }
 
 int main(void)
