@@ -21,6 +21,7 @@ static void reset(uint8_t mode, bool strict)
     E.flash = malloc(E.flash_size);
     memset(E.flash, 0xFF, E.flash_size);
     E.flash[0] = 0xE9; E.flash[2] = mode; E.flash[3] = 0x00;
+    E.flash_mhz = 40;                               // explicit 40 MHz: a bare header-40m image defaults to APB/4 (measured on hardware)
     E.flash_id = 0x1640EF;
     E.flash_qe_strict = strict;
     for (int i = 0; i < 256; i++) E.flash[0x2000 + i] = (uint8_t)i;

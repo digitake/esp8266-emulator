@@ -40,6 +40,7 @@ int main(void)
     E.flash = malloc(E.flash_size);
     memset(E.flash, 0xFF, E.flash_size);
     E.flash[0] = 0xE9; E.flash[2] = 0; E.flash[3] = 0x20;   // QIO, 40 MHz: 84 SPI clocks per line
+    E.flash_mhz = 40;                                        // explicit: a header-40m image defaults to APB/4 (20 MHz), as measured on hardware
     // add a2, a2, a3; ret.n
     const uint8_t code[] = { 0x30, 0x22, 0x80, 0x0d, 0xf0 };
     memcpy(E.flash + FN_OFF, code, sizeof code);
