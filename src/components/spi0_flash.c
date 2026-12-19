@@ -52,6 +52,7 @@ uint32_t soc_flash_status(void) { return flash_chip.sr1 | (flash_chip.wel ? 2u :
 static void spi0_init_from_header(void)
 {
     uint32_t mode = E.flash && E.flash_size > 3 ? E.flash[2] : 2, freq = E.flash && E.flash_size > 3 ? E.flash[3] & 15u : 0;
+    if (E.flash_mhz) freq = E.flash_mhz == 80 ? 0xF : E.flash_mhz == 26 ? 1 : E.flash_mhz == 20 ? 2 : 0;
     static const uint32_t mode_bit[4] = { 1u << 24, 1u << 20, 1u << 23, 1u << 14 };
     uint32_t f = freq == 0xF ? 1 : freq == 1 ? 3 : freq == 2 ? 4 : 2;
     uint32_t ctrl = 0x288000u | mode_bit[mode < 4 ? mode : 2];
