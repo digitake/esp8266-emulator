@@ -773,5 +773,65 @@ class GuiTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             server.sigrok_capture('/bin/true', 'fx2lafw', 1000000, 1000, 'D0=r;rm')
 
+    def test_debugger_profiler_commands_and_map_upload(self):
+        # Empty map upload is rejected
+        code, body = self.request(b'', '/api/map')
+        self.assertEqual(code, 400)
+        self.assertIn('error', json.loads(body))
+
+        # Capture commands forwarded to the emulator
+        sent = []
+        with patch.object(self.emu, 'send', side_effect=sent.append):
+            sample_map = b' .irom0.text 0x40201000 0x100\n                0x40201010                setup\n'
+            code, body = self.request(sample_map, '/api/map')
+            self.assertEqual(code, 200)
+            self.assertEqual(json.loads(body)['bytes'], len(sample_map))
+            self.assertTrue(sent[-1].startswith('symmap '))
+            map_path = Path(sent[-1].split(' ', 1)[1])
+            self.assertEqual(map_path.read_bytes(), sample_map)
+
+            sent.clear()
+            for payload, expected in [
+                ({'cmd': 'prof', 'sub': 'cpu', 'on': True}, 'prof cpu 1'),
+                ({'cmd': 'prof', 'sub': 'icache', 'on': False}, 'prof icache 0'),
+                ({'cmd': 'prof', 'sub': 'reset'}, 'prof reset all'),
+                ({'cmd': 'watch', 'sub': 'dbg', 'on': True}, 'watch dbg 1'),
+                ({'cmd': 'dbg', 'sub': 'pause', 'on': True}, 'dbg pause 1'),
+                ({'cmd': 'dbg', 'sub': 'step', 'count': 5}, 'dbg step 5'),
+                ({'cmd': 'dbg', 'sub': 'bp', 'act': 'toggle', 'addr': 0x40201010}, 'dbg bp toggle 40201010'),
+                ({'cmd': 'dbg', 'sub': 'bp', 'act': 'clear'}, 'dbg bp clear'),
+                ({'cmd': 'dbg', 'sub': 'dis', 'addr': 0x40201000}, 'dbg dis 40201000'),
+                ({'cmd': 'dbg', 'sub': 'follow', 'on': False}, 'dbg follow 0'),
+                ({'cmd': 'dbg', 'sub': 'mem', 'addr': 0x3ffe8000}, 'dbg mem 3ffe8000'),
+                ({'cmd': 'dbg', 'sub': 'poke', 'addr': 0x3ffe8000, 'val': 0xab}, 'dbg poke 3ffe8000 ab'),
+                ({'cmd': 'dbg', 'sub': 'stack', 'off': -32}, 'dbg stack -32'),
+                ({'cmd': 'dbg', 'sub': 'snap'}, 'dbg snap'),
+                ({'cmd': 'sym', 'sub': 'clear'}, 'symclear'),
+                ({'cmd': 'sym', 'sub': 'batch', 'items': [[0x40201010, 'setup'], [0x40201040, 'loop']]}, 'symbatch 40201010 setup;40201040 loop'),
+                ({'cmd': 'sym', 'sub': 'done'}, 'symdone'),
+            ]:
+                code, _ = self.request(json.dumps(payload).encode())
+                self.assertEqual(code, 200, payload)
+                self.assertEqual(sent[-1], expected)
+
+        # Verify _reader forwards both prof and dbg events into hub.snap
+        lines = [
+            b'{"t":"prof","cpu_en":1,"icache_en":1,"sym_cnt":2,"cpu_top":[],"ic_top":[]}\n',
+            b'{"t":"dbg","pc":1075843088,"paused":1,"a":[0],"bps":[]}\n',
+            b'',
+        ]
+        class Out:
+            def __init__(self): self.i = 0
+            def readline(self):
+                r = lines[self.i]; self.i += 1; return r
+            def close(self): pass
+        class FakeProc:
+            def __init__(self): self.stdout = Out()
+            def poll(self): return 0
+        self.emu.gen = 7
+        self.emu._reader(FakeProc(), 7)
+        self.assertEqual(self.hub.snap['prof']['sym_cnt'], 2)
+        self.assertEqual(self.hub.snap['dbg']['pc'], 1075843088)
+
 if __name__=='__main__':
     unittest.main()

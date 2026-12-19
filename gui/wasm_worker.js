@@ -18,6 +18,7 @@ let pendingPins = null;
 let edgeCounts = new Array(17).fill(0);
 let stages = [];
 let lastImage = null;
+let dbgPaused = false;
 
 const GENERIC_PROFILE = {
   name: 'generic',
@@ -109,7 +110,8 @@ function handleEmuLine(line) {
     stages.push(e);
     if (stages.length > 40) stages = stages.slice(-40);
     emit({ t: 'stages', list: stages.slice() });
-  } else if (t === 'stat' || t === 'disp' || t === 'buzz' || t === 'la' || t === 'extgpio' || t === 'prof' || t === 'halt') {
+  } else if (t === 'stat' || t === 'disp' || t === 'buzz' || t === 'la' || t === 'extgpio' || t === 'prof' || t === 'dbg' || t === 'halt') {
+    if (t === 'dbg') dbgPaused = !!e.paused;
     emit(e);
   } else if (t === 'log') {
     if (!e.m || !e.m.includes('romfunc')) emit(e);
@@ -172,6 +174,12 @@ function stepTick() {
   loopTimer = null;
   if (!running || !M) return;
 
+  if (dbgPaused) {
+    lastWall = performance.now();
+    scheduleNext(50);
+    return;
+  }
+
   const now = performance.now();
   let rc = 0;
   let nextDelay = 16;
@@ -182,13 +190,13 @@ function stepTick() {
       const deadline = now + 10;
       do {
         rc = M._wasm_step(8);
-      } while (rc === 0 && performance.now() < deadline);
-      nextDelay = 0;
+      } while (rc === 0 && !dbgPaused && performance.now() < deadline);
+      nextDelay = dbgPaused ? 50 : 0;
     } else {
       const elapsed = Math.min(80, Math.max(4, now - lastWall));
       const slices = Math.max(1, Math.min(64, Math.round(elapsed * curSpeed)));
       rc = M._wasm_step(slices);
-      nextDelay = 12;
+      nextDelay = dbgPaused ? 50 : 12;
     }
   } catch (err) {
     stopLoop();
@@ -231,6 +239,7 @@ function sendCCommand(line) {
 async function bootFirmware(bytes, name, flashBytes) {
   const mod = await ensureModule();
   stopLoop();
+  dbgPaused = false;
 
   const binArr = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   const flArr = flashBytes ? (flashBytes instanceof Uint8Array ? flashBytes : new Uint8Array(flashBytes)) : null;
@@ -335,6 +344,48 @@ async function handleCmd(c) {
       const sub = String(c.sub || 'cpu');
       const arg = c.arg == null ? (c.on ? '1' : '0') : String(c.arg);
       sendCCommand(`prof ${sub} ${arg}`);
+      break;
+    }
+    case 'dbg': {
+      const sub = String(c.sub || '');
+      if (sub === 'pause') {
+        dbgPaused = !!c.on;
+        sendCCommand(`dbg pause ${c.on ? 1 : 0}`);
+        if (!dbgPaused && running) {
+          if (loopTimer !== null) { clearTimeout(loopTimer); loopTimer = null; }
+          scheduleNext(0);
+        }
+      } else if (sub === 'step') {
+        const n = Math.max(1, Math.min(100000, (c.count | 0) || 1));
+        sendCCommand(`dbg step ${n}`);
+        if (M && M._wasm_step) M._wasm_step(1);
+      } else if (sub === 'bp') {
+        const act = String(c.act || '');
+        if (act === 'clear') sendCCommand('dbg bp clear');
+        else if (act === 'add' || act === 'del' || act === 'toggle') {
+          sendCCommand(`dbg bp ${act} ${(Number(c.addr) >>> 0).toString(16)}`);
+        }
+      } else if (sub === 'dis') sendCCommand(`dbg dis ${(Number(c.addr) >>> 0).toString(16)}`);
+      else if (sub === 'follow') sendCCommand(`dbg follow ${c.on ? 1 : 0}`);
+      else if (sub === 'mem') sendCCommand(`dbg mem ${(Number(c.addr) >>> 0).toString(16)}`);
+      else if (sub === 'poke') sendCCommand(`dbg poke ${(Number(c.addr) >>> 0).toString(16)} ${(Number(c.val) & 0xff).toString(16)}`);
+      else if (sub === 'stack') sendCCommand(`dbg stack ${c.off | 0}`);
+      else if (sub === 'snap') sendCCommand('dbg snap');
+      break;
+    }
+    case 'sym': {
+      const sub = String(c.sub || '');
+      if (sub === 'clear') sendCCommand('symclear');
+      else if (sub === 'done') sendCCommand('symdone');
+      else if (sub === 'batch' && Array.isArray(c.items)) {
+        const parts = [];
+        for (const it of c.items) {
+          const addr = (Number(it[0]) >>> 0).toString(16);
+          const nm = String(it[1] || '').replace(/[\r\n;]+/g, '_').slice(0, 47).trim();
+          if (nm) parts.push(`${addr} ${nm}`);
+        }
+        if (parts.length) sendCCommand('symbatch ' + parts.join(';'));
+      }
       break;
     }
     case 'jit': {

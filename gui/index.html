@@ -73,7 +73,7 @@ main { display: flex; flex-direction: row; gap: 0; padding: 10px 14px 14px; flex
   position: relative; overflow: hidden; }
 .tile-col { display: flex; flex-direction: column; gap: 10px; min-height: 0; min-width: 240px;
   overflow-y: auto; overflow-x: hidden; padding: 2px; flex: 1 1 0; }
-.tile-col > .card.console-card:not(.collapsed) { flex: 1 1 320px; min-height: 260px; }
+.tile-col > .card.console-card:not(.collapsed) { flex: 0 0 auto; min-height: 280px; }
 .tile-col > .card.solo-grow:not(.collapsed) { flex: 1 1 auto; }
 .split-handle { flex: 0 0 10px; cursor: col-resize; position: relative; display: flex;
   align-items: center; justify-content: center; user-select: none; touch-action: none; }
@@ -239,8 +239,9 @@ main { display: flex; flex-direction: row; gap: 0; padding: 10px 14px 14px; flex
 .console-card { display: flex; flex-direction: column; min-height: 0; }
 .console-tools { display: flex; gap: 8px; align-items: center; padding: 8px 14px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
 .console-tools label { font-size: 12.5px; color: var(--muted); display: flex; align-items: center; gap: 5px; cursor: pointer; }
-#console { flex: 1; min-height: 200px; overflow: auto; padding: 10px 14px; font: 12.5px/1.5 var(--mono);
+#console { flex: 1 1 180px; min-height: 140px; max-height: 320px; overflow: auto; padding: 10px 14px; font: 12.5px/1.5 var(--mono);
   white-space: pre-wrap; word-break: break-all; background: #0b0d11; }
+.card.solo-grow #console { max-height: none; }
 #console .offwire { color: #5d6576; }
 #console .offwire.hide { display: none; }
 #console .u1 { color: var(--violet); }
@@ -330,6 +331,80 @@ main { display: flex; flex-direction: row; gap: 0; padding: 10px 14px 14px; flex
   font-size: 12px; font-weight: 600; background: linear-gradient(180deg, #1f3528, #16261d);
   color: #bbf7d0; border: 1px solid #2e6b46; cursor: pointer; }
 .ex-btn:hover { background: linear-gradient(180deg, #274433, #1b3125); border-color: var(--green); color: #fff; }
+/* Debugger & Enhanced Profilers */
+.dbg-tabs { display: flex; gap: 3px; flex-wrap: wrap; border-bottom: 1px solid var(--line); padding-bottom: 6px; margin-bottom: 8px; }
+.dbg-tab { padding: 3px 9px; font-size: 11.5px; font-weight: 600; border-radius: 7px; background: var(--panel2);
+  color: var(--muted); border: 1px solid var(--line); cursor: pointer; }
+.dbg-tab:hover { color: var(--text); border-color: #3c465c; }
+.dbg-tab.active { background: #1d3050; color: #dbeafe; border-color: var(--blue); }
+.dbg-pill { font: 600 10.5px var(--mono); padding: 2px 7px; border-radius: 999px; border: 1px solid var(--line);
+  background: var(--panel2); color: var(--muted); }
+.dbg-pill.run { color: var(--green); border-color: rgba(57,217,138,.4); background: rgba(57,217,138,.08); }
+.dbg-pill.paused { color: var(--amber); border-color: rgba(255,181,71,.45); background: rgba(255,181,71,.1); }
+.dbg-pill.hit { color: var(--red); border-color: rgba(255,100,100,.5); background: rgba(255,100,100,.12); }
+.dbg-pc { font: 11.5px var(--mono); color: #fcd34d; background: #0c0e14; border: 1px solid var(--line);
+  border-radius: 6px; padding: 3px 7px; margin-bottom: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dbg-regs-mini { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px 8px;
+  font: 11px/1.4 var(--mono); background: #0b0d12; border: 1px solid var(--line); border-radius: 7px;
+  padding: 5px 7px; margin-bottom: 7px; }
+.dbg-regs-mini .rk { color: var(--dim); }
+.dbg-regs-mini .rv { color: var(--text); }
+.dbg-regs-mini .hi .rk, .dbg-regs-mini .hi .rv { color: #fcd34d; }
+.dbg-dis { font: 11.5px/1.5 var(--mono); background: #0b0d12; border: 1px solid var(--line); border-radius: 7px;
+  overflow: auto; max-height: 290px; }
+.dbg-dis-sym { padding: 2px 8px; color: #38bdf8; background: rgba(56,189,248,.07); font-weight: 600;
+  border-top: 1px solid rgba(56,189,248,.15); font-size: 11px; }
+.dbg-dis-row { display: flex; align-items: center; gap: 6px; padding: 1px 8px; cursor: pointer; white-space: pre; }
+.dbg-dis-row:hover { background: rgba(90,168,255,.10); }
+.dbg-dis-row.is-pc { background: rgba(34,76,138,.45); color: #fde68a; font-weight: 600; }
+.dbg-dis-row.is-bp .bp-dot { color: var(--red); }
+.dbg-dis-row .bp-dot { width: 10px; text-align: center; color: #2b3242; font-size: 10px; flex: none; }
+.dbg-dis-row:hover .bp-dot { color: rgba(255,100,100,.65); }
+.dbg-dis-row .pc-arr { width: 10px; text-align: center; color: #fcd34d; flex: none; }
+.dbg-dis-row .addr { color: var(--muted); flex: none; }
+.dbg-dis-row.is-pc .addr { color: #fcd34d; }
+.dbg-dis-row .ins { flex: 1; min-width: 0; }
+.dbg-dis-row .tgt { color: #7dd3fc; font-size: 10.5px; opacity: .9; }
+.dbg-sys-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px 10px;
+  font: 11.5px/1.45 var(--mono); background: #0b0d12; border: 1px solid var(--line); border-radius: 7px; padding: 7px 9px; }
+.dbg-sys-grid .rk { color: var(--muted); }
+.dbg-sys-grid .rv { color: var(--text); float: right; }
+.dbg-sys-grid .warn .rv { color: var(--red); }
+.dbg-sys-grid .gold .rv { color: #fcd34d; }
+.dbg-tbl { width: 100%; border-collapse: collapse; font: 11px/1.45 var(--mono); background: #0b0d12;
+  border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
+.dbg-tbl th { text-align: left; color: var(--dim); padding: 4px 6px; border-bottom: 1px solid var(--line); font-weight: 600; }
+.dbg-tbl td { padding: 2px 6px; border-bottom: 1px solid rgba(39,44,55,.45); white-space: nowrap; }
+.dbg-tbl tr.sp-row { background: rgba(34,76,138,.4); color: #fde68a; }
+.dbg-tbl tr.clickable { cursor: pointer; }
+.dbg-tbl tr.clickable:hover { background: rgba(90,168,255,.12); }
+.dbg-tag-code { color: var(--green); }
+.dbg-tag-rom { color: #38bdf8; }
+.dbg-tag-dram { color: #fcd34d; }
+.dbg-mem-wrap { font: 11px/1.55 var(--mono); background: #0b0d12; border: 1px solid var(--line); border-radius: 7px;
+  padding: 6px 8px; overflow: auto; max-height: 300px; }
+.dbg-mem-row { display: flex; gap: 8px; white-space: pre; align-items: center; }
+.dbg-mem-addr { color: var(--muted); flex: none; }
+.dbg-mem-bytes { display: inline-flex; gap: 3px; flex: none; }
+.dbg-mem-b { padding: 0 1.5px; border-radius: 3px; cursor: pointer; }
+.dbg-mem-b:hover { background: rgba(90,168,255,.3); color: #fff; }
+.dbg-mem-b.unmap { color: var(--dim); cursor: default; }
+.dbg-mem-b.unmap:hover { background: none; color: var(--dim); }
+.dbg-mem-b.gap { margin-left: 5px; }
+.dbg-mem-asc { color: #94a3b8; margin-left: 6px; letter-spacing: .3px; }
+.prof-sec-hd { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11px;
+  font-weight: 600; color: #93c5fd; text-transform: uppercase; letter-spacing: .5px;
+  padding: 4px 0 2px; border-top: 1px solid var(--line); margin-top: 4px; }
+.prof-sec-hd:first-child { border-top: 0; margin-top: 0; padding-top: 0; }
+.prof-row { padding: 3px 5px; border-radius: 6px; cursor: pointer; transition: background .08s; }
+.prof-row:hover { background: rgba(90,168,255,.11); }
+.prof-row-top { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+.prof-row-val { white-space: nowrap; color: #93c5fd; font-weight: 600; }
+.prof-row-sym { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); flex: 1; text-align: right; }
+.prof-row-addr { color: var(--dim); font-size: 10px; margin-left: 4px; }
+.sym-badge { font: 10.5px var(--mono); padding: 1px 6px; border-radius: 99px; border: 1px solid var(--line);
+  background: var(--panel2); color: var(--muted); }
+.sym-badge.loaded { color: var(--green); border-color: rgba(57,217,138,.4); }
 </style>
 </head>
 <body>
@@ -403,6 +478,10 @@ main { display: flex; flex-direction: row; gap: 0; padding: 10px 14px 14px; flex
     </section>
     <section class="card" id="profcard">
       <h2>Profilers (CPU / iCache) <span class="right">
+        <span id="symBadge" class="sym-badge" title="Loaded symbol count from .map or .elf">0 syms</span>
+        <button id="btnLoadMap" class="small" title="Import GNU ld .map or .elf file to resolve symbol names">.map/.elf…</button>
+        <input type="file" id="mapFileInput" accept=".map,.elf,.txt" hidden>
+        <button id="btnClearMap" class="small" title="Clear loaded symbols" style="display:none">&times;</button>
         <button id="btnProfUnit" class="small" title="Toggle percentage vs raw count">%</button>
         <button id="btnProfReset" class="small" title="Reset profiler counters">Reset</button>
       </span></h2>
@@ -410,11 +489,95 @@ main { display: flex; flex-direction: row; gap: 0; padding: 10px 14px 14px; flex
         <div class="mod-row" style="gap:8px;flex-wrap:wrap">
           <label><input type="checkbox" id="profCpuEn"> <b>CPU Hotspots</b></label>
           <label><input type="checkbox" id="profIcEn"> <b>iCache Call-Stack</b></label>
+          <select id="profViewMode" title="Choose which profiler view to show" style="font-size:11px">
+            <option value="both">View: Both</option>
+            <option value="icache">View: iCache</option>
+            <option value="cpu">View: CPU</option>
+          </select>
           <label title="Experimental dynamic WebAssembly JIT (Safe respects iCache; Fast Flash ignores iCache &amp; assumes immutable ROM)"><b>JIT</b> <select id="wasmJitMode" style="font-size:11px"><option value="0">Off</option><option value="1">Safe (iCache)</option><option value="2">Fast Flash (Basic Block)</option><option value="3">Superblock (In-WASM)</option></select></label>
           <span id="profSummary" style="font-size:11px;opacity:.75;margin-left:auto">Off (zero overhead)</span>
         </div>
         <div id="profBody" style="font-family:ui-monospace,monospace;font-size:11px;display:flex;flex-direction:column;gap:5px;margin-top:6px">
-          <span style="opacity:.6">Enable CPU or iCache above to record hotspots and peak→root flash cache hit/miss histograms.</span>
+          <span style="opacity:.6">Enable CPU or iCache above to record hotspots and peak→root flash cache hit/miss histograms. Import a <code>.map</code> or <code>.elf</code> to demystify addresses.</span>
+        </div>
+      </div>
+    </section>
+    <section class="card" id="dbgcard">
+      <h2>Debugger <span class="right">
+        <span id="dbgStatePill" class="dbg-pill">IDLE</span>
+        <button id="btnDbgPause" class="small" title="Pause or resume CPU execution">&#9208; Pause</button>
+        <button id="btnDbgStep1" class="small" title="Single-step 1 instruction">Step</button>
+        <button id="btnDbgStep10" class="small" title="Step 10 instructions">+10</button>
+        <button id="btnDbgStep100" class="small" title="Step 100 instructions">+100</button>
+        <button id="btnDbgSnap" class="small" title="Refresh debugger snapshot">&#8635;</button>
+      </span></h2>
+      <div class="body">
+        <div id="dbgPcLine" class="dbg-pc">PC: --------  (open Debugger while firmware is loaded)</div>
+        <div class="dbg-tabs" id="dbgTabs">
+          <button type="button" class="dbg-tab active" data-dbgtab="dis">Disasm</button>
+          <button type="button" class="dbg-tab" data-dbgtab="reg">Regs</button>
+          <button type="button" class="dbg-tab" data-dbgtab="stk">Stack</button>
+          <button type="button" class="dbg-tab" data-dbgtab="mem">Memory</button>
+          <button type="button" class="dbg-tab" data-dbgtab="bp">Breakpoints <span id="dbgBpCnt">(0)</span></button>
+        </div>
+        <datalist id="symDatalist"></datalist>
+        <div id="dbgPaneDis">
+          <div class="mod-row">
+            <button id="btnDisPrev" class="small">&laquo; -16</button>
+            <button id="btnDisNext" class="small">+16 &raquo;</button>
+            <label><input type="checkbox" id="dbgDisFollow" checked> Follow PC</label>
+            <input type="text" id="dbgDisGoto" list="symDatalist" placeholder="hex addr or symbol…" style="flex:1;min-width:120px">
+            <button id="btnDisGoto" class="small">Goto</button>
+          </div>
+          <div id="dbgRegsMini" class="dbg-regs-mini"></div>
+          <div style="font-size:10.5px;color:var(--dim);margin-bottom:4px">Click any line to toggle breakpoint · click profiler rows to jump here</div>
+          <div id="dbgDisList" class="dbg-dis"></div>
+        </div>
+        <div id="dbgPaneReg" style="display:none">
+          <div id="dbgSysGrid" class="dbg-sys-grid" style="margin-bottom:8px"></div>
+          <div id="dbgFullRegs" class="dbg-sys-grid"></div>
+        </div>
+        <div id="dbgPaneStk" style="display:none">
+          <div class="mod-row">
+            <button id="btnStkUp" class="small">-0x20</button>
+            <button id="btnStkDown" class="small">+0x20</button>
+            <button id="btnStkReset" class="small">Reset SP</button>
+            <span id="dbgStkInfo" style="font:11px var(--mono);color:#fcd34d;margin-left:auto"></span>
+          </div>
+          <div style="overflow:auto;max-height:310px">
+            <table class="dbg-tbl">
+              <thead><tr><th>Off</th><th>Address</th><th>Value</th><th>ASCII</th><th>Hint (click=Disasm)</th></tr></thead>
+              <tbody id="dbgStkBody"></tbody>
+            </table>
+          </div>
+        </div>
+        <div id="dbgPaneMem" style="display:none">
+          <div class="mod-row">
+            <select id="dbgMemPreset" title="Jump to memory region">
+              <option value="3FFE8000">DRAM (0x3FFE8000)</option>
+              <option value="3FFFB000">Stack/Heap (0x3FFFB000)</option>
+              <option value="40100000">IRAM (0x40100000)</option>
+              <option value="40200000">FlashMap (0x40200000)</option>
+              <option value="40000000">Mask ROM (0x40000000)</option>
+              <option value="60000000">MMIO/UART (0x60000000)</option>
+              <option value="60000300">GPIO Regs (0x60000300)</option>
+              <option value="60001000">RTC Mem (0x60001000)</option>
+            </select>
+            <button id="btnMemPrev" class="small">-0x100</button>
+            <button id="btnMemNext" class="small">+0x100</button>
+            <input type="text" id="dbgMemGoto" list="symDatalist" placeholder="hex / symbol" style="width:110px">
+            <button id="btnMemGoto" class="small">Go</button>
+          </div>
+          <div style="font-size:10.5px;color:var(--dim);margin-bottom:4px">Click any hex byte to edit (poke)</div>
+          <div id="dbgMemView" class="dbg-mem-wrap"></div>
+        </div>
+        <div id="dbgPaneBp" style="display:none">
+          <div class="mod-row">
+            <input type="text" id="dbgBpInput" list="symDatalist" placeholder="hex addr or symbol…" style="flex:1;min-width:130px">
+            <button id="btnBpAdd" class="small">+ Add BP</button>
+            <button id="btnBpClear" class="small">Clear all</button>
+          </div>
+          <div id="dbgBpList" style="font:11.5px var(--mono);display:flex;flex-direction:column;gap:4px"></div>
         </div>
       </div>
     </section>
@@ -855,18 +1018,33 @@ const cmd = c => api('/api/cmd', c).catch(e => toast(e.message));
 const SAVED_FLASH = /\.(flash|img|dump)$/i;     // a whole flash saved earlier, never the image itself
 async function upload(files) {
   files = [...files];
-  const bin = files.find(f => /\.bin$/i.test(f.name)) || files.find(f => !/\.elf$/i.test(f.name) && !SAVED_FLASH.test(f.name));
+  const mapFile = files.find(f => /\.map$/i.test(f.name));
   const elf = files.find(f => /\.elf$/i.test(f.name));
   const flash = files.find(f => SAVED_FLASH.test(f.name));
-  if (!bin) { toast(flash ? 'Drop the saved flash together with the .bin it was saved with.' : 'Choose a .bin flash image starting at address 0x0.'); return; }
+  const bin = files.find(f => /\.bin$/i.test(f.name)) || files.find(f => !/\.(elf|map)$/i.test(f.name) && !SAVED_FLASH.test(f.name));
+  if (!bin && mapFile) {
+    await loadSymbolFile(mapFile);
+    return;
+  }
+  if (!bin && elf) {
+    await loadSymbolFile(elf);
+    return;
+  }
+  if (!bin) { toast(flash ? 'Drop the saved flash together with the .bin it was saved with.' : 'Choose a .bin flash image starting at address 0x0 (or drop a .map/.elf for symbols).'); return; }
   try {
     let elfSha = '', flashSha = '';
-    if (elf) elfSha = (await api('/api/elf', await elf.arrayBuffer(), true)).elf;
+    let elfBuf = null;
+    if (elf) {
+      elfBuf = await elf.arrayBuffer();
+      elfSha = (await api('/api/elf', elfBuf, true)).elf;
+    }
     if (flash) flashSha = (await api('/api/flash', await flash.arrayBuffer(), true)).flash;
     const prof = S.profileLocked ? '&profile=' + encodeURIComponent($('profile').value) : '';
     const j = await api('/api/image?name=' + encodeURIComponent(bin.name) + '&elf=' + elfSha + (flashSha ? '&flash=' + flashSha : '') + prof,
       await bin.arrayBuffer(), true);
     if (j.warning) toast(j.warning);
+    if (mapFile) await loadSymbolFile(mapFile);
+    else if (elfBuf) await loadSymbolsFromElfBuffer(elfBuf, elf.name);
   } catch (e) { toast('Upload refused: ' + e.message); }
 }
 let dragDepth = 0;
@@ -1669,6 +1847,7 @@ function onEvent(e) {
     case 'profile': S.profile = e; $('profile').value = e.name; renderDevice(); break;
     case 'clear':      // a (re)started emulator process: everything below belongs to the previous one
       con.innerHTML = ''; lineEl = null; S.counts = Array(17).fill(0); S.halt = null; S.stages = []; S.hist = []; S.driven = {};
+      lastDbgEvt = null; lastProfEvt = null;
       S.speedSync = true;   // the server may have changed the speed for the new process (max -> 1x on the virtual network)
       S.spark = { ratio: [], mips: [] }; resetWave(); renderChip(); renderBoot(); setTimeout(syncAllModulesToEmu, 80); break;
     case 'backlog': e.lines.forEach(consoleEv); break;
@@ -1705,6 +1884,7 @@ function onEvent(e) {
     case 'buzz': onBuzzEvent(e); break;
     case 'la': onLaEvent(e); break;
     case 'prof': onProfEvent(e); break;
+    case 'dbg': onDbgEvent(e); break;
     case 'log': emuLine(e.m); break;
     case 'stopped': $('stagepill').textContent = 'stopped'; stopAllBuzzAudio(); break;
   }
@@ -1968,8 +2148,210 @@ function renderProfHistBar(hh, hm, pctFallback) {
   }
   return wrap;
 }
+// ---------------------------------------------------------------- Symbol Table (.map / .elf)
+let symTable = [];       // sorted [{ addr, name }]
+let symByName = new Map();
+let symSourceName = '';
+
+const hex8 = v => (v >>> 0).toString(16).toUpperCase().padStart(8, '0');
+const hex4 = v => (v >>> 0).toString(16).toUpperCase().padStart(4, '0');
+const hex2 = v => (v & 0xff).toString(16).toUpperCase().padStart(2, '0');
+
+function finalizeSymbols(rawList, sourceName) {
+  rawList.sort((a, b) => (a.addr - b.addr) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  const out = [];
+  for (const s of rawList) {
+    if (out.length && out[out.length - 1].addr === s.addr) {
+      if (out[out.length - 1].name.startsWith('.') && !s.name.startsWith('.')) out[out.length - 1] = s;
+      continue;
+    }
+    out.push(s);
+  }
+  symTable = out;
+  symByName = new Map();
+  for (const s of out) if (!symByName.has(s.name)) symByName.set(s.name, s.addr);
+  symSourceName = sourceName || '';
+  updateSymBadge();
+  renderProfUI();
+  renderDbgUI();
+  return out;
+}
+
+function parseMapText(text) {
+  const syms = [];
+  const skipPrefix = /^(PROVIDE|LOAD|ASSERT|_etext)\b/;
+  for (const line of text.split(/\r?\n/)) {
+    let addr = 0, nm = '', rest = '';
+    const m = /^\s*0[xX]([0-9a-fA-F]+)\s+(\S+)(.*)$/.exec(line);
+    if (m) {
+      addr = parseInt(m[1], 16) >>> 0;
+      nm = m[2]; rest = m[3] || '';
+    } else {
+      const nmMatch = /^\s*([0-9a-fA-F]{8})\s+[a-zA-Z]\s+(\S+)/.exec(line);
+      if (!nmMatch) continue;
+      addr = parseInt(nmMatch[1], 16) >>> 0;
+      nm = nmMatch[2];
+    }
+    if (addr < 0x3FFE0000 || addr > 0x60010000) continue;
+    if (!nm || /^[.\[(0*]/.test(nm) || skipPrefix.test(nm) || nm.includes('=')) continue;
+    if (/^\s*=/.test(rest)) continue;
+    syms.push({ addr, name: nm.slice(0, 63) });
+    if (syms.length >= 32768) break;
+  }
+  return syms;
+}
+
+function parseElfSymbols(ab) {
+  const u = new Uint8Array(ab);
+  if (u.length < 52 || u[0] !== 0x7f || u[1] !== 0x45 || u[2] !== 0x4c || u[3] !== 0x46) return [];
+  const dv = new DataView(ab);
+  const le = u[5] !== 2;
+  const shoff = dv.getUint32(32, le), shentsize = dv.getUint16(46, le), shnum = dv.getUint16(48, le);
+  if (!shoff || !shnum || shentsize < 40 || shoff + shnum * shentsize > u.length) return [];
+  const dec = new TextDecoder('utf-8');
+  const syms = [];
+  for (let i = 0; i < shnum; i++) {
+    const sh = shoff + i * shentsize;
+    if (dv.getUint32(sh + 4, le) !== 2) continue; // SHT_SYMTAB
+    const symOff = dv.getUint32(sh + 16, le), symSize = dv.getUint32(sh + 20, le);
+    const strIdx = dv.getUint32(sh + 24, le), entsize = dv.getUint32(sh + 36, le);
+    if (entsize < 16 || strIdx >= shnum || symOff + symSize > u.length) continue;
+    const strSh = shoff + strIdx * shentsize;
+    const strOff = dv.getUint32(strSh + 16, le), strSize = dv.getUint32(strSh + 20, le);
+    if (strOff + strSize > u.length) continue;
+    const cnt = Math.floor(symSize / entsize);
+    for (let k = 0; k < cnt && syms.length < 32768; k++) {
+      const off = symOff + k * entsize;
+      const stName = dv.getUint32(off, le), stVal = dv.getUint32(off + 4, le), stType = u[off + 12] & 0xf;
+      if (!stName || stName >= strSize || stVal < 0x3FFE0000) continue;
+      if (stType !== 0 && stType !== 1 && stType !== 2) continue;
+      let end = strOff + stName;
+      const lim = strOff + strSize;
+      while (end < lim && u[end] !== 0) end++;
+      const nm = dec.decode(u.subarray(strOff + stName, end));
+      if (!nm || nm[0] === '$') continue;
+      syms.push({ addr: stVal >>> 0, name: nm.slice(0, 63) });
+    }
+  }
+  return syms;
+}
+
+function symLookup(addr) {
+  addr = addr >>> 0;
+  if (!symTable.length) return null;
+  let lo = 0, hi = symTable.length - 1, best = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (symTable[mid].addr <= addr) { best = mid; lo = mid + 1; } else hi = mid - 1;
+  }
+  if (best >= 0 && (addr - symTable[best].addr) < 0x10000) {
+    return { addr: symTable[best].addr, name: symTable[best].name, off: addr - symTable[best].addr };
+  }
+  return null;
+}
+function fmtSymName(addr, fallbackName) {
+  const s = symLookup(addr);
+  if (s) return s.off ? `${s.name}+0x${s.off.toString(16)}` : s.name;
+  return fallbackName || ('0x' + hex8(addr));
+}
+function parseAddrOrSym(input) {
+  const s = String(input || '').trim();
+  if (!s) return null;
+  const plus = /^(.+?)\s*\+\s*(0x[0-9a-fA-F]+|\d+)$/.exec(s);
+  if (plus) {
+    const base = parseAddrOrSym(plus[1]);
+    const off = plus[2].toLowerCase().startsWith('0x') ? parseInt(plus[2], 16) : parseInt(plus[2], 10);
+    return base != null && !isNaN(off) ? ((base + off) >>> 0) : null;
+  }
+  if (symByName.has(s)) return symByName.get(s);
+  if (/^(0x)?[0-9a-fA-F]{1,8}$/.test(s)) return parseInt(s.replace(/^0x/i, ''), 16) >>> 0;
+  const low = s.toLowerCase();
+  const hit = symTable.find(x => x.name.toLowerCase() === low) || symTable.find(x => x.name.toLowerCase().includes(low));
+  return hit ? hit.addr : null;
+}
+
+function updateSymBadge() {
+  const b = $('symBadge'), clr = $('btnClearMap'), dl = $('symDatalist');
+  const cnt = symTable.length || (lastProfEvt && lastProfEvt.sym_cnt) || (lastDbgEvt && lastDbgEvt.sym_cnt) || 0;
+  if (b) {
+    b.textContent = `${cnt.toLocaleString()} syms`;
+    b.classList.toggle('loaded', cnt > 0);
+    b.title = symSourceName ? `${cnt.toLocaleString()} symbols from ${symSourceName}` : `${cnt.toLocaleString()} symbols loaded`;
+  }
+  if (clr) clr.style.display = symTable.length ? 'inline-block' : 'none';
+  if (dl) {
+    const frag = document.createDocumentFragment();
+    dl.innerHTML = '';
+    // Populate up to 600 code symbols for fast autocomplete in Goto / Breakpoint inputs
+    let added = 0;
+    for (const s of symTable) {
+      if (s.addr >= 0x40100000 && added < 600) {
+        const opt = document.createElement('option');
+        opt.value = s.name;
+        frag.appendChild(opt);
+        added++;
+      }
+    }
+    dl.appendChild(frag);
+  }
+}
+
+async function syncSymbolsToBackend(syms, rawMapBytes) {
+  if (!WASM_MODE && rawMapBytes) {
+    try { await api('/api/map', rawMapBytes, true); return; } catch (_) {}
+  }
+  try {
+    await cmd({ cmd: 'sym', sub: 'clear' });
+    // Send symbols in batches (prioritizing code addresses for profiler aggregation)
+    const sorted = syms.slice(0, 8192);
+    for (let i = 0; i < sorted.length; i += 48) {
+      const items = sorted.slice(i, i + 48).map(s => [s.addr, s.name]);
+      await cmd({ cmd: 'sym', sub: 'batch', items });
+    }
+    await cmd({ cmd: 'sym', sub: 'done' });
+  } catch (_) {}
+}
+
+async function loadSymbolsFromElfBuffer(ab, name) {
+  const syms = finalizeSymbols(parseElfSymbols(ab), name);
+  if (syms.length) {
+    toast(`Loaded ${syms.length.toLocaleString()} symbols from ${name}`);
+    await syncSymbolsToBackend(syms, null);
+  }
+}
+
+async function loadSymbolFile(file) {
+  if (!file) return;
+  try {
+    const ab = await file.arrayBuffer();
+    const u = new Uint8Array(ab);
+    const isElf = u.length >= 4 && u[0] === 0x7f && u[1] === 0x45 && u[2] === 0x4c && u[3] === 0x46;
+    const syms = finalizeSymbols(isElf ? parseElfSymbols(ab) : parseMapText(new TextDecoder('utf-8').decode(u)), file.name);
+    if (!syms.length) { toast('No ESP8266 symbols found in ' + file.name); return; }
+    toast(`Loaded ${syms.length.toLocaleString()} symbols from ${file.name}`);
+    await syncSymbolsToBackend(syms, isElf ? null : ab);
+  } catch (e) {
+    toast('Symbol import failed: ' + (e.message || e));
+  }
+}
+
+if ($('btnLoadMap')) $('btnLoadMap').onclick = () => $('mapFileInput') && $('mapFileInput').click();
+if ($('mapFileInput')) $('mapFileInput').onchange = e => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (f) loadSymbolFile(f);
+};
+if ($('btnClearMap')) $('btnClearMap').onclick = () => {
+  finalizeSymbols([], '');
+  cmd({ cmd: 'sym', sub: 'clear' });
+  toast('Cleared symbol table');
+};
+
+// ---------------------------------------------------------------- Enhanced Profilers (CPU & iCache)
 function onProfEvent(e) {
   lastProfEvt = e;
+  if ($('profCpuEn') && typeof e.cpu_on === 'boolean') $('profCpuEn').checked = e.cpu_on;
+  if ($('profIcEn') && typeof e.ic_on === 'boolean') $('profIcEn').checked = e.ic_on;
+  updateSymBadge();
   renderProfUI();
 }
 function renderProfUI() {
@@ -1977,9 +2359,10 @@ function renderProfUI() {
   if (!body || !sumEl) return;
   const cpuOn = !!($('profCpuEn') && $('profCpuEn').checked);
   const icOn = !!($('profIcEn') && $('profIcEn').checked);
+  const viewMode = $('profViewMode') ? $('profViewMode').value : 'both';
   if (!cpuOn && !icOn) {
     sumEl.textContent = 'Off (zero overhead)';
-    body.innerHTML = '<span style="opacity:.6">Enable CPU or iCache above to record hotspots and peak→root flash cache hit/miss histograms.</span>';
+    body.innerHTML = '<span style="opacity:.6">Enable CPU or iCache above to record hotspots and peak→root flash cache hit/miss histograms. Import a <code>.map</code> or <code>.elf</code> to demystify addresses.</span>';
     return;
   }
   const e = lastProfEvt;
@@ -1988,44 +2371,360 @@ function renderProfUI() {
   if (icOn && e.ic) {
     const gt = (e.ic.hits || 0) + (e.ic.misses || 0);
     const hr = gt ? ((e.ic.hits * 100) / gt).toFixed(1) : '0.0';
-    parts.push(`iCache Hit:${hr}% M:${fmtProfNum(e.ic.misses)} SP:${e.ic.depth || 0}`);
+    parts.push(`iCache Hit:${hr}% M:${fmtProfNum(e.ic.misses)} D:${fmtProfNum(e.ic.dmiss || 0)} SP:${e.ic.depth || 0}`);
   }
   if (cpuOn && e.cpu) parts.push(`CPU:${fmtProfNum(e.cpu.total)} samples`);
   sumEl.textContent = parts.join(' · ') || 'Recording…';
 
   body.innerHTML = '';
-  const showIc = icOn && e.ic && e.ic.rows && e.ic.rows.length;
-  const showCpu = cpuOn && e.cpu && e.cpu.rows && e.cpu.rows.length;
-  if (showIc) {
-    for (const r of e.ic.rows.slice(0, 10)) {
-      const tot = (r.ih || 0) + (r.im || 0);
-      const hp = tot ? ((r.ih * 100) / tot).toFixed(1) : '0.0';
-      const mp = tot ? ((r.im * 100) / tot).toFixed(1) : '0.0';
-      const label = (profUnit === 'pct') ? `${hp}% / ${mp}%` : `${fmtProfNum(r.ih)} / ${fmtProfNum(r.im)}`;
-      const row = document.createElement('div');
-      row.innerHTML = `<div style="display:flex;justify-content:space-between;gap:6px"><span style="white-space:nowrap;color:#93c5fd">${label}</span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="Self H/M: ${r.sh}/${r.sm}">${r.name}</span></div>`;
-      row.appendChild(renderProfHistBar(r.hh, r.hm, 0));
-      body.appendChild(row);
+  const wantIc = icOn && (viewMode === 'both' || viewMode === 'icache') && e.ic;
+  const wantCpu = cpuOn && (viewMode === 'both' || viewMode === 'cpu') && e.cpu;
+  let rendered = 0;
+
+  if (wantIc) {
+    const gt = (e.ic.hits || 0) + (e.ic.misses || 0);
+    const hr = gt ? ((e.ic.hits * 100) / gt).toFixed(1) : '0.0';
+    const hd = document.createElement('div');
+    hd.className = 'prof-sec-hd';
+    hd.innerHTML = `<span>iCache Flash Miss Hotspots (peak&rarr;root)</span><span style="color:#34d399;text-transform:none">Hit ${hr}% · Miss ${fmtProfNum(e.ic.misses)} · DataM ${fmtProfNum(e.ic.dmiss || 0)}</span>`;
+    body.appendChild(hd);
+    if (Array.isArray(e.ic.gh) && Array.isArray(e.ic.gm)) {
+      const gbar = renderProfHistBar(e.ic.gh, e.ic.gm, 0);
+      gbar.style.height = '14px';
+      gbar.title = 'Global iCache hit (green) / miss (red) timeline';
+      body.appendChild(gbar);
     }
-  } else if (showCpu) {
-    const total = e.cpu.total || 1;
-    for (const r of e.cpu.rows.slice(0, 10)) {
-      const pct = (r.hits * 100) / total;
-      const label = (profUnit === 'pct') ? `${pct.toFixed(1)}%` : fmtProfNum(r.hits);
-      const row = document.createElement('div');
-      row.innerHTML = `<div style="display:flex;justify-content:space-between;gap:6px"><span style="white-space:nowrap;color:#93c5fd">${label}</span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${r.name}</span></div>`;
-      row.appendChild(renderProfHistBar(null, null, pct));
-      body.appendChild(row);
+    const rows = (e.ic.rows || []).slice(0, 12);
+    if (rows.length) {
+      rendered += rows.length;
+      for (const r of rows) {
+        const tot = (r.ih || 0) + (r.im || 0);
+        const hp = tot ? ((r.ih * 100) / tot).toFixed(1) : '0.0';
+        const mp = tot ? ((r.im * 100) / tot).toFixed(1) : '0.0';
+        const label = (profUnit === 'pct') ? `${hp}% / ${mp}%` : `${fmtProfNum(r.ih)} / ${fmtProfNum(r.im)}`;
+        const symName = fmtSymName(r.addr, r.name);
+        const row = document.createElement('div');
+        row.className = 'prof-row';
+        row.title = `Click to disassemble 0x${hex8(r.addr)}\nInclusive H/M: ${r.ih} / ${r.im}\nSelf H/M: ${r.sh} / ${r.sm}`;
+        row.innerHTML = `<div class="prof-row-top"><span class="prof-row-val">${label}</span><span class="prof-row-sym">${esc(symName)}<span class="prof-row-addr">0x${hex8(r.addr)}</span></span></div>`;
+        row.appendChild(renderProfHistBar(r.hh, r.hm, 0));
+        row.onclick = () => openDisasmAt(r.addr);
+        body.appendChild(row);
+      }
+    } else {
+      const sp = document.createElement('span');
+      sp.style.opacity = '.6';
+      sp.textContent = 'Recording iCache events… waiting for flash cache hits/misses.';
+      body.appendChild(sp);
     }
-  } else {
+  }
+
+  if (wantCpu) {
+    const total = e.cpu.total || 0;
+    const hd = document.createElement('div');
+    hd.className = 'prof-sec-hd';
+    hd.innerHTML = `<span>CPU Hotspots</span><span style="color:#93c5fd;text-transform:none">${fmtProfNum(total)} samples (click row = Disasm)</span>`;
+    body.appendChild(hd);
+    const rows = (e.cpu.rows || []).slice(0, 12);
+    if (rows.length && total > 0) {
+      rendered += rows.length;
+      for (const r of rows) {
+        const pct = (r.hits * 100) / total;
+        const label = (profUnit === 'pct') ? `${pct.toFixed(1)}%` : fmtProfNum(r.hits);
+        const symName = fmtSymName(r.addr, r.name);
+        const row = document.createElement('div');
+        row.className = 'prof-row';
+        row.title = `Click to disassemble 0x${hex8(r.addr)} (${r.hits} samples)`;
+        row.innerHTML = `<div class="prof-row-top"><span class="prof-row-val">${label}</span><span class="prof-row-sym">${esc(symName)}<span class="prof-row-addr">0x${hex8(r.addr)}</span></span></div>`;
+        row.appendChild(renderProfHistBar(null, null, pct));
+        row.onclick = () => openDisasmAt(r.addr);
+        body.appendChild(row);
+      }
+    } else {
+      const sp = document.createElement('span');
+      sp.style.opacity = '.6';
+      sp.textContent = 'Recording CPU samples…';
+      body.appendChild(sp);
+    }
+  }
+
+  if (!wantIc && !wantCpu && !rendered) {
     body.innerHTML = '<span style="opacity:.6">Recording… waiting for samples.</span>';
   }
 }
 if ($('profCpuEn')) $('profCpuEn').onchange = () => { cmd({ cmd: 'prof', sub: 'cpu', arg: $('profCpuEn').checked ? '1' : '0' }); renderProfUI(); };
 if ($('profIcEn')) $('profIcEn').onchange = () => { cmd({ cmd: 'prof', sub: 'icache', arg: $('profIcEn').checked ? '1' : '0' }); renderProfUI(); };
+if ($('profViewMode')) $('profViewMode').onchange = () => renderProfUI();
 if ($('wasmJitMode')) $('wasmJitMode').onchange = () => { cmd({ cmd: 'jit', mode: +$('wasmJitMode').value }); };
 if ($('btnProfUnit')) $('btnProfUnit').onclick = () => { profUnit = (profUnit === 'pct') ? 'unit' : 'pct'; $('btnProfUnit').textContent = (profUnit === 'pct') ? '%' : '#'; renderProfUI(); };
 if ($('btnProfReset')) $('btnProfReset').onclick = () => { cmd({ cmd: 'prof', sub: 'reset', arg: 'all' }); lastProfEvt = null; renderProfUI(); };
+
+// ---------------------------------------------------------------- Interactive Debugger (Disasm / Regs / Stack / Memory / Breakpoints)
+let lastDbgEvt = null;
+let dbgActiveTab = 'dis';
+
+function setDbgTab(tab) {
+  dbgActiveTab = tab;
+  document.querySelectorAll('#dbgTabs .dbg-tab').forEach(b => b.classList.toggle('active', b.dataset.dbgtab === tab));
+  for (const [k, id] of [['dis', 'dbgPaneDis'], ['reg', 'dbgPaneReg'], ['stk', 'dbgPaneStk'], ['mem', 'dbgPaneMem'], ['bp', 'dbgPaneBp']]) {
+    const el = $(id);
+    if (el) el.style.display = (k === tab) ? '' : 'none';
+  }
+  renderDbgUI();
+}
+document.querySelectorAll('#dbgTabs .dbg-tab').forEach(b => b.onclick = () => setDbgTab(b.dataset.dbgtab));
+
+function openDisasmAt(addr) {
+  addr = addr >>> 0;
+  if (typeof window._ensureSectionOpen === 'function') window._ensureSectionOpen('dbgcard');
+  setDbgTab('dis');
+  if ($('dbgDisFollow')) $('dbgDisFollow').checked = false;
+  cmd({ cmd: 'dbg', sub: 'dis', addr });
+  const card = $('dbgcard');
+  if (card) card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+function onDbgEvent(e) {
+  lastDbgEvt = e;
+  updateSymBadge();
+  renderDbgUI();
+}
+
+function resolveInsTarget(insText) {
+  const m = /\b(call0|j|beqz(?:\.n)?|bnez(?:\.n)?|bltz|bgez|beq|bne|blt|bge|bltu|bgeu|l32r)\b.*?([0-9A-F]{8})$/.exec(insText);
+  if (!m) return '';
+  const addr = parseInt(m[2], 16) >>> 0;
+  const s = symLookup(addr);
+  return s ? (s.off ? `<${s.name}+0x${s.off.toString(16)}>` : `<${s.name}>`) : '';
+}
+
+function renderDbgUI() {
+  const e = lastDbgEvt;
+  const pill = $('dbgStatePill'), pbtn = $('btnDbgPause'), pcLine = $('dbgPcLine');
+  if (!pill || !pbtn || !pcLine) return;
+  if (!e) {
+    pill.textContent = 'IDLE'; pill.className = 'dbg-pill';
+    pbtn.innerHTML = '&#9208; Pause';
+    pcLine.textContent = 'PC: --------  (load firmware and open Debugger to inspect live CPU state)';
+    return;
+  }
+  const bps = e.bps || [];
+  const bpHit = e.paused && e.hit && e.hit === e.pc && bps.includes(e.pc);
+  pill.textContent = bpHit ? `BP @ 0x${hex8(e.pc)}` : e.paused ? 'PAUSED' : 'RUNNING';
+  pill.className = 'dbg-pill ' + (bpHit ? 'hit' : e.paused ? 'paused' : 'run');
+  pbtn.innerHTML = e.paused ? '&#9654; Resume' : '&#9208; Pause';
+  if ($('dbgBpCnt')) $('dbgBpCnt').textContent = `(${bps.length})`;
+  if ($('dbgDisFollow')) $('dbgDisFollow').checked = !!e.dis_follow;
+
+  const pcSym = fmtSymName(e.pc, e.pc_sym || '');
+  const symSuffix = (pcSym && pcSym !== '0x' + hex8(e.pc)) ? `  <${pcSym}>` : '';
+  pcLine.textContent = `PC: 0x${hex8(e.pc)}${symSuffix}   SP: 0x${hex8(e.a[1])}   RA: 0x${hex8(e.a[0])}   PS: 0x${hex4(e.ps)}`;
+
+  if (dbgActiveTab === 'dis') {
+    const mini = $('dbgRegsMini');
+    if (mini) {
+      let h = '';
+      for (let i = 0; i < 16; i++) {
+        const hi = (i <= 1) ? ' class="hi"' : '';
+        const lbl = i === 0 ? 'a0(RA)' : i === 1 ? 'a1(SP)' : ('a' + i);
+        h += `<div${hi}><span class="rk">${lbl}:</span> <span class="rv">${hex8(e.a[i])}</span></div>`;
+      }
+      mini.innerHTML = h;
+    }
+    const list = $('dbgDisList');
+    if (list && Array.isArray(e.dis)) {
+      list.innerHTML = '';
+      for (const [addr, , text, isBp, cSym] of e.dis) {
+        const jsSym = symLookup(addr);
+        const hdrSym = (jsSym && jsSym.off === 0) ? jsSym.name : (cSym || '');
+        if (hdrSym) {
+          const sh = document.createElement('div');
+          sh.className = 'dbg-dis-sym';
+          sh.textContent = `<${hdrSym}>:`;
+          list.appendChild(sh);
+        }
+        const row = document.createElement('div');
+        const isPc = (addr >>> 0) === (e.pc >>> 0);
+        row.className = 'dbg-dis-row' + (isPc ? ' is-pc' : '') + (isBp ? ' is-bp' : '');
+        const tgt = resolveInsTarget(text);
+        row.innerHTML = `<span class="bp-dot">${isBp ? '&#9679;' : '&middot;'}</span><span class="pc-arr">${isPc ? '&#9654;' : ' '}</span><span class="addr">${hex8(addr)}</span><span class="ins">${esc(text)}</span>${tgt ? `<span class="tgt">${esc(tgt)}</span>` : ''}`;
+        row.title = `Click to ${isBp ? 'remove' : 'set'} breakpoint at 0x${hex8(addr)}`;
+        row.onclick = () => cmd({ cmd: 'dbg', sub: 'bp', act: 'toggle', addr });
+        list.appendChild(row);
+      }
+    }
+  } else if (dbgActiveTab === 'reg') {
+    const sg = $('dbgSysGrid'), fr = $('dbgFullRegs');
+    if (sg) {
+      const il = e.ps & 0xf, ex = (e.ps & 0x10) ? 1 : 0, um = (e.ps & 0x20) ? 1 : 0;
+      const items = [
+        ['PC', '0x' + hex8(e.pc), 'gold'],
+        ['PS', `0x${hex8(e.ps)} (IL=${il} EX=${ex} UM=${um})`, 'gold'],
+        ['SAR', String(e.sar), ''],
+        ['CPU MHz', `${e.mhz} MHz`, ''],
+        ['CCOUNT', '0x' + hex8(e.ccount), ''],
+        ['CCOMPARE0', '0x' + hex8(e.ccompare), ''],
+        ['INTENABLE', '0x' + hex4(e.intenable), ''],
+        ['INTPEND', '0x' + hex4(e.intpend), ''],
+        ['IRQ_LINES', '0x' + hex4(e.irql), ''],
+        ['IRQ_REQ', '0x' + hex4(e.irqr), ''],
+        ['VECBASE', '0x' + hex8(e.vecbase), ''],
+        ['LITBASE', '0x' + hex8(e.litbase), ''],
+        ['EPC1 / 2 / 3', `${hex8(e.epc[0])} ${hex8(e.epc[1])} ${hex8(e.epc[2])}`, ''],
+        ['EPS2 / 3 / DEPC', `${hex8(e.eps[0])} ${hex8(e.eps[1])} ${hex8(e.depc)}`, ''],
+        ['EXCCAUSE', String(e.exccause), e.exccause ? 'warn' : ''],
+        ['EXCVADDR', '0x' + hex8(e.excvaddr), e.exccause ? 'warn' : ''],
+        ['EXCSAVE1 / 2 / 3', `${hex8(e.excsave[0])} ${hex8(e.excsave[1])} ${hex8(e.excsave[2])}`, ''],
+        ['DEBUG / WAITI', `0x${hex4(e.debugcause)} · waiti=${e.waiting}`, ''],
+      ];
+      sg.innerHTML = items.map(([k, v, cls]) => `<div class="${cls}"><span class="rk">${k}</span><span class="rv">${esc(v)}</span></div>`).join('');
+    }
+    if (fr) {
+      fr.innerHTML = e.a.map((v, i) => {
+        const lbl = i === 0 ? 'a0 (RA)' : i === 1 ? 'a1 (SP)' : 'a' + i;
+        const s = (v >= 0x40000000 && v < 0x40300000) ? symLookup(v) : null;
+        const hint = s ? ` <span style="color:#34d399">${esc(s.off ? s.name + '+0x' + s.off.toString(16) : s.name)}</span>` : '';
+        return `<div class="${i <= 1 ? 'gold' : ''}"><span class="rk">${lbl}</span><span class="rv">0x${hex8(v)}${hint}</span></div>`;
+      }).join('');
+    }
+  } else if (dbgActiveTab === 'stk') {
+    if ($('dbgStkInfo')) $('dbgStkInfo').textContent = `SP: 0x${hex8(e.a[1])}  RA: 0x${hex8(e.a[0])}  off: ${e.stk_off >= 0 ? '+' : ''}${e.stk_off}`;
+    const tb = $('dbgStkBody');
+    if (tb && Array.isArray(e.stk)) {
+      tb.innerHTML = '';
+      for (const [addr, rel, ok, val, cTag] of e.stk) {
+        const tr = document.createElement('tr');
+        const isCode = ok && ((val >= 0x40100000 && val < 0x40110000) || (val >= 0x40200000 && val < 0x40300000));
+        if (rel === 0) tr.classList.add('sp-row');
+        if (isCode) tr.classList.add('clickable');
+        let asc = '....';
+        if (ok) {
+          asc = '';
+          for (let b = 0; b < 4; b++) { const ch = (val >>> (b * 8)) & 0xff; asc += (ch >= 32 && ch < 127) ? String.fromCharCode(ch) : '.'; }
+        }
+        const jsSym = isCode ? symLookup(val) : null;
+        const tag = jsSym ? (jsSym.off ? `${jsSym.name}+0x${jsSym.off.toString(16)}` : jsSym.name) : cTag;
+        const tagCls = isCode ? 'dbg-tag-code' : tag === '<ROM>' ? 'dbg-tag-rom' : tag === '<DRAM>' ? 'dbg-tag-dram' : '';
+        const sgn = rel < 0 ? '-' : '+', arel = Math.abs(rel).toString(16).toUpperCase().padStart(4, '0');
+        tr.innerHTML = `<td>${sgn}${arel}</td><td>${hex8(addr)}</td><td>${ok ? hex8(val) : '--------'}</td><td>${esc(asc)}</td><td class="${tagCls}">${esc(tag)}</td>`;
+        if (isCode) tr.onclick = () => openDisasmAt(val);
+        tb.appendChild(tr);
+      }
+    }
+  } else if (dbgActiveTab === 'mem') {
+    const mw = $('dbgMemView');
+    if (mw && typeof e.mem === 'string') {
+      mw.innerHTML = '';
+      const base = e.mem_addr >>> 0;
+      for (let r = 0; r < 16; r++) {
+        const rowAddr = (base + r * 16) >>> 0;
+        const row = document.createElement('div');
+        row.className = 'dbg-mem-row';
+        const addrEl = document.createElement('span');
+        addrEl.className = 'dbg-mem-addr';
+        addrEl.textContent = hex8(rowAddr);
+        const bytesEl = document.createElement('span');
+        bytesEl.className = 'dbg-mem-bytes';
+        let asc = '';
+        for (let c = 0; c < 16; c++) {
+          const idx = (r * 16 + c) * 2;
+          const pair = e.mem.slice(idx, idx + 2) || '--';
+          const sp = document.createElement('span');
+          const unmap = pair === '--';
+          sp.className = 'dbg-mem-b' + (unmap ? ' unmap' : '') + (c === 8 ? ' gap' : '');
+          sp.textContent = pair;
+          if (!unmap) {
+            const bval = parseInt(pair, 16);
+            asc += (bval >= 32 && bval < 127) ? String.fromCharCode(bval) : '.';
+            const bAddr = (rowAddr + c) >>> 0;
+            sp.title = `0x${hex8(bAddr)} = 0x${pair} (${bval}) — click to poke`;
+            sp.onclick = () => {
+              const nv = prompt(`Edit byte at 0x${hex8(bAddr)} (current 0x${pair}):`, pair);
+              if (nv != null && /^[0-9a-fA-F]{1,2}$/.test(nv.trim())) {
+                cmd({ cmd: 'dbg', sub: 'poke', addr: bAddr, val: parseInt(nv.trim(), 16) });
+              }
+            };
+          } else {
+            asc += '.';
+          }
+          bytesEl.appendChild(sp);
+        }
+        const ascEl = document.createElement('span');
+        ascEl.className = 'dbg-mem-asc';
+        ascEl.textContent = asc;
+        row.append(addrEl, bytesEl, ascEl);
+        mw.appendChild(row);
+      }
+    }
+  } else if (dbgActiveTab === 'bp') {
+    const bl = $('dbgBpList');
+    if (bl) {
+      bl.innerHTML = '';
+      if (!bps.length) {
+        bl.innerHTML = '<span style="opacity:.6">No breakpoints set. Click any line in Disasm or add an address / symbol above.</span>';
+      } else {
+        const bpSyms = Array.isArray(e.bp_syms) ? e.bp_syms : [];
+        for (let bi = 0; bi < bps.length; bi++) {
+          const a = bps[bi];
+          const row = document.createElement('div');
+          row.className = 'io-item';
+          const sym = fmtSymName(a, bpSyms[bi] || '');
+          row.innerHTML = `<span style="color:var(--red)">&#9679;</span><b style="color:#fcd34d">0x${hex8(a)}</b><span style="color:#93c5fd;flex:1">${sym !== '0x' + hex8(a) ? esc(sym) : ''}</span>`;
+          const bGo = document.createElement('button');
+          bGo.className = 'small'; bGo.textContent = 'Disasm'; bGo.onclick = () => openDisasmAt(a);
+          const bDel = document.createElement('button');
+          bDel.className = 'small'; bDel.textContent = '×'; bDel.onclick = () => cmd({ cmd: 'dbg', sub: 'bp', act: 'del', addr: a });
+          row.append(bGo, bDel);
+          bl.appendChild(row);
+        }
+      }
+    }
+  }
+}
+
+if ($('btnDbgPause')) $('btnDbgPause').onclick = () => cmd({ cmd: 'dbg', sub: 'pause', on: !(lastDbgEvt && lastDbgEvt.paused) });
+if ($('btnDbgStep1')) $('btnDbgStep1').onclick = () => cmd({ cmd: 'dbg', sub: 'step', count: 1 });
+if ($('btnDbgStep10')) $('btnDbgStep10').onclick = () => cmd({ cmd: 'dbg', sub: 'step', count: 10 });
+if ($('btnDbgStep100')) $('btnDbgStep100').onclick = () => cmd({ cmd: 'dbg', sub: 'step', count: 100 });
+if ($('btnDbgSnap')) $('btnDbgSnap').onclick = () => cmd({ cmd: 'dbg', sub: 'snap' });
+if ($('btnDisPrev')) $('btnDisPrev').onclick = () => {
+  const base = ((lastDbgEvt ? lastDbgEvt.dis_base : 0x40200000) - 16) >>> 0;
+  cmd({ cmd: 'dbg', sub: 'dis', addr: base });
+};
+if ($('btnDisNext')) $('btnDisNext').onclick = () => {
+  const base = ((lastDbgEvt ? lastDbgEvt.dis_base : 0x40200000) + 16) >>> 0;
+  cmd({ cmd: 'dbg', sub: 'dis', addr: base });
+};
+if ($('dbgDisFollow')) $('dbgDisFollow').onchange = () => cmd({ cmd: 'dbg', sub: 'follow', on: $('dbgDisFollow').checked });
+function doDisGoto() {
+  const a = parseAddrOrSym($('dbgDisGoto') && $('dbgDisGoto').value);
+  if (a == null) { toast('Unknown address or symbol'); return; }
+  cmd({ cmd: 'dbg', sub: 'dis', addr: a });
+}
+if ($('btnDisGoto')) $('btnDisGoto').onclick = doDisGoto;
+if ($('dbgDisGoto')) $('dbgDisGoto').onkeydown = ev => { if (ev.key === 'Enter') doDisGoto(); };
+if ($('btnStkUp')) $('btnStkUp').onclick = () => cmd({ cmd: 'dbg', sub: 'stack', off: (lastDbgEvt ? lastDbgEvt.stk_off : 0) - 0x20 });
+if ($('btnStkDown')) $('btnStkDown').onclick = () => cmd({ cmd: 'dbg', sub: 'stack', off: (lastDbgEvt ? lastDbgEvt.stk_off : 0) + 0x20 });
+if ($('btnStkReset')) $('btnStkReset').onclick = () => cmd({ cmd: 'dbg', sub: 'stack', off: 0 });
+if ($('dbgMemPreset')) $('dbgMemPreset').onchange = () => cmd({ cmd: 'dbg', sub: 'mem', addr: parseInt($('dbgMemPreset').value, 16) >>> 0 });
+if ($('btnMemPrev')) $('btnMemPrev').onclick = () => cmd({ cmd: 'dbg', sub: 'mem', addr: ((lastDbgEvt ? lastDbgEvt.mem_addr : 0x3FFE8000) - 0x100) >>> 0 });
+if ($('btnMemNext')) $('btnMemNext').onclick = () => cmd({ cmd: 'dbg', sub: 'mem', addr: ((lastDbgEvt ? lastDbgEvt.mem_addr : 0x3FFE8000) + 0x100) >>> 0 });
+function doMemGoto() {
+  const a = parseAddrOrSym($('dbgMemGoto') && $('dbgMemGoto').value);
+  if (a == null) { toast('Unknown address or symbol'); return; }
+  cmd({ cmd: 'dbg', sub: 'mem', addr: a });
+}
+if ($('btnMemGoto')) $('btnMemGoto').onclick = doMemGoto;
+if ($('dbgMemGoto')) $('dbgMemGoto').onkeydown = ev => { if (ev.key === 'Enter') doMemGoto(); };
+function doBpAdd() {
+  const a = parseAddrOrSym($('dbgBpInput') && $('dbgBpInput').value);
+  if (a == null) { toast('Unknown address or symbol'); return; }
+  cmd({ cmd: 'dbg', sub: 'bp', act: 'add', addr: a });
+  if ($('dbgBpInput')) $('dbgBpInput').value = '';
+}
+if ($('btnBpAdd')) $('btnBpAdd').onclick = doBpAdd;
+if ($('dbgBpInput')) $('dbgBpInput').onkeydown = ev => { if (ev.key === 'Enter') doBpAdd(); };
+if ($('btnBpClear')) $('btnBpClear').onclick = () => cmd({ cmd: 'dbg', sub: 'bp', act: 'clear' });
 function onDispEvent(e) {
   if (e.st && e.st.en && e.st.rgb) { $('stBox').style.display = 'flex'; rgb565ToCanvas(e.st.rgb, e.st.w, e.st.h, $('stCan')); applyDisplayZoom('st'); }
   if (e.ssd && e.ssd.en && e.ssd.rgb) { $('ssdBox').style.display = 'flex'; rgb565ToCanvas(e.ssd.rgb, e.ssd.w, e.ssd.h, $('ssdCan')); applyDisplayZoom('ssd'); }
@@ -2399,6 +3098,9 @@ function syncAllModulesToEmu() {
   cmd({ cmd: 'la_cap', edges, dur_us });
   cmd({ cmd: 'la_trig', mode: LA.trigMode, pin: LA.trigPin });
   if (LA.en) cmd({ cmd: 'la_en', enabled: true });
+  if ($('profCpuEn') && $('profCpuEn').checked) cmd({ cmd: 'prof', sub: 'cpu', on: true });
+  if ($('profIcEn') && $('profIcEn').checked) cmd({ cmd: 'prof', sub: 'icache', on: true });
+  if (symTable.length) syncSymbolsToBackend();
   if (typeof window._syncWatchFromLayout === 'function') window._syncWatchFromLayout(true);
 }
 
@@ -2419,6 +3121,8 @@ drawSig();
     { id: 'sigcard',     label: 'Signals'        },
     { id: 'netcard',     label: 'Network'        },
     { id: 'consolecard', label: 'Serial Console' },
+    { id: 'profcard',    label: 'Profilers'      },
+    { id: 'dbgcard',     label: 'Debugger'       },
   ];
   const SEC_MAP = Object.fromEntries(SECTIONS.map(s => [s.id, s]));
 
@@ -2426,7 +3130,7 @@ drawSig();
     return {
       cols: [
         { weight: 1.0, items: ['boardcard', 'dispcard', 'iocard', 'extgpiocard', 'serinCard', 'bootcard', 'sigcard', 'netcard'] },
-        { weight: 1.45, items: ['consolecard'] }
+        { weight: 1.45, items: ['consolecard', 'profcard', 'dbgcard'] }
       ]
     };
   }
@@ -2437,6 +3141,8 @@ drawSig();
 
   try { enabledMap = JSON.parse(localStorage.getItem('esp8266-sec-enabled') || '{}') || {}; } catch (_) {}
   try { collapsedMap = JSON.parse(localStorage.getItem('esp8266-sec-collapsed') || '{}') || {}; } catch (_) {}
+  // Default Debugger collapsed on first visit so watch dbg stays off (zero overhead) until opened
+  if (collapsedMap.dbgcard === undefined) collapsedMap.dbgcard = true;
   try {
     const saved = JSON.parse(localStorage.getItem('esp8266-tile-layout-v2') || 'null');
     if (saved && Array.isArray(saved.cols) && saved.cols.length) {
@@ -2447,11 +3153,11 @@ drawSig();
         const items = c.items.filter(id => SEC_MAP[id] && !seen.has(id) && (seen.add(id), true));
         if (items.length) cols.push({ weight: Number(c.weight) > 0.15 ? Number(c.weight) : 1.0, items });
       }
-      // Append any new/missing sections into the first column
+      // Append any new/missing sections into the last column (or first if single-column)
       const missing = SECTIONS.map(s => s.id).filter(id => !seen.has(id));
       if (missing.length) {
         if (!cols.length) cols.push({ weight: 1.0, items: [] });
-        cols[0].items.push(...missing);
+        cols[cols.length - 1].items.push(...missing);
       }
       if (cols.length) layout = { cols };
     }
@@ -2459,7 +3165,7 @@ drawSig();
 
   function isEnabled(id) { return enabledMap[id] !== false; }
   function isCollapsed(id) { return collapsedMap[id] === true; }
-  const watchCache = { pins: null, serial: null, buzz: null, net: null };
+  const watchCache = { pins: null, serial: null, buzz: null, net: null, dbg: null };
   function isVisibleExpanded(id) { return isEnabled(id) && !isCollapsed(id); }
   function syncWatchFromLayout(force) {
     const next = {
@@ -2467,8 +3173,9 @@ drawSig();
       serial: isVisibleExpanded('consolecard'),
       buzz: isVisibleExpanded('iocard'),
       net: isVisibleExpanded('netcard'),
+      dbg: isVisibleExpanded('dbgcard'),
     };
-    for (const sub of ['pins', 'serial', 'buzz', 'net']) {
+    for (const sub of ['pins', 'serial', 'buzz', 'net', 'dbg']) {
       if (force || watchCache[sub] !== next[sub]) {
         watchCache[sub] = next[sub];
         cmd({ cmd: 'watch', sub, on: next[sub] });
@@ -2867,6 +3574,7 @@ drawSig();
       if (sec) updateSectionCollapseUI(sec, false);
     });
     saveAll();
+    syncWatchFromLayout(false);
     requestAnimationFrame(() => drawSig());
   });
 
@@ -2877,19 +3585,31 @@ drawSig();
       if (sec) updateSectionCollapseUI(sec, true);
     });
     saveAll();
+    syncWatchFromLayout(false);
   });
 
   $('featResetLayout').addEventListener('click', () => {
     layout = defaultLayout();
     SECTIONS.forEach(s => {
       enabledMap[s.id] = true;
-      collapsedMap[s.id] = false;
+      collapsedMap[s.id] = (s.id === 'dbgcard');
       if (btnMap[s.id]) { btnMap[s.id].classList.add('on'); btnMap[s.id].setAttribute('aria-pressed', 'true'); }
-      if (nodeMap[s.id]) updateSectionCollapseUI(nodeMap[s.id], false);
+      if (nodeMap[s.id]) updateSectionCollapseUI(nodeMap[s.id], collapsedMap[s.id]);
     });
     saveAll();
     renderWorkspace();
   });
+
+  window._ensureSectionOpen = id => {
+    if (!SEC_MAP[id]) return;
+    enabledMap[id] = true;
+    collapsedMap[id] = false;
+    if (btnMap[id]) { btnMap[id].classList.add('on'); btnMap[id].setAttribute('aria-pressed', 'true'); }
+    if (nodeMap[id]) updateSectionCollapseUI(nodeMap[id], false);
+    saveAll();
+    renderWorkspace();
+    if (nodeMap[id]) nodeMap[id].scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  };
 
   renderWorkspace();
 })();

@@ -42,6 +42,10 @@ Captured from this fork while building and checking each change (full history in
 | :---: | :---: |
 | ![Web UI](docs/images/showcase/web-ui-v64p.png) | ![SDL2 GUI](docs/images/showcase/sdl-gui-menu.png) |
 
+| Web UI: Profilers (CPU + iCache + `.map` Symbols) & Breakpoints | Web UI: Live 5-Tab Debugger (Disasm & Registers) |
+| :---: | :---: |
+| ![Web UI Profilers and Breakpoints](docs/images/showcase/web-profilers-debugger.png) | ![Web UI Live Debugger Disasm](docs/images/showcase/web-debugger-disasm.png) |
+
 | Signals: Live | Signals: Record |
 | :---: | :---: |
 | ![Signals Live](docs/images/showcase/signals-live.png) | ![Signals Record](docs/images/showcase/signals-record.png) |
@@ -77,8 +81,8 @@ Minespclone still boots to the same menu after each peripheral model landed:
   - Compressed flashing (esptool stub), baud picker and a selectable serial-monitor baud (including 74880).
 - **Virtual GPIO expanders**
   - 74HC595 shift registers (1–4 chained, bit-bang or HSPI, optional OE) and PCF8574/PCF8574A I²C expanders, with CLI flags, a Web UI card and an SDL menu / `Board` tab view. See [`docs/USER-MANUAL.md`](docs/USER-MANUAL.md).
-- **CLI GPIO export and profiling**
-  - `--vcd FILE`, `--gpio-csv`, `--gpio-raw` (bit-packed, single file; includes 74HC595/PCF8574 channels when enabled), `--gpio-rate` and `--gpio-pins` stream pin activity for PulseView/GTKWave. An optional iCache call-stack profiler (`prof icache 1`) fills the SDL `Prf` tab, and `watch pins|serial|buzz|net` keeps telemetry off unless a view needs it. See [`docs/USER-MANUAL.md`](docs/USER-MANUAL.md).
+- **CLI GPIO export, profiling, and live debugging**
+  - `--vcd FILE`, `--gpio-csv`, `--gpio-raw` (bit-packed, single file; includes 74HC595/PCF8574 channels when enabled), `--gpio-rate` and `--gpio-pins` stream pin activity for PulseView/GTKWave. CPU (`prof cpu 1`) and Flash iCache call-stack (`prof icache 1`) profilers fill both the SDL `Prf` tab and the Web UI **Profilers** card; `dbg ...` and `symmap`/`symbatch` drive live breakpoints, stepping, and symbol resolution over stdin/HTTP/WASM, and `watch pins|serial|buzz|net|dbg` keeps telemetry off unless a view needs it. See [`docs/USER-MANUAL.md`](docs/USER-MANUAL.md).
 - **Experimental WASM JIT**
   - An optional Xtensa to WebAssembly JIT for the browser build (Off, Safe, Fast Flash, Superblock modes in the Web UI); measurements in [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md).
 - **Display Emulation (`ST7735` & `SSD1306`)**
@@ -100,8 +104,8 @@ Minespclone still boots to the same menu after each peripheral model landed:
   - **Exports**: Save captures as **VCD**, **CSV (with timestamps)**, **CSV (no timestamps)**, or **RAW 8-bit** binary.
 - **Native SDL2 GUI & 9-Tab Debugger (`src/gui_sdl.c`)**
   - Live dual-display viewport alongside a 9-tab debugger: `Dis` (Disassembly), `Stk` (Stack), `Mem` (Memory), `Reg` (Registers), `Map` (Memory Map), `Prf` (Profiler), `LA` (Logic Analyzer), `Board` (interactive ESP-12F GPIO0..16 drive grid, 6-stage boot timeline, virtual Wi-Fi/Network stats), and `Ser` (128-line scrollable UART0 console with TX line input).
-- **Local Web UI Parity (`gui/server.py`, `gui/index.html`)**
-  - Full browser-based access to live ST7735 & SSD1306 canvases (hash-deduplicated RGB565 frames over SSE + Save PNG), Web Audio buzzers, pushbuttons, Serial KB & Pointer-Lock Mouse capture, and the Signals view (Live edges or 80 MHz Record mode) with direct file downloads.
+- **Local & WASM Web UI Parity (`gui/server.py`, `gui/index.html`, `gui/wasm_worker.js`)**
+  - Full browser-based access to live ST7735 & SSD1306 canvases (hash-deduplicated RGB565 frames over SSE + Save PNG), Web Audio buzzers, pushbuttons, Serial KB & Pointer-Lock Mouse capture, Signals (Live edges or 80 MHz Record mode), **Profilers** (CPU Hotspots + Flash iCache Call-Stack miss histograms with 24-bucket timeline and `.map`/`nm`/`.elf` symbol importer), and a **5-Tab Debugger** (`Disasm`, `Regs`, `Stack`, `Memory` click-to-poke editor, `Breakpoints`, plus `Pause`/`Step`/`+10`/`+100` — gated behind `watch dbg` with zero overhead when collapsed).
 - **Flash Instruction Cache**
   - Cache misses stall the CPU for one SPI line read at the image's flash mode and speed, `Cache_Read_Disable` really unmaps flash (code that should be `IRAM_ATTR` crashes like on the chip), and the IRAM blocks given to the cache hold its lines. Details in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md#peripherals-and-time); `--icache off` restores ideal flash timing.
   - RTC block: a real ~150 kHz RTC counter with `SLP_VAL` match interrupt, and deep sleep that survives only RTC memory/registers and wakes on the RTC timer (`--gpio16-rst off` for boards without the GPIO16-RST wire). `make test` covers it in `tests/rtc.c`.

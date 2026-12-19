@@ -153,19 +153,31 @@ Without `--quiet`, stdout contains one JSON object per line. Each event has a
 | `log` | `m` | Diagnostic message |
 | `halt` | `m`, `pc` | Stop reason and guest PC |
 | `call` | `fn`, `a2`–`a4`, `ra` | Function watch observation |
+| `prof` | `cpu_on`, `ic_on`, `sym_cnt`, `cpu`, `ic` | Periodic CPU & Flash iCache call-stack hotspots (including 24-bucket `gh`/`gm` timeline) when a profiler is enabled |
+| `dbg` | `paused`, `hit`, `pc`, `pc_sym`, `a`, `bps`, `bp_syms`, `dis`, `stk`, `mem` | Live debugger snapshot (every 150 ms or on demand) when `watch dbg 1` is active |
 | `net` | `bound`, `image`, `connected`, `ip`, `tx`, `rx`, `tx_rejected`, `rx_dropped` | Virtual station state, every 500 ms with `--net-profile` only |
 
 Commands are newline-delimited text on stdin:
 
 ```text
-in <pin> <0|1|-1>    # LOW, HIGH or release external drive
-rx <uart> <hex>     # inject UART receive bytes
-reset              # external reset; RTC retained
-power              # power cycle; RAM/RTC cleared, flash retained
-speed <factor>     # 1 = real-time pacing; 0 = maximum speed
+in <pin> <0|1|-1>         # LOW, HIGH or release external drive
+rx <uart> <hex>           # inject UART receive bytes
+reset                     # external reset; RTC retained
+power                     # power cycle; RAM/RTC cleared, flash retained
+speed <factor>            # 1 = real-time pacing; 0 = maximum speed
+watch <sub|all> <0|1>     # gate pins|serial|buzz|net|dbg telemetry
+prof <cpu|icache|reset>   # enable/disable/reset CPU & iCache profilers
+dbg <pause|step|bp|dis|follow|mem|poke|stack|snap> ...
+symclear | symmap <path> | symbatch <hex> <name>;... | symdone
 pins
 quit
 ```
+
+In Local Server mode (`gui/server.py`), `POST /api/map` saves an uploaded `.map`
+file into `workdir/images/symbols.map` and forwards `symmap <path>`; in Browser
+WASM mode (`gui/wasm_worker.js`), parsed symbols stream in chunks via `symbatch`
+and `symdone`. `Hub.add()` replays the latest `prof` and `dbg` snapshots to newly
+connected SSE clients.
 
 Scenario files contain `<emulated milliseconds> <command>`. Inputs are delivered
 at host-service slices; evidence records the actual virtual edge time.
