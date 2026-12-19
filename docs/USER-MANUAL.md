@@ -807,7 +807,7 @@ tell `quit` from `halt`.
 To capture only the pins you care about (for example, SPI/TFT or I2C lines) at full 160 MHz tick resolution (`6.25 ns`) without noisy unrelated pins or stdout JSON overhead:
 
 ```sh
-build/esp8266emu --flash examples/minespclone/minespclone_nonos.bin --lax-non32 \
+build/esp8266emu --flash examples/minespclone/minespclone_nonos.bin \
   --speed 0 --max-seconds 1 --no-stdin --quiet \
   --gpio-pins 4,5,12-15 --gpio-rate 1M --vcd spi.vcd --gpio-csv spi_edges.csv --gpio-raw spi_1M.bin
 ```
