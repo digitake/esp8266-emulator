@@ -360,7 +360,7 @@ static void body6(void)
 //  4 aliasing: for S = 1K,2K,4K,8K,16K,32K,64K,128K,256K, 5 probes: A, A+S, A, A+2S, A+S. Pulse 3 wide = A+S evicted A (direct-mapped
 //    and S a multiple of the cache size). Pulse 5 wide with pulse 3 narrow = 2-way LRU, A+2S evicted A+S. All narrow = no alias.
 //    The 9 groups are separated by 100 us. Emulator: 2 ways x 16 KB, so the first alias is S=16K.
-#if TEST == 10
+#if TEST == 10 || TEST == 15
 static inline void probe(uint32_t addr)
 {
     uint32_t m = 1u << SIG, tmp;
@@ -376,6 +376,8 @@ static void phase(int p)
     delay_us(100);
 }
 #define FB 0x40280000u
+#endif
+#if TEST == 10
 static void body10(void)
 {
     Cache_Read_Enable(0, 0, 1);
@@ -392,6 +394,35 @@ static void body10(void)
     for (int k = 0; k < 9; k++) {
         uint32_t a = FB + 0x4000 + k * 0x40, s = 0x400u << k;
         probe(a); probe(a + s); probe(a); probe(a + 2 * s); probe(a + s);
+        delay_us(100);
+    }
+}
+#endif
+
+// ---- TEST 15: iCache capacity and associativity (follow-up to test 10, whose aliasing groups showed no conflict at all up to S = 128 KB).
+// Capacity: for N = 128, 256, 512, 768, 1024, 1536, 2048 lines (32 B each, from 0x40280000): cache flush, two passes over the N lines. Phase k = 1..7.
+//   Misses in pass 2 (CS pulses / wide GPIO4 pulses) show how many lines were lost.
+// Associativity: for S = 4K, 8K, 16K, 32K, 64K (phases 8..12): flush, read A + k*S for k = 0..7 forward, then k = 7..0 backwards.
+//   The hits at the start of the backward pass = how many same-set lines the cache keeps (LRU: ways).
+#if TEST == 15
+static void body15(void)
+{
+    static const uint16_t ns[] = { 128, 256, 512, 768, 1024, 1536, 2048 };
+    static const uint32_t ss[] = { 4096, 8192, 16384, 32768, 65536 };
+    for (unsigned k = 0; k < 7; k++) {
+        Cache_Read_Enable(0, 0, 1);
+        phase(k + 1);
+        for (int pass = 0; pass < 2; pass++) {
+            for (uint32_t i = 0; i < ns[k]; i++) probe(FB + i * 32);
+            delay_us(100);
+        }
+    }
+    for (unsigned k = 0; k < 5; k++) {
+        Cache_Read_Enable(0, 0, 1);
+        phase(8 + k);
+        for (int j = 0; j < 8; j++) probe(FB + j * ss[k]);
+        delay_us(50);
+        for (int j = 7; j >= 0; j--) probe(FB + j * ss[k]);
         delay_us(100);
     }
 }

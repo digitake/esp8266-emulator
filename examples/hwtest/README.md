@@ -20,6 +20,7 @@ rising edge after the gap. The 1 ms pulse tells you the real CPU clock, so a wro
 | 13 | Sigma-delta matrix: prescalers 255..0 x targets 64/128/192, then 15 targets at prescaler 63; 3 ms per step; builds for 52/80/160 MHz CPU | 4, 5 | 24 MHz |
 | 14 | Sigma-delta at every CPU/APB clock step (52, 80, 115, 160, 173, 231, 320 MHz): (255,64), (63,128), (15,192) per step; step j = j+1 pulses of 200 us on GPIO5 | 4, 5 | 24 MHz |
 | 10 | iCache layout probe: data loads from flash 0x40280000+, GPIO4 pulse per load (wide = miss); stride walks + aliasing at S = 1 KB..256 KB. Probe flash CS (GPIO11) as an extra channel | 4, 5, CS | 24 MHz |
+| 15 | iCache capacity (N = 128..2048 lines, two passes) and associativity (8 same-set candidates at S = 4K..64K, forward then backward); probe flash CS | 4, 5, CS | 24 MHz |
 | 11 | I2S TX from the CPU FIFO: 16 words at 1 MHz, 2 MHz, 500 kHz BCK; GPIO15 BCK, GPIO2 WS, GPIO3 DATA; variant n announced by n pulses on GPIO4 | 15, 2, 3, 4, 5 | 24 MHz |
 | 12 | Same as 11 but fed by SLC DMA (descriptor in DRAM); GPIO4 pulse after DMA done, 3 pulses on timeout | 15, 2, 3, 4, 5 | 24 MHz |
 
