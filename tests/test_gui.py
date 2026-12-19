@@ -833,5 +833,28 @@ class GuiTests(unittest.TestCase):
         self.assertEqual(self.hub.snap['prof']['sym_cnt'], 2)
         self.assertEqual(self.hub.snap['dbg']['pc'], 1075843088)
 
+    def test_examples_with_zipped_map_and_elf(self):
+        code, body = self.request(method='GET', path='/api/examples')
+        self.assertEqual(code, 200)
+        exs = {e['id']: e for e in json.loads(body)['examples']}
+        for ex_id in ('minespclone', 'minespclone_nosdk', 'tft_scroller'):
+            self.assertIn(ex_id, exs)
+        self.assertTrue(exs['minespclone_nosdk']['has_zip'])
+        self.assertTrue(exs['tft_scroller']['has_zip'])
+
+        for ex_id in ('minespclone_nosdk', 'tft_scroller'):
+            sent = []
+            with patch.object(self.emu, 'send', side_effect=sent.append):
+                code, body = self.request(json.dumps({'id': ex_id}).encode(), '/api/example')
+                self.assertEqual(code, 200, ex_id)
+                info = json.loads(body)
+                self.assertTrue(info['has_elf'], ex_id)
+                self.assertTrue(info['has_map'], ex_id)
+                self.assertTrue(self.emu.image['elf'] and Path(self.emu.image['elf']).is_file())
+                self.assertTrue(any(s.startswith('symmap ') for s in sent), sent)
+            code, map_body = self.request(method='GET', path='/api/example_map?id=' + ex_id)
+            self.assertEqual(code, 200, ex_id)
+            self.assertIn(b'0x402', map_body)
+
 if __name__=='__main__':
     unittest.main()

@@ -420,7 +420,8 @@ main { display: flex; flex-direction: row; gap: 0; padding: 10px 14px 14px; flex
     <option value="esp32p4">ESP32-P4 (esp-emu)</option>
   </select>
   <select id="profile" title="GPIO display profile"></select>
-  <button type="button" class="ex-btn" id="btnLoadMinesp" title="Load built-in Minespclone (nonos8266) example with ST7735 + SSD1306 + KB preset" style="display:none">&#9654; Example: Minespclone</button>
+  <select id="exampleSelect" class="ex-btn" title="Choose a built-in example firmware" style="display:none;padding:4px 8px"></select>
+  <button type="button" class="ex-btn" id="btnLoadMinesp" title="Load selected built-in example with display &amp; symbol preset" style="display:none">&#9654; Example</button>
   <a class="ex-btn" id="btnFlasher" href="./flasher.html" target="_blank" title="Flash the loaded ROM to a real ESP8266 / ESP32 over Web Serial (Chrome / Edge)" style="text-decoration:none">&#9889; Flasher</a>
   <a class="ex-btn" id="btnAnalyzer" href="./analyzer.html" target="_blank" title="Logic analyzer: open VKZ, VCD or Saleae CSV captures, zoom, cursors, UART / SPI / I2C decoding" style="text-decoration:none">&#128200; Analyzer</a>
   <a class="ex-btn" id="btnEsp32Emu" href="./esp32/" title="Open Espressif esp-emu (ESP32 / S3 / C3 / C6 / P4 WASM emulator)" style="text-decoration:none">&#9881; ESP32 (esp-emu)</a>
@@ -464,10 +465,10 @@ main { display: flex; flex-direction: row; gap: 0; padding: 10px 14px 14px; flex
       </span></h2>
       <div class="board">
         <div class="empty" id="empty">
-          <b>Drop firmware.bin + firmware.elf here</b>
+          <b>Drop firmware.bin + firmware.elf/.map/.zip here</b>
           <p>The .bin for flash address 0x0 boots right away. Its .elf adds setup() / loop() tracking and, for an
             Arduino 3.1.2 image, a local Wi-Fi network. Add a .flash saved earlier to boot with its settings.</p>
-          <p style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap"><button id="pick" class="small">Choose files…</button><button type="button" id="pickExampleMinesp" class="ex-btn" style="display:none">&#9654; Load Example: Minespclone</button></p>
+          <p style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap"><button id="pick" class="small">Choose files…</button><select id="pickExampleSelect" class="ex-btn" style="display:none;padding:4px 8px"></select><button type="button" id="pickExampleMinesp" class="ex-btn" style="display:none">&#9654; Load Example</button></p>
         </div>
         <div id="device"></div>
         <div class="chipbox nofw" id="chipbox"><svg id="chip" viewBox="0 0 360 372" role="img" aria-label="ESP-12F module with live pin states"></svg></div>
@@ -478,9 +479,9 @@ main { display: flex; flex-direction: row; gap: 0; padding: 10px 14px 14px; flex
     </section>
     <section class="card" id="profcard">
       <h2>Profilers (CPU / iCache) <span class="right">
-        <span id="symBadge" class="sym-badge" title="Loaded symbol count from .map or .elf">0 syms</span>
-        <button id="btnLoadMap" class="small" title="Import GNU ld .map or .elf file to resolve symbol names">.map/.elf…</button>
-        <input type="file" id="mapFileInput" accept=".map,.elf,.txt" hidden>
+        <span id="symBadge" class="sym-badge" title="Loaded symbol count from .map, .elf, or .zip">0 syms</span>
+        <button id="btnLoadMap" class="small" title="Import GNU ld .map, .elf, or .zip archive to resolve symbol names">.map/.elf…</button>
+        <input type="file" id="mapFileInput" accept=".map,.elf,.txt,.zip" hidden>
         <button id="btnClearMap" class="small" title="Clear loaded symbols" style="display:none">&times;</button>
         <button id="btnProfUnit" class="small" title="Toggle percentage vs raw count">%</button>
         <button id="btnProfReset" class="small" title="Reset profiler counters">Reset</button>
@@ -910,16 +911,107 @@ function stashRom(name, bytes) {
 
 const WASM_EXAMPLES = {
   minespclone: {
-    name: 'Minespclone (NonOS)',
+    name: 'Minespclone (nonos8266)',
     url: './examples/minespclone/minespclone_nonos.bin',
+    zipUrl: './examples/minespclone/minespclone_nonos.zip',
     filename: 'minespclone_nonos.bin',
     preset: {
-      st: { en: true, bus: 0, res: '128x128', rot: 0, dc: 5, cs: 4 },
+      st: { en: true, controller: 'st7735', bus: 0, res: '128x128', rot: 0, dc: 5, cs: 4 },
       ssd: { en: true, bus: 0, res: '128x64', col: 0, sda: 2, scl: 12 },
       kb: 'minespclone'
     }
+  },
+  minespclone_nosdk: {
+    name: 'Minespclone (nosdk8266)',
+    url: './examples/minespclone/minespclone_nosdk.bin',
+    zipUrl: './examples/minespclone/minespclone_nosdk.zip',
+    filename: 'minespclone_nosdk.bin',
+    preset: {
+      st: { en: true, controller: 'st7735', bus: 0, res: '128x128', rot: 0, dc: 5, cs: 4 },
+      ssd: { en: true, bus: 0, res: '128x64', col: 0, sda: 2, scl: 12 },
+      kb: 'minespclone'
+    }
+  },
+  tft_scroller: {
+    name: 'TFT Scroller (ILI9341)',
+    url: './examples/tft_scroller/tft_scroller_nosdk.bin',
+    zipUrl: './examples/tft_scroller/tft_scroller_nosdk.zip',
+    filename: 'tft_scroller_nosdk.bin',
+    preset: {
+      st: { en: true, controller: 'ili9341', bus: 0, res: '320x240', rot: 0, dc: 5, cs: 15 },
+      ssd: { en: false, bus: 0, res: '128x64', col: 0, sda: 2, scl: 12 },
+      kb: 'off'
+    }
   }
 };
+
+function populateExamplePickers(examples) {
+  if (!Array.isArray(examples) || !examples.length) return;
+  const opts = examples.map(x => `<option value="${esc(x.id)}">${esc(x.name)}${x.has_map || x.has_elf ? ' (+sym)' : ''}</option>`).join('');
+  for (const selId of ['exampleSelect', 'pickExampleSelect']) {
+    const sel = $(selId);
+    if (sel) {
+      sel.innerHTML = opts;
+      sel.style.display = 'inline-flex';
+      sel.onchange = () => {
+        const other = $(selId === 'exampleSelect' ? 'pickExampleSelect' : 'exampleSelect');
+        if (other && other.value !== sel.value) other.value = sel.value;
+      };
+    }
+  }
+  const getSelId = () => ($('exampleSelect') && $('exampleSelect').value) || examples[0].id;
+  if ($('btnLoadMinesp')) {
+    $('btnLoadMinesp').style.display = 'inline-flex';
+    $('btnLoadMinesp').onclick = () => loadExampleFirmware(getSelId());
+  }
+  if ($('pickExampleMinesp')) {
+    $('pickExampleMinesp').style.display = 'inline-flex';
+    $('pickExampleMinesp').onclick = () => loadExampleFirmware(($('pickExampleSelect') && $('pickExampleSelect').value) || getSelId());
+  }
+}
+
+async function extractZipEntries(ab) {
+  const u = new Uint8Array(ab);
+  const dv = new DataView(ab);
+  let eocd = -1;
+  for (let i = Math.max(0, u.length - 65557); i <= u.length - 22; i++) {
+    if (dv.getUint32(i, true) === 0x06054b50) eocd = i;
+  }
+  if (eocd < 0) throw new Error('Invalid ZIP archive');
+  const cdOff = dv.getUint32(eocd + 16, true);
+  const cdCount = dv.getUint16(eocd + 10, true);
+  const dec = new TextDecoder('utf-8');
+  const out = [];
+  let p = cdOff;
+  for (let i = 0; i < cdCount && p + 46 <= u.length; i++) {
+    if (dv.getUint32(p, true) !== 0x02014b50) break;
+    const method = dv.getUint16(p + 10, true);
+    const compSize = dv.getUint32(p + 20, true);
+    const nameLen = dv.getUint16(p + 28, true);
+    const extraLen = dv.getUint16(p + 30, true);
+    const cmtLen = dv.getUint16(p + 32, true);
+    const lfhOff = dv.getUint32(p + 42, true);
+    const name = dec.decode(u.subarray(p + 46, p + 46 + nameLen));
+    p += 46 + nameLen + extraLen + cmtLen;
+    if (name.endsWith('/') || lfhOff + 30 > u.length || dv.getUint32(lfhOff, true) !== 0x04034b50) continue;
+    const lNameLen = dv.getUint16(lfhOff + 26, true);
+    const lExtraLen = dv.getUint16(lfhOff + 28, true);
+    const dataStart = lfhOff + 30 + lNameLen + lExtraLen;
+    const slice = u.subarray(dataStart, dataStart + compSize);
+    let data = null;
+    if (method === 0) {
+      data = slice.slice().buffer;
+    } else if (method === 8 && typeof DecompressionStream !== 'undefined') {
+      const ds = new DecompressionStream('deflate-raw');
+      const w = ds.writable.getWriter();
+      w.write(slice);
+      w.close();
+      data = await new Response(ds.readable).arrayBuffer();
+    }
+    if (data) out.push({ name, data });
+  }
+  return out;
+}
 
 function wasmCall(type, payload, transfer) {
   if (!wasmWorker) return Promise.reject(new Error('WASM worker not initialized'));
@@ -963,15 +1055,19 @@ async function startWasmBackend() {
     $('stagepill').className = 'pill halted';
     return;
   }
-  try {
-    const head = await fetch(WASM_EXAMPLES.minespclone.url, { method: 'HEAD' });
-    if (head.ok) {
-      $('btnLoadMinesp').style.display = 'inline-flex';
-      $('pickExampleMinesp').style.display = 'inline-flex';
-      $('btnLoadMinesp').onclick = () => loadExampleFirmware('minespclone');
-      $('pickExampleMinesp').onclick = () => loadExampleFirmware('minespclone');
-    }
-  } catch (_) {}
+  const avail = [];
+  for (const [id, ex] of Object.entries(WASM_EXAMPLES)) {
+    try {
+      const head = await fetch(ex.url, { method: 'HEAD' });
+      if (!head.ok) continue;
+      let hasZip = false;
+      if (ex.zipUrl) {
+        try { hasZip = (await fetch(ex.zipUrl, { method: 'HEAD' })).ok; } catch (_) {}
+      }
+      avail.push({ id, name: ex.name, has_map: hasZip, has_elf: hasZip });
+    } catch (_) {}
+  }
+  populateExamplePickers(avail);
 }
 
 async function api(path, body, raw) {
@@ -1002,7 +1098,25 @@ async function api(path, body, raw) {
       const bytes = new Uint8Array(await r.arrayBuffer());
       stashRom(ex.filename, bytes);
       await wasmCall('boot', { bytes, name: ex.filename, flashBytes: null });
-      return { ok: true, id: body.id, name: ex.name, preset: ex.preset };
+      let hasMap = false;
+      if (ex.zipUrl) {
+        try {
+          const zr = await fetch(ex.zipUrl);
+          if (zr.ok) {
+            const entries = await extractZipEntries(await zr.arrayBuffer());
+            const mapEnt = entries.find(e => /\.map$/i.test(e.name));
+            const elfEnt = entries.find(e => /\.elf$/i.test(e.name));
+            if (mapEnt) {
+              const syms = finalizeSymbols(parseMapText(new TextDecoder('utf-8').decode(new Uint8Array(mapEnt.data))), mapEnt.name);
+              if (syms.length) { await syncSymbolsToBackend(syms, null); hasMap = true; }
+            } else if (elfEnt) {
+              const syms = finalizeSymbols(parseElfSymbols(elfEnt.data), elfEnt.name);
+              if (syms.length) { await syncSymbolsToBackend(syms, null); hasMap = true; }
+            }
+          }
+        } catch (_) {}
+      }
+      return { ok: true, id: body.id, name: ex.name, preset: ex.preset, wasm_has_map: hasMap };
     }
     throw new Error('Unsupported endpoint in WASM mode: ' + path);
   }
@@ -1018,10 +1132,28 @@ const cmd = c => api('/api/cmd', c).catch(e => toast(e.message));
 const SAVED_FLASH = /\.(flash|img|dump)$/i;     // a whole flash saved earlier, never the image itself
 async function upload(files) {
   files = [...files];
-  const mapFile = files.find(f => /\.map$/i.test(f.name));
-  const elf = files.find(f => /\.elf$/i.test(f.name));
+  const zipFile = files.find(f => /\.zip$/i.test(f.name));
+  let mapFile = files.find(f => /\.map$/i.test(f.name));
+  let elf = files.find(f => /\.elf$/i.test(f.name));
   const flash = files.find(f => SAVED_FLASH.test(f.name));
-  const bin = files.find(f => /\.bin$/i.test(f.name)) || files.find(f => !/\.(elf|map)$/i.test(f.name) && !SAVED_FLASH.test(f.name));
+  let bin = files.find(f => /\.bin$/i.test(f.name)) || files.find(f => !/\.(elf|map|zip)$/i.test(f.name) && !SAVED_FLASH.test(f.name));
+  if (zipFile && (!bin || (!mapFile && !elf))) {
+    try {
+      const entries = await extractZipEntries(await zipFile.arrayBuffer());
+      if (!bin) {
+        const bEnt = entries.find(e => /\.bin$/i.test(e.name));
+        if (bEnt) bin = new File([bEnt.data], bEnt.name.split('/').pop());
+      }
+      if (!mapFile) {
+        const mEnt = entries.find(e => /\.map$/i.test(e.name));
+        if (mEnt) mapFile = new File([mEnt.data], mEnt.name.split('/').pop());
+      }
+      if (!elf) {
+        const eEnt = entries.find(e => /\.elf$/i.test(e.name));
+        if (eEnt) elf = new File([eEnt.data], eEnt.name.split('/').pop());
+      }
+    } catch (e) { toast('ZIP extract failed: ' + (e.message || e)); return; }
+  }
   if (!bin && mapFile) {
     await loadSymbolFile(mapFile);
     return;
@@ -1030,7 +1162,7 @@ async function upload(files) {
     await loadSymbolFile(elf);
     return;
   }
-  if (!bin) { toast(flash ? 'Drop the saved flash together with the .bin it was saved with.' : 'Choose a .bin flash image starting at address 0x0 (or drop a .map/.elf for symbols).'); return; }
+  if (!bin) { toast(flash ? 'Drop the saved flash together with the .bin it was saved with.' : 'Choose a .bin flash image starting at address 0x0 (or drop a .map/.elf/.zip for symbols).'); return; }
   try {
     let elfSha = '', flashSha = '';
     let elfBuf = null;
@@ -1906,13 +2038,7 @@ async function initBackend() {
           if (S.profile) $('profile').value = S.profile.name;
           connect();
           fetch('/api/examples').then(er => er.json()).then(d => {
-            const hasMinesp = d && Array.isArray(d.examples) && d.examples.some(x => x.id === 'minespclone');
-            if (hasMinesp) {
-              $('btnLoadMinesp').style.display = 'inline-flex';
-              $('pickExampleMinesp').style.display = 'inline-flex';
-              $('btnLoadMinesp').onclick = () => loadExampleFirmware('minespclone');
-              $('pickExampleMinesp').onclick = () => loadExampleFirmware('minespclone');
-            }
+            if (d && Array.isArray(d.examples)) populateExamplePickers(d.examples);
           }).catch(() => {});
           return;
         }
@@ -2325,6 +2451,25 @@ async function loadSymbolFile(file) {
   try {
     const ab = await file.arrayBuffer();
     const u = new Uint8Array(ab);
+    if (/\.zip$/i.test(file.name) || (u.length >= 4 && u[0] === 0x50 && u[1] === 0x4b)) {
+      const entries = await extractZipEntries(ab);
+      const mapEnt = entries.find(e => /\.map$/i.test(e.name));
+      const elfEnt = entries.find(e => /\.elf$/i.test(e.name));
+      if (mapEnt) {
+        const syms = finalizeSymbols(parseMapText(new TextDecoder('utf-8').decode(new Uint8Array(mapEnt.data))), mapEnt.name);
+        if (syms.length) {
+          toast(`Loaded ${syms.length.toLocaleString()} symbols from ${file.name} (${mapEnt.name})`);
+          await syncSymbolsToBackend(syms, mapEnt.data);
+          return;
+        }
+      }
+      if (elfEnt) {
+        await loadSymbolsFromElfBuffer(elfEnt.data, elfEnt.name);
+        return;
+      }
+      toast('No .map or .elf found inside ' + file.name);
+      return;
+    }
     const isElf = u.length >= 4 && u[0] === 0x7f && u[1] === 0x45 && u[2] === 0x4c && u[3] === 0x46;
     const syms = finalizeSymbols(isElf ? parseElfSymbols(ab) : parseMapText(new TextDecoder('utf-8').decode(u)), file.name);
     if (!syms.length) { toast('No ESP8266 symbols found in ' + file.name); return; }
@@ -2736,6 +2881,10 @@ async function loadExampleFirmware(id) {
     if (r && r.preset) {
       if (r.preset.st) {
         $('stEn').checked = !!r.preset.st.en;
+        if ($('stCtrl') && r.preset.st.controller) {
+          $('stCtrl').value = r.preset.st.controller;
+          if ($('stCtrl').onchange) $('stCtrl').onchange();
+        }
         $('stBus').value = String(r.preset.st.bus);
         $('stRes').value = r.preset.st.res;
         $('stRot').value = String(r.preset.st.rot);
@@ -2756,6 +2905,20 @@ async function loadExampleFirmware(id) {
         $('serKbMode').value = r.preset.kb;
         $('serKbMode').dispatchEvent(new Event('change'));
       }
+    }
+    if (!WASM_MODE && r && r.has_map) {
+      try {
+        const mr = await fetch('/api/example_map?id=' + encodeURIComponent(id));
+        if (mr.ok) {
+          const syms = finalizeSymbols(parseMapText(await mr.text()), id + '.map');
+          if (syms.length) toast(`Loaded ${r.name || id} · ${syms.length.toLocaleString()} symbols`);
+          else toast('Loaded example: ' + (r.name || id));
+          return;
+        }
+      } catch (_) {}
+    } else if (WASM_MODE && r && r.wasm_has_map && symTable.length) {
+      toast(`Loaded ${r.name || id} · ${symTable.length.toLocaleString()} symbols`);
+      return;
     }
     toast('Loaded example: ' + (r.name || id));
   } catch (e) {

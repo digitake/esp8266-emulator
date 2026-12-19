@@ -64,10 +64,13 @@ $(WASM_SITE)/esp8266emu.js: $(SRC) $(HEADERS) gui/index.html gui/flasher.html gu
 	cp gui/wasm_worker.js $(WASM_SITE)/wasm_worker.js
 	cp gui/wasm_jit.js $(WASM_SITE)/wasm_jit.js
 	cp gui/esp32_worker.js $(WASM_SITE)/esp32_worker.js
-	@if [ -f examples/minespclone/minespclone_nonos.bin ]; then \
-		mkdir -p $(WASM_SITE)/examples/minespclone; \
-		cp examples/minespclone/minespclone_nonos.bin $(WASM_SITE)/examples/minespclone/minespclone_nonos.bin; \
-	fi
+	@for dir in minespclone tft_scroller; do \
+		if [ -d "examples/$$dir" ]; then \
+			mkdir -p "$(WASM_SITE)/examples/$$dir"; \
+			cp -f examples/$$dir/*.bin "$(WASM_SITE)/examples/$$dir/" 2>/dev/null || true; \
+			cp -f examples/$$dir/*.zip "$(WASM_SITE)/examples/$$dir/" 2>/dev/null || true; \
+		fi; \
+	done
 	touch $(WASM_SITE)/.nojekyll
 
 VKZ_WASM_FLAGS = -O2 -DNDEBUG -std=gnu11 -Isrc -sMODULARIZE=1 -sEXPORT_NAME=createVkz -sSINGLE_FILE=1 -sENVIRONMENT=web,worker,node \
