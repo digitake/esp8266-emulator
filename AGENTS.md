@@ -17,6 +17,8 @@ Read **`docs/MAP.md` first** to locate the exact file/symbol, then open only the
 8. **Hardware reference**: [pvvx/esp8266web](https://github.com/pvvx/esp8266web). Cite it when behavior is inferred.
 9. **CLI & telemetry sync (`src/main.c`)**: Document every new CLI flag in `usage_exit()` (`-h`/`--help`), keep `--tft-controller` synced with `TFT_CTRL_*`, and gate optional stdout telemetry behind `watch_*` (which default `false` in `--gui` mode).
 
+10. **Clock tree (`src/components/clock.c`)**: CPU and APB are separate (`E.cpu_khz`, `E.apb_khz`; ticks are 160 MHz, fractional via `E.tpc_fp`). PLL I2C writes (block 0x67 regs 1/2, via ROM i2c entries) and DPORT 0x14 bit 0 (CPU x2) change them. Table verified on hardware for 52/80/115/160/173/231/320 (hwtest14); 0xC8/0x11 and 0xC8/0xA1 pairs are inferred. Reset clock is 52 MHz (hardware); `--reset-clock 80` is only for images that expect the clock already set. SDK images program the PLL themselves. Peripherals must use `apb_to_ticks`/`cyc_to_ticks`, not `E.tpc`. FRC1/FRC2 interrupts are gated by DPORT `0x3FF00004` bits 1/2 (measured). Hardware-validation history, findings and open items: `docs/HARDWARE-VALIDATION.md`.
+
 ## Verify Before Finishing
 
 ```bash
@@ -27,6 +29,4 @@ python3 -m py_compile gui/server.py       # web server syntax
 node --input-type=module --check < gui/esp32_worker.js
 ```
 
-More detail (only read when needed): `docs/ARCHITECTURE.md`, `docs/TESTING.md`, `docs/NETWORKING.md`, `docs/USER-MANUAL.md`, `docs/BENCHMARKS.md`.
-
-9. **Clock tree (`src/components/clock.c`)**: CPU and APB are separate (`E.cpu_khz`, `E.apb_khz`; ticks are 160 MHz, fractional via `E.tpc_fp`). PLL I2C writes (block 0x67 regs 1/2, via ROM i2c entries) and DPORT 0x14 bit 0 (CPU x2) change them. Table verified on hardware for 52/80/115/160/173/231/320 (hwtest14); 0xC8/0x11 and 0xC8/0xA1 pairs are inferred. Reset clock is 52 MHz (hardware); `--reset-clock 80` is only for images that expect the clock already set. SDK images program the PLL themselves. Peripherals must use `apb_to_ticks`/`cyc_to_ticks`, not `E.tpc`.
+More detail (only read when needed): `docs/ARCHITECTURE.md`, `docs/TESTING.md`, `docs/NETWORKING.md`, `docs/USER-MANUAL.md`, `docs/BENCHMARKS.md`, `docs/HARDWARE-VALIDATION.md` (real-chip captures vs emulator, open items).
