@@ -480,7 +480,7 @@ static void body16(void)
 //   2 FRC1 (timer1, interrupt 9) with auto-reload, load 1000 counts /1 (12.5 us at 80 MHz APB): GPIO4 toggles on every interrupt, 8 times
 //   3 FRC1 one-shot (no reload) 1000 counts /16 (200 us): one pulse, then a wait that must show no second interrupt (a short blip on GPIO4 if one appears)
 //   4 FRC2 (interrupt 10) alarm: re-armed 4 times at count+2000 (25 us at 80 MHz), GPIO4 toggles on each
-// Phase 5 repeats phase 4 after also setting DPORT EDGE_INT_ENABLE bits 2..4. On a timeout GPIO4 then also carries the pending INTERRUPT word (16 bits MSB first, 10 us each).
+// Phases 5..7 repeat phase 4 with exactly one extra DPORT EDGE_INT_ENABLE bit (2, 3, 4). First capture of phase 4/5: FRC2 only reported with extra bits set (all of 2..4). On a timeout GPIO4 then also carries the pending INTERRUPT word (16 bits MSB first, 10 us each).
 // Every wait times out after 3 ms with 3 short GPIO4 pulses, so a timer that never reports shows up instead of hanging the image.
 // First real capture: phase 1 matched; phase 2 hung (FRC1 interrupt never visible) because DPORT EDGE_INT_ENABLE bit 1 was not set (added).
 #if TEST == 17
@@ -541,9 +541,9 @@ static void body17(void)
         if (rsr_interrupt() & (1u << 9)) { hi(SIG); delay_us(5); lo(SIG); }
     }
     REG(FRC1 + 0x08) = 0; delay_us(100);
-    for (int ph = 4; ph <= 5; ph++) {
+    for (int ph = 4; ph <= 7; ph++) {
         phase(ph);
-        if (ph == 5) REG(0x3FF00004) |= 0x1C;              // phase 5: also set the other DPORT EDGE_INT_ENABLE bits (2..4)
+        if (ph >= 5) REG(0x3FF00004) = (REG(0x3FF00004) & ~0x1Cu) | (1u << (ph - 3));   // phases 5, 6, 7: only DPORT EDGE_INT_ENABLE bit 2, 3, 4 (plus bit 1)
         REG(FRC2 + 0x08) = 0; REG(FRC2 + 0x00) = 0;
         intclear(1u << 10);
         REG(FRC2 + 0x08) = 0x80;
