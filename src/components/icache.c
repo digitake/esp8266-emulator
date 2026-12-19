@@ -52,7 +52,8 @@ static const uint8_t *icache_line(uint32_t a, int data)
     if (!IC.enabled) { icache_refused(a); return NULL; }
     uint32_t off = a - FLASHMAP_BASE, line = off >> 5, set = line & (ICACHE_SETS - 1), tag = line | 0x80000000u;
     for (unsigned w = 0; w < IC.ways; w++)
-        if (IC.tag[w][set] == tag) { IC.victim[set] = (uint8_t)(w ^ 1); ic_prof_hit(data); return icache_way(w) + set * ICACHE_LINE; }
+        // A hit leaves the replacement state alone (FIFO / alternate way); measured with hwtest10 + hwtest15.
+        if (IC.tag[w][set] == tag) { ic_prof_hit(data); return icache_way(w) + set * ICACHE_LINE; }
     uint32_t fo = E.flash_map_off + (off & ~(ICACHE_LINE - 1));
     if (!E.flash || fo >= E.flash_size) return NULL;
     unsigned w = IC.ways > 1 ? IC.victim[set] : 0;
@@ -70,7 +71,7 @@ static const uint8_t *icache_line(uint32_t a, int data)
         memset(dst + n, 0xFF, ICACHE_LINE - n);
     }
     IC.tag[w][set] = tag;
-    IC.victim[set] = (uint8_t)(w ^ 1);
+    IC.victim[set] = (uint8_t)(w ^ 1);         // next fill of this set goes to the other way
     IC.last_line = ~0u;                 // the refill may have evicted the CPU's fast-path line
     IC.misses++;
     if (data) IC.data_misses++;
