@@ -480,20 +480,36 @@ static void body16(void)
 //   2 FRC1 (timer1, interrupt 9) with auto-reload, load 1000 counts /1 (12.5 us at 80 MHz APB): GPIO4 toggles on every interrupt, 8 times
 //   3 FRC1 one-shot (no reload) 1000 counts /16 (200 us): one pulse, then a wait that must show no second interrupt (a short blip on GPIO4 if one appears)
 //   4 FRC2 (interrupt 10) alarm: re-armed 4 times at count+2000 (25 us at 80 MHz), GPIO4 toggles on each
+// Every wait times out after 3 ms with 3 short GPIO4 pulses, so a timer that never reports shows up instead of hanging the image.
+// First real capture: phase 1 matched; phase 2 hung (FRC1 interrupt never visible) because DPORT EDGE_INT_ENABLE bit 1 was not set (added).
 #if TEST == 17
 static inline uint32_t rsr_interrupt(void) { uint32_t v; __asm__ volatile("rsr %0, interrupt" : "=a"(v)); return v; }
 static inline void intclear(uint32_t m) { __asm__ volatile("wsr %0, intclear\n esync" :: "a"(m)); }
 static inline void set_ccompare0(uint32_t v) { __asm__ volatile("wsr %0, ccompare0\n esync" :: "a"(v)); }
+// Wait for interrupt bit(s) m in INTERRUPT, at most 'us' microseconds. On timeout GPIO4 gets 3 short pulses (the timer never reported) and 0 is returned.
+static int wait_int(uint32_t m, uint32_t us)
+{
+    uint32_t end = ccount() + us * cpu_mhz;
+    while (!(rsr_interrupt() & m)) {
+        if ((int32_t)(ccount() - end) >= 0) {
+            lo(SIG); delay_us(20);
+            for (int i = 0; i < 3; i++) { hi(SIG); delay_us(2); lo(SIG); delay_us(2); }
+            return 0;
+        }
+    }
+    return 1;
+}
 static void body17(void)
 {
     static const uint16_t us[4] = { 0, 10, 100, 1000 };
+    REG(0x3FF00004) |= 2;                                  // DPORT EDGE_INT_ENABLE: TM1_EDGE_INT_ENABLE (FRC1 interrupt reaches the core only with this bit set)
     phase(1);
     for (int k = 0; k < 4; k++) for (int r = 0; r < 3; r++) {
         intclear(1u << 6);
         uint32_t t = ccount() + (k ? us[k] * cpu_mhz : 40);
         set_ccompare0(t);
         hi(SIG);
-        while (!(rsr_interrupt() & (1u << 6))) {}
+        wait_int(1u << 6, 3000);
         lo(SIG);
         intclear(1u << 6);
         delay_us(50);
@@ -503,7 +519,7 @@ static void body17(void)
     intclear(1u << 9);
     REG(FRC1 + 0x08) = 0x80 | 0x40;                       // enable, auto reload, /1, edge
     for (int i = 0; i < 8; i++) {
-        while (!(rsr_interrupt() & (1u << 9))) {}
+        if (!wait_int(1u << 9, 3000)) break;
         intclear(1u << 9); REG(FRC1 + 0x0C) = 1;
         if (i & 1) lo(SIG); else hi(SIG);
     }
@@ -513,11 +529,12 @@ static void body17(void)
     intclear(1u << 9); REG(FRC1 + 0x0C) = 1;
     REG(FRC1 + 0x08) = 0x80 | (1 << 2);                   // enable, one-shot, /16
     hi(SIG);
-    while (!(rsr_interrupt() & (1u << 9))) {}
-    lo(SIG);
-    intclear(1u << 9); REG(FRC1 + 0x0C) = 1;
-    delay_us(1000);
-    if (rsr_interrupt() & (1u << 9)) { hi(SIG); delay_us(5); lo(SIG); }
+    if (wait_int(1u << 9, 3000)) {
+        lo(SIG);
+        intclear(1u << 9); REG(FRC1 + 0x0C) = 1;
+        delay_us(1000);
+        if (rsr_interrupt() & (1u << 9)) { hi(SIG); delay_us(5); lo(SIG); }
+    }
     REG(FRC1 + 0x08) = 0; delay_us(100);
     phase(4);
     REG(FRC2 + 0x08) = 0; REG(FRC2 + 0x00) = 0;
@@ -527,7 +544,7 @@ static void body17(void)
         intclear(1u << 10); REG(FRC2 + 0x0C) = 1;
         REG(FRC2 + 0x10) = REG(FRC2 + 0x04) + 2000;       // alarm 2000 counts (25 us at 80 MHz) from now
         hi(SIG);
-        while (!(rsr_interrupt() & (1u << 10))) {}
+        if (!wait_int(1u << 10, 3000)) break;
         lo(SIG);
         delay_us(50);
     }
