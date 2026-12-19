@@ -37,7 +37,7 @@ the nosdk8266 table (52, 80, 115, 160, 173, 231, 320 MHz; 189 and 346 are left o
 reset, and it starts over (the round counter lives in RTC user memory, so a power cycle restarts at round 0). Clock step i (1-based table index:
 1 = 52, 2 = 80, 3 = 115, 4 = 160, 5 = 173, 6 = 231, 7 = 320) is announced by i pulses on GPIO5, 200 us wide in the safe rounds and 500 us wide in the ramp.
 Every frame still has the 1 ms calibration pulse. Peripheral clock assumed per step is from the nosdk8266 README (115 -> APB 115, 173 -> 173, 231 -> 115,
-320 -> 80; Minespclone's own table uses 160 for 320), so a wrong UART/SPI timing at a step shows which assumption is off. If the board hangs at a step
+320 -> 160, measured with hwtest14: the README said 80 but sigma-delta bit times show APB 160 at the 320 MHz setting), so a wrong UART/SPI timing at a step shows which assumption is off. If the board hangs at a step
 (nosdk8266 says 173+ MHz may need a >0.2 s power-off to boot), power-cycle it; the last announced step is the one that failed.
 
 Notes

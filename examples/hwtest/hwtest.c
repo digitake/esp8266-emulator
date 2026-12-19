@@ -54,7 +54,7 @@ static void pin_gpio_out(int pin) { pin_func(pin, (pin == 0 || pin == 2 || pin =
 // 52 is only valid straight after reset (PLL untouched). 115/173/231/320 are the README's overclock settings.
 static const struct { uint16_t cpu, apb; uint8_t reg1, reg2, x2; } clocks[] = {
     {  52,  52, 0x00, 0x00, 0 }, {  80,  80, 0x88, 0x91, 0 }, { 115, 115, 0x88, 0x11, 0 }, { 160,  80, 0x88, 0x91, 1 },
-    { 173, 173, 0x88, 0xA1, 0 }, { 231, 115, 0x88, 0x11, 1 }, { 320,  80, 0xC8, 0x91, 1 },
+    { 173, 173, 0x88, 0xA1, 0 }, { 231, 115, 0x88, 0x11, 1 }, { 320, 160, 0xC8, 0x91, 1 },
 };
 static void set_clock_idx(int i)
 {
@@ -497,6 +497,7 @@ void __attribute__((section(".entry"), noreturn)) entry(void)
             RUN(1); RUN(2); RUN(3); RUN(4); RUN(5); RUN(6);
             delay_ms(20);
         }
+        set_clock_idx(1); delay_ms(1);                    // PLL/x2 state survives a software reset: go back to 80 MHz first, or the next boot hangs at the old clock
         software_reset();
 #elif TEST == 14
         for (int j = 0; j < 7; j++) {
@@ -510,6 +511,7 @@ void __attribute__((section(".entry"), noreturn)) entry(void)
             lo(SYNC);
             delay_ms(20);
         }
+        set_clock_idx(1); delay_ms(1);                    // PLL/x2 state survives a software reset: go back to 80 MHz first, or the next boot hangs at the old clock
         software_reset();
 #elif TEST == 7
         // clock sweep: 52 MHz (reset state), 80, 160 MHz (valid, non-overclocked PLL settings of cnlohr/nosdk8266); the whole
@@ -522,6 +524,7 @@ void __attribute__((section(".entry"), noreturn)) entry(void)
             RUN(1); RUN(2); RUN(3); RUN(4); RUN(5); RUN(6);
             delay_ms(20);
         }
+        set_clock_idx(1); delay_ms(1);                    // PLL/x2 state survives a software reset: go back to 80 MHz first, or the next boot hangs at the old clock
         software_reset();                                 // back to the 52 MHz reset state
 #elif TEST == 0
         // all tests in one image: test k is announced by k short (20 us) pulses on GPIO5, then the usual calibration frame
