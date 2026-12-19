@@ -11,7 +11,7 @@ every name resolves to this host and nothing leaves it. --net-profile binds a fi
 
 stdlib only (python3 >= 3.8). Runs where esp8266emu runs (WSL/Linux).
 """
-import argparse, glob, hashlib, http.server, ipaddress, json, math, os, queue, re, signal, socket, socketserver
+import argparse, glob, hashlib, http.server, ipaddress, json, math, os, queue, re, shutil, signal, socket, socketserver
 import subprocess, sys, tempfile, threading, time, urllib.parse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -587,6 +587,102 @@ def find_example(ex_id):
     return None, None
 
 
+def find_sigrok_cli():
+    """Locate sigrok-cli on PATH or standard OS install locations."""
+    found = shutil.which('sigrok-cli')
+    if found:
+        return found
+    candidates = [
+        '/usr/bin/sigrok-cli', '/usr/local/bin/sigrok-cli', '/opt/homebrew/bin/sigrok-cli',
+        r'C:\Program Files\sigrok\sigrok-cli\sigrok-cli.exe',
+        r'C:\Program Files (x86)\sigrok\sigrok-cli\sigrok-cli.exe',
+        r'C:\Program Files\sigrok\PulseView\sigrok-cli.exe',
+    ]
+    for p in candidates:
+        if os.path.isfile(p):
+            return p
+    return None
+
+
+def fx2lafw_firmware_dirs():
+    dirs = [
+        os.path.join(CHIP, 'firmware'),
+        os.path.join(HERE, 'firmware'),
+        '/usr/share/sigrok-firmware',
+        '/usr/local/share/sigrok-firmware',
+        '/opt/homebrew/share/sigrok-firmware',
+        r'C:\Program Files\sigrok\PulseView\share\sigrok-firmware',
+        r'C:\Program Files\sigrok\sigrok-cli\share\sigrok-firmware',
+        r'C:\Program Files (x86)\sigrok\PulseView\share\sigrok-firmware',
+    ]
+    return [d for d in dirs if os.path.isdir(d)]
+
+
+def find_fx2lafw_firmware(name):
+    if not re.fullmatch(r'fx2lafw-[a-z0-9-]+\.(fw|ihx)', name or ''):
+        return None
+    for d in fx2lafw_firmware_dirs():
+        p = os.path.join(d, name)
+        if os.path.isfile(p) and os.path.getsize(p) <= 65536:
+            return p
+    return None
+
+
+def list_fx2lafw_firmwares():
+    found = set()
+    for d in fx2lafw_firmware_dirs():
+        try:
+            for fn in os.listdir(d):
+                if re.fullmatch(r'fx2lafw-[a-z0-9-]+\.(fw|ihx)', fn):
+                    found.add(fn)
+        except OSError:
+            pass
+    return sorted(found)
+
+
+def sigrok_scan(cli_path):
+    """Run sigrok-cli --scan and return parsed device list."""
+    proc = subprocess.run([cli_path, '--scan'], capture_output=True, text=True, timeout=10)
+    devices = []
+    for line in (proc.stdout or '').splitlines():
+        line = line.strip()
+        if not line or line.lower().startswith('the following devices'):
+            continue
+        m = re.match(r'^([^\s-]+)\s*-\s*(.+)$', line)
+        if m:
+            driver, desc = m.group(1), m.group(2).strip()
+            if driver == 'demo':
+                continue
+            ch_m = re.search(r'with\s+(\d+)\s+channels?:\s*(.+)$', desc)
+            channels = ch_m.group(2).strip().split() if ch_m else []
+            devices.append({'driver': driver, 'desc': desc, 'channels': channels})
+    return devices
+
+
+def sigrok_capture(cli_path, driver, rate, samples, trigger=''):
+    if not re.fullmatch(r'[A-Za-z0-9_.:=-]{1,96}', driver or ''):
+        raise ValueError('invalid sigrok driver')
+    rate = int(rate)
+    samples = int(samples)
+    if rate < 1 or rate > 100_000_000:
+        raise ValueError('sample rate out of range')
+    if samples < 1 or samples > 32_000_000:
+        raise ValueError('sample count out of range (max 32M)')
+    cmd = [cli_path, '-d', driver, '--config', 'samplerate=%d' % rate,
+           '--samples', str(samples), '-O', 'binary']
+    trig = (trigger or '').strip()
+    if trig:
+        if not re.fullmatch(r'[A-Za-z0-9_=,rfe01]{1,64}', trig):
+            raise ValueError('invalid trigger specification')
+        cmd += ['-t', trig]
+    timeout = max(20.0, min(90.0, samples / max(1, rate) + 20.0))
+    proc = subprocess.run(cmd, capture_output=True, timeout=timeout)
+    if proc.returncode != 0:
+        err = (proc.stderr or b'').decode('utf-8', 'replace').strip() or ('sigrok-cli exited %d' % proc.returncode)
+        raise RuntimeError(err)
+    return proc.stdout
+
+
 def make_handler(hub, emu, port, workdir):
     page = os.path.join(HERE, 'index.html')
     allowed_hosts = {'127.0.0.1:%d' % port, 'localhost:%d' % port}
@@ -682,6 +778,32 @@ def make_handler(hub, emu, port, workdir):
                 self._json(200, {'examples': list_examples()})
             elif path == '/api/flash':
                 self._download_flash(urllib.parse.parse_qs(u.query).get('sha', [''])[0])
+            elif path == '/api/sigrok/status':
+                cli = find_sigrok_cli()
+                qs = urllib.parse.parse_qs(u.query)
+                do_scan = qs.get('scan', ['0'])[0] == '1'
+                devices, err = [], None
+                if cli and do_scan:
+                    try:
+                        devices = sigrok_scan(cli)
+                    except (OSError, subprocess.SubprocessError) as e:
+                        err = str(e)
+                self._json(200, {
+                    'available': bool(cli),
+                    'cli': cli,
+                    'devices': devices,
+                    'firmwares': list_fx2lafw_firmwares(),
+                    'error': err,
+                })
+            elif path.startswith('/api/fx2lafw/'):
+                fn = path[len('/api/fx2lafw/'):]
+                p = find_fx2lafw_firmware(fn)
+                if not p:
+                    self._json(404, {'error': 'firmware not found locally'})
+                    return
+                with open(p, 'rb') as f:
+                    data = f.read()
+                self._send(200, data, 'application/octet-stream', [('Cross-Origin-Resource-Policy', 'same-origin')])
             else:
                 self._send(404, b'not found\n', 'text/plain')
 
@@ -862,6 +984,31 @@ def make_handler(hub, emu, port, workdir):
                     self._json(400, {'error': 'invalid command fields'})
                     return
                 self._json(200, {'ok': ok})
+            elif u.path == '/api/sigrok/capture':
+                cli = find_sigrok_cli()
+                if not cli:
+                    self._json(503, {'error': 'sigrok-cli is not installed on this machine'})
+                    return
+                try:
+                    req = json.loads(body or b'{}')
+                except ValueError:
+                    self._json(400, {'error': 'bad json'})
+                    return
+                driver = str(req.get('driver', 'fx2lafw'))
+                rate = int(req.get('rate', 1000000))
+                samples = int(req.get('samples', 1000000))
+                trigger = str(req.get('trigger', ''))
+                try:
+                    raw = sigrok_capture(cli, driver, rate, samples, trigger)
+                except ValueError as e:
+                    self._json(400, {'error': str(e)})
+                    return
+                except (OSError, RuntimeError, subprocess.SubprocessError) as e:
+                    self._json(500, {'error': str(e)})
+                    return
+                self._send(200, raw, 'application/octet-stream',
+                           [('X-Sample-Rate', str(rate)),
+                            ('Cross-Origin-Resource-Policy', 'same-origin')])
             else:
                 self._json(404, {'error': 'not found'})
 

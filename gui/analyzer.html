@@ -11,6 +11,7 @@
   --mono: ui-monospace, "Cascadia Mono", "JetBrains Mono", Consolas, monospace;
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, "Segoe UI", Roboto, sans-serif; }
 button, select, input { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 3px 9px; }
 button { cursor: pointer; }
@@ -28,7 +29,13 @@ main { display: flex; height: calc(100% - 46px); min-height: 0; }
 #view { flex: 1; min-width: 0; overflow: auto; padding: 10px; }
 h3 { margin: 12px 0 6px; font-size: 11px; letter-spacing: .8px; text-transform: uppercase; color: var(--dim); }
 h3:first-child { margin-top: 0; }
-.chrow { display: flex; align-items: center; gap: 5px; margin-bottom: 3px; }
+.chrow { display: flex; align-items: center; gap: 5px; margin-bottom: 3px; padding: 2px 3px; border-radius: 5px; border: 1px solid transparent; transition: background .1s; }
+.chrow.dragging { opacity: .45; background: var(--panel2); border-color: var(--blue); }
+.chrow.drop-above { border-top: 2px solid var(--blue); }
+.chrow.drop-below { border-bottom: 2px solid var(--blue); }
+.chrow .grip { cursor: grab; color: var(--dim); font-size: 13px; line-height: 1; padding: 0 2px; user-select: none; touch-action: none; }
+.chrow .grip:hover { color: var(--text); }
+.chrow .grip:active { cursor: grabbing; }
 .chrow input[type=text] { flex: 1; width: auto; min-width: 0; }
 .chrow input[type=color] { width: 22px; height: 20px; padding: 0; border: 0; background: none; }
 .chrow .n { font: 10.5px var(--mono); color: var(--dim); min-width: 44px; text-align: right; }
@@ -39,8 +46,22 @@ h3:first-child { margin-top: 0; }
 .dec .out { margin-top: 6px; font: 11px/1.4 var(--mono); color: var(--text); max-height: 110px; overflow: auto; white-space: pre-wrap; word-break: break-all; background: #0b0d11; border-radius: 6px; padding: 4px 6px; }
 .dec .out:empty { display: none; }
 #plotwrap { position: relative; }
-canvas { width: 100%; display: block; background: #0b0d11; border-radius: 8px; user-select: none; cursor: crosshair; }
-canvas.pan { cursor: grabbing; }
+canvas { width: 100%; display: block; background: #0b0d11; border-radius: 8px; user-select: none; cursor: crosshair; touch-action: none; }
+canvas.pan { cursor: grabbing !important; }
+canvas.resizing { cursor: ns-resize !important; }
+canvas.reordering { cursor: grabbing !important; }
+#inlineRename { position: absolute; display: none; z-index: 30; font: 600 11px var(--mono); padding: 1px 4px; background: #161920; color: var(--text); border: 1px solid var(--blue); border-radius: 4px; outline: none; }
+#hwPanel { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); padding: 10px 12px; margin-bottom: 10px; }
+#hwPanel .hw-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 6px; }
+#hwPanel .hw-row:last-child { margin-bottom: 0; }
+#hwPanel .hw-badge { font: 11.5px var(--mono); padding: 2px 8px; border-radius: 99px; background: var(--panel2); border: 1px solid var(--line); color: var(--muted); }
+#hwPanel .hw-badge.ok { border-color: rgba(57,217,138,.45); color: var(--green); }
+#hwPanel .hw-badge.warn { border-color: rgba(255,181,71,.45); color: var(--amber); }
+#hwPanel .hw-badge.err { border-color: rgba(255,100,100,.45); color: var(--red); }
+#hwPanel .hw-prog { font: 11.5px var(--mono); color: var(--blue); }
+#hwPanel details { margin-top: 6px; font-size: 11.5px; color: var(--dim); }
+#hwPanel details summary { cursor: pointer; color: var(--muted); }
+#hwPanel details code { font-family: var(--mono); color: var(--text); background: #0b0d11; padding: 1px 4px; border-radius: 4px; }
 .bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; }
 #readout { font: 12px/1.5 var(--mono); color: var(--muted); margin-top: 8px; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 2px 14px; }
 #readout b { color: var(--text); font-weight: 500; }
@@ -61,6 +82,7 @@ canvas.pan { cursor: grabbing; }
   <button id="openBtn" title="VKZ1/VKZ2 (.vkz), VCD, CSV (Saleae digital export, emulator export), RAW 8-bit (.bin)">Open capture&hellip;</button>
   <input type="file" id="file" accept=".vkz,.vcd,.csv,.txt,.bin,.raw" hidden>
   <button id="emuBtn" title="Open the capture last sent from the emulator's Signals panel">From emulator</button>
+  <button id="hwBtn" title="Connect to a real Saleae 8-ch 24 MHz (FX2LP / fx2lafw) USB logic analyzer via WebUSB or local sigrok-cli">&#9889; Hardware LA</button>
   <button id="demoBtn" title="Synthetic capture: UART, SPI and I2C">Demo</button>
   <label class="lbl" title="Used by CSV without a time column and by RAW .bin (1 byte = 8 channels per sample)">Sample rate
     <input type="number" id="rate" value="1000000" min="1"> Hz</label>
@@ -71,7 +93,11 @@ canvas.pan { cursor: grabbing; }
   <div id="side">
     <h3>Channels</h3>
     <div id="chlist"><div class="hint">No capture loaded.</div></div>
-    <div class="bar" style="margin-top:6px"><button id="chAll" class="small">all</button><button id="chNone" class="small">none</button></div>
+    <div class="bar" style="margin-top:6px">
+      <button id="chAll" class="small">all</button>
+      <button id="chNone" class="small">none</button>
+      <button id="chResetH" class="small" title="Reset all channel row heights to default">reset heights</button>
+    </div>
     <h3>Protocol decoders</h3>
     <div class="bar">
       <button data-add="uart" class="small">+ UART</button>
@@ -80,9 +106,100 @@ canvas.pan { cursor: grabbing; }
     </div>
     <div id="declist"></div>
     <h3>Help</h3>
-    <div class="hint">Wheel: zoom at the pointer. Drag: pan. Click: cursor A. Shift-click (or right-click): cursor B. Cursors snap to the nearest edge of the clicked channel. Keys: F fit, S zoom to A-B, arrows pan, +/- zoom, Esc clears cursors. Drop a file anywhere to open it.</div>
+    <div class="hint">Two-finger horizontal swipe (or Shift+wheel): pan with momentum. Wheel / pinch: zoom at pointer. Drag plot: pan with momentum. Drag bottom border of a channel: resize height (double-click to reset). Drag left label or &#8942;&#8942; handle: reorder channels. Double-click label (or edit in sidebar): rename. Click: cursor A. Shift/right-click: cursor B. Keys: F fit, S zoom to A-B, arrows pan, +/- zoom, Esc clears cursors. Drop a file anywhere to open it.</div>
   </div>
   <div id="view">
+    <div id="hwPanel" hidden>
+      <div class="hw-row">
+        <b>Hardware Capture (Saleae 8-ch / FX2LP)</b>
+        <label class="lbl">Backend
+          <select id="hwBackend">
+            <option value="webusb">WebUSB (fx2lafw)</option>
+            <option value="sigrok">Local sigrok-cli</option>
+          </select>
+        </label>
+        <span id="hwStatus" class="hw-badge">Not connected</span>
+        <span class="spacer"></span>
+        <button id="hwClose" class="small" title="Hide hardware panel">&times;</button>
+      </div>
+      <div class="hw-row" id="hwUsbRow">
+        <button id="hwConnect">Connect USB&hellip;</button>
+        <button id="hwDisconnect" hidden>Disconnect</button>
+        <label class="lbl" title="Show all USB devices if your clone uses an unlisted VID/PID"><input type="checkbox" id="hwAnyUsb"> any USB</label>
+        <span id="hwFwWrap" hidden>
+          <button id="hwLoadFw" title="Load fx2lafw-*.fw or .ihx (cached in browser IndexedDB for next time)">Load fx2lafw .fw/.ihx&hellip;</button>
+          <input type="file" id="hwFwFile" accept=".fw,.ihx,.hex,.bin" hidden>
+        </span>
+        <span id="hwFwNote" class="hint"></span>
+      </div>
+      <div class="hw-row" id="hwSigrokRow" hidden>
+        <button id="hwScanSigrok">Scan devices</button>
+        <select id="hwSigrokDev" style="min-width:220px"><option value="fx2lafw">fx2lafw (default)</option></select>
+        <span id="hwSigrokNote" class="hint"></span>
+      </div>
+      <div class="hw-row">
+        <label class="lbl">Rate
+          <select id="hwRate">
+            <option value="20000">20 kHz</option>
+            <option value="25000">25 kHz</option>
+            <option value="50000">50 kHz</option>
+            <option value="100000">100 kHz</option>
+            <option value="200000">200 kHz</option>
+            <option value="250000">250 kHz</option>
+            <option value="500000">500 kHz</option>
+            <option value="1000000">1 MHz</option>
+            <option value="2000000">2 MHz</option>
+            <option value="3000000">3 MHz</option>
+            <option value="4000000" selected>4 MHz</option>
+            <option value="6000000">6 MHz</option>
+            <option value="8000000">8 MHz</option>
+            <option value="12000000">12 MHz</option>
+            <option value="16000000">16 MHz</option>
+            <option value="24000000">24 MHz</option>
+          </select>
+        </label>
+        <label class="lbl">Samples
+          <select id="hwSamples">
+            <option value="100000">100k</option>
+            <option value="250000">250k</option>
+            <option value="500000">500k</option>
+            <option value="1000000" selected>1M</option>
+            <option value="2000000">2M</option>
+            <option value="4000000">4M</option>
+            <option value="8000000">8M</option>
+            <option value="16000000">16M</option>
+          </select>
+        </label>
+        <span id="hwDur" class="hint"></span>
+        <label class="lbl">Trigger
+          <select id="hwTrigCh">
+            <option value="-1">None (immediate)</option>
+            <option value="0">D0</option><option value="1">D1</option><option value="2">D2</option><option value="3">D3</option>
+            <option value="4">D4</option><option value="5">D5</option><option value="6">D6</option><option value="7">D7</option>
+          </select>
+        </label>
+        <select id="hwTrigType" title="Trigger condition">
+          <option value="r">Rising &uarr;</option>
+          <option value="f">Falling &darr;</option>
+          <option value="e">Any edge &#8597;</option>
+          <option value="1">High (1)</option>
+          <option value="0">Low (0)</option>
+        </select>
+        <button id="hwStart" style="border-color:var(--green);color:var(--green)">&#9679; Capture</button>
+        <button id="hwStop" hidden style="border-color:var(--red);color:var(--red)">&#9632; Stop</button>
+        <span id="hwProg" class="hw-prog"></span>
+      </div>
+      <details>
+        <summary>Setup notes (Windows WinUSB / Linux udev / fx2lafw firmware)</summary>
+        <div style="margin-top:4px;line-height:1.55">
+          &bull; <b>WebUSB</b> works directly in Chrome/Edge (even on GitHub Pages) with Saleae Logic 8-ch clones (<code>0925:3881</code>), Cypress FX2 (<code>04B4:8613</code>), sigrok FX2 (<code>1D50:608C</code>), and USBee AX/SX/ZX clones.<br>
+          &bull; <b>Windows:</b> install the <b>WinUSB</b> driver for the device using Zadig (the same driver PulseView/sigrok uses).<br>
+          &bull; <b>Linux:</b> add a udev rule, e.g. <code>SUBSYSTEM=="usb", ATTR{idVendor}=="0925", ATTR{idProduct}=="3881", MODE="0666"</code>, then replug.<br>
+          &bull; <b>Firmware:</b> fresh FX2LP boards boot without firmware in RAM. If running <code>gui/server.py</code> locally with PulseView/sigrok installed, the page auto-loads <code>fx2lafw-*.fw</code>; otherwise pick it once from PulseView's <code>share/sigrok-firmware/</code> folder (cached in IndexedDB).<br>
+          &bull; <b>Local sigrok-cli:</b> when served via <code>python3 gui/server.py</code> with <code>sigrok-cli</code> installed, switch Backend to <b>Local sigrok-cli</b> to capture without WebUSB.
+        </div>
+      </details>
+    </div>
     <div class="bar">
       <button id="zIn" class="small">+</button><button id="zOut" class="small">&minus;</button>
       <button id="fit" class="small">Fit</button><button id="zSel" class="small" title="Zoom to the span between cursors A and B">A-B</button>
@@ -93,8 +210,8 @@ canvas.pan { cursor: grabbing; }
       <span class="spacer"></span>
       <span id="span" class="lbl"></span>
     </div>
-    <div id="empty">Drop a capture here, or press <b>Open capture&hellip;</b>.<br><span class="hint">Accepts VKZ1/VKZ2, VCD, Saleae / emulator CSV and RAW 8-bit .bin. Use Demo to try the decoders.</span></div>
-    <div id="plotwrap" hidden><canvas id="cv"></canvas></div>
+    <div id="empty">Drop a capture here, press <b>Open capture&hellip;</b>, or connect a <b>&#9889; Hardware LA</b>.<br><span class="hint">Accepts VKZ1/VKZ2, VCD, Saleae / emulator CSV, RAW 8-bit .bin, or live Saleae/FX2LP WebUSB &amp; sigrok-cli capture. Use Demo to try the decoders.</span></div>
+    <div id="plotwrap" hidden><canvas id="cv"></canvas><input id="inlineRename" type="text" maxlength="24"></div>
     <div id="info"></div>
     <div id="readout"></div>
   </div>
@@ -106,10 +223,10 @@ canvas.pan { cursor: grabbing; }
 'use strict';
 const $ = id => document.getElementById(id);
 const HUES = ['#5aa8ff', '#39d98a', '#ffb547', '#b18cff', '#4fd1e0', '#ff7ab6', '#ff8c42', '#b5e853', '#f7d96b', '#7fd8b0', '#d49cff', '#9aa5ce'];
-const ROW = 32, AXIS = 22, LBL = 92, LANE = 22;
+const ROW = 32, ROW_MIN = 18, ROW_MAX = 200, AXIS = 22, LBL = 104, LANE = 22;
 
 // ---------------------------------------------------------------- capture model
-// cap = { chs: [{ name, color, init: 0|1, t: Float64Array of edge times in seconds (each edge toggles the level), show }], t0, t1 }
+// cap = { chs: [{ name, color, h, init: 0|1, t: Float64Array of edge times in seconds (each edge toggles the level), show }], t0, t1 }
 let cap = null;
 const view = { a: 0, b: 1 };            // visible time window, seconds
 const cur = { A: null, B: null };
@@ -130,7 +247,11 @@ function bsearchGE(a, t) {              // first index with a[i] >= t
 const levelAt = (ch, t) => ch.init ^ (bsearchGT(ch.t, t) & 1);
 
 function finish(chs, t0, t1) {
-  chs.forEach((c, i) => { c.color = c.color || HUES[i % HUES.length]; c.show = c.show !== false; });
+  chs.forEach((c, i) => {
+    c.color = c.color || HUES[i % HUES.length];
+    c.show = c.show !== false;
+    c.h = Math.max(ROW_MIN, Math.min(ROW_MAX, Math.round(c.h || ROW)));
+  });
   let lo = Infinity, hi = -Infinity;
   for (const c of chs) if (c.t.length) { lo = Math.min(lo, c.t[0]); hi = Math.max(hi, c.t[c.t.length - 1]); }
   if (t0 == null) t0 = isFinite(lo) ? lo : 0;
@@ -253,7 +374,24 @@ async function loadFile(file) {
   setCapture(c, name);
 }
 
-function setCapture(c, name) {
+function setCapture(c, name, opts) {
+  stopMomentum();
+  closeInlineRename(false);
+  if (opts && opts.preserveMeta && cap && cap.chs.length === c.chs.length) {
+    // Keep user's channel order, names, colors, visibility, and heights across repeated HW captures
+    const oldById = new Map();
+    cap.chs.forEach((ch, idx) => oldById.set(ch.hwBit != null ? ch.hwBit : idx, { ch, order: idx }));
+    const next = new Array(c.chs.length);
+    c.chs.forEach((ch, idx) => {
+      const bit = ch.hwBit != null ? ch.hwBit : idx;
+      const prev = oldById.get(bit);
+      if (prev) {
+        ch.name = prev.ch.name; ch.color = prev.ch.color; ch.show = prev.ch.show; ch.h = prev.ch.h;
+        next[prev.order] = ch;
+      } else next[idx] = ch;
+    });
+    if (next.every(Boolean)) c.chs = next;
+  }
   cap = c; cap.name = name; cur.A = cur.B = null;
   const pad = (c.t1 - c.t0) * 0.01; view.a = c.t0 - pad; view.b = c.t1 + pad;
   decoders.forEach(d => d.ann = null);
@@ -276,23 +414,89 @@ const fmtHz = f => f >= 1e6 ? (f / 1e6).toPrecision(4) + ' MHz' : f >= 1e3 ? (f 
 const hex = (v, n) => '0x' + v.toString(16).toUpperCase().padStart(n || 2, '0');
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-// ---------------------------------------------------------------- channel list
+// ---------------------------------------------------------------- channel list & reorder
+function moveChannel(fromIdx, toIdx) {
+  if (!cap) return false;
+  const n = cap.chs.length;
+  if (fromIdx < 0 || fromIdx >= n || toIdx < 0 || toIdx >= n || fromIdx === toIdx) return false;
+  const before = cap.chs.slice();
+  const [moved] = cap.chs.splice(fromIdx, 1);
+  cap.chs.splice(toIdx, 0, moved);
+  // Remap decoder channel indices so decoders remain bound to the same logical channels
+  for (const d of decoders) {
+    const def = DEFS[d.type];
+    for (const [k, , kind] of def.fields) {
+      if ((kind === 'ch' || kind === 'ch?') && d.cfg[k] >= 0 && d.cfg[k] < before.length) {
+        d.cfg[k] = cap.chs.indexOf(before[d.cfg[k]]);
+      }
+    }
+  }
+  renderChannels(); renderDecoders(true); draw();
+  return true;
+}
+
+let sideDrag = null;
 function renderChannels() {
   const box = $('chlist'); box.innerHTML = '';
   if (!cap) { box.innerHTML = '<div class="hint">No capture loaded.</div>'; return; }
   cap.chs.forEach((c, i) => {
-    const r = document.createElement('div'); r.className = 'chrow';
-    r.innerHTML = '<input type="checkbox"><input type="color"><input type="text" maxlength="24"><span class="n"></span>';
-    const [cb, col, nm, n] = r.children;
+    const r = document.createElement('div'); r.className = 'chrow'; r.dataset.idx = i;
+    r.innerHTML = '<span class="grip" title="Drag to reorder">&#8942;&#8942;</span><input type="checkbox"><input type="color"><input type="text" maxlength="24"><span class="n"></span>';
+    const [grip, cb, col, nm, n] = r.children;
     cb.checked = c.show; col.value = c.color; nm.value = c.name; n.textContent = c.t.length.toLocaleString();
     cb.onchange = () => { c.show = cb.checked; draw(); };
     col.oninput = () => { c.color = col.value; draw(); };
     nm.oninput = () => { c.name = nm.value || 'CH' + i; renderDecoders(true); draw(); };
+    nm.onkeydown = ev => { if (ev.key === 'Enter' || ev.key === 'Escape') nm.blur(); };
+    grip.onpointerdown = ev => {
+      if (ev.button !== 0) return;
+      ev.preventDefault();
+      grip.setPointerCapture(ev.pointerId);
+      r.classList.add('dragging');
+      sideDrag = { from: i, to: i, pointerId: ev.pointerId, rowEl: r };
+    };
+    grip.onpointermove = ev => {
+      if (!sideDrag || sideDrag.pointerId !== ev.pointerId) return;
+      const rows = Array.from(box.querySelectorAll('.chrow'));
+      rows.forEach(el => el.classList.remove('drop-above', 'drop-below'));
+      if (!rows.length) return;
+      let finalIdx = sideDrag.from;
+      if (ev.clientY < rows[0].getBoundingClientRect().top) {
+        finalIdx = 0;
+        if (finalIdx !== sideDrag.from) rows[0].classList.add('drop-above');
+      } else if (ev.clientY > rows[rows.length - 1].getBoundingClientRect().bottom) {
+        finalIdx = rows.length - 1;
+        if (finalIdx !== sideDrag.from) rows[rows.length - 1].classList.add('drop-below');
+      } else {
+        for (let k = 0; k < rows.length; k++) {
+          const rect = rows[k].getBoundingClientRect();
+          if (ev.clientY >= rect.top && ev.clientY <= rect.bottom) {
+            const after = ev.clientY >= rect.top + rect.height / 2;
+            let ins = after ? k + 1 : k;
+            if (ins > sideDrag.from) ins--;
+            finalIdx = Math.max(0, Math.min(rows.length - 1, ins));
+            if (finalIdx !== sideDrag.from) rows[k].classList.add(after ? 'drop-below' : 'drop-above');
+            break;
+          }
+        }
+      }
+      sideDrag.to = finalIdx;
+    };
+    const endSideDrag = ev => {
+      if (!sideDrag || sideDrag.pointerId !== ev.pointerId) return;
+      const { from, to } = sideDrag;
+      sideDrag = null;
+      box.querySelectorAll('.chrow').forEach(el => el.classList.remove('dragging', 'drop-above', 'drop-below'));
+      if (from !== to) moveChannel(from, to);
+    };
+    grip.onpointerup = endSideDrag;
+    grip.onpointercancel = endSideDrag;
     box.appendChild(r);
   });
 }
 $('chAll').onclick = () => { if (cap) { cap.chs.forEach(c => c.show = true); renderChannels(); draw(); } };
 $('chNone').onclick = () => { if (cap) { cap.chs.forEach(c => c.show = false); renderChannels(); draw(); } };
+$('chResetH').onclick = () => { if (cap) { cap.chs.forEach(c => c.h = ROW); draw(); } };
 
 // ---------------------------------------------------------------- decoders
 // each decoder: { id, type, cfg, ann: { lanes: [{ name, items: [{ t0, t1, text, err }] }], text } }
@@ -471,13 +675,21 @@ function decI2C(cfg) {
 
 // ---------------------------------------------------------------- drawing
 const cv = $('cv'), ctx = cv.getContext('2d');
-let layout = null;                      // { rows: [{ type:'ch'|'lane', ch, lane, y }], h, pw }
+let layout = null;                      // { rows: [{ type:'ch'|'lane', ch, lane, y, h }], h }
+let hoverResize = null;                 // channel row whose bottom border is hovered
+let drag = null;                        // active canvas pointer drag: pan | resize | reorder
 const mono = (sz, w) => `${w || ''} ${sz}px ${getComputedStyle(document.body).getPropertyValue('--mono') || 'monospace'}`.trim();
 
 function buildLayout() {
   const rows = []; let y = 0;
-  cap.chs.forEach((c, i) => { if (c.show) { rows.push({ type: 'ch', ch: c, i, y }); y += ROW; } });
-  for (const d of decoders) if (d.ann) for (const ln of d.ann.lanes) { rows.push({ type: 'lane', lane: ln, dec: d, y }); y += LANE; }
+  cap.chs.forEach((c, i) => {
+    if (c.show) {
+      const h = Math.max(ROW_MIN, Math.min(ROW_MAX, Math.round(c.h || ROW)));
+      rows.push({ type: 'ch', ch: c, i, y, h });
+      y += h;
+    }
+  });
+  for (const d of decoders) if (d.ann) for (const ln of d.ann.lanes) { rows.push({ type: 'lane', lane: ln, dec: d, y, h: LANE }); y += LANE; }
   return { rows, h: y };
 }
 const X = t => LBL + (t - view.a) / (view.b - view.a) * (cv.clientWidth - LBL - 6);
@@ -492,6 +704,8 @@ function drawNow() {
   if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.style.height = H + 'px'; }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H); ctx.textBaseline = 'middle';
   const pw = W - LBL - 6, span = view.b - view.a;
+  // subtle left gutter separator
+  ctx.strokeStyle = '#181c26'; ctx.beginPath(); ctx.moveTo(LBL - .5, 0); ctx.lineTo(LBL - .5, layout.h); ctx.stroke();
   // time grid: ~ every 90 px, rounded to 1/2/5
   const raw = span / (pw / 90), mag = Math.pow(10, Math.floor(Math.log10(raw))), step = [1, 2, 5, 10].find(m => m * mag >= raw) * mag;
   ctx.font = mono(10); ctx.textAlign = 'center';
@@ -503,6 +717,27 @@ function drawNow() {
   for (const r of layout.rows) {
     if (r.y) { ctx.strokeStyle = '#151922'; ctx.beginPath(); ctx.moveTo(0, r.y + .5); ctx.lineTo(W, r.y + .5); ctx.stroke(); }
     if (r.type === 'ch') drawChannel(r, W, pw); else drawLane(r, W);
+  }
+  // bottom resize indicator on hovered or active resize row
+  const rz = (drag && drag.mode === 'resize') ? drag.row : hoverResize;
+  if (rz && rz.type === 'ch') {
+    const ry = rz.y + rz.h - 0.5;
+    ctx.strokeStyle = '#5aa8ff'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(0, ry); ctx.lineTo(W, ry); ctx.stroke();
+    ctx.lineWidth = 1;
+  }
+  // reorder drop indicator when dragging a channel label in the left gutter
+  if (drag && drag.mode === 'reorder' && drag.moved) {
+    const src = layout.rows.find(r => r.type === 'ch' && r.i === drag.fromIdx);
+    if (src) {
+      ctx.fillStyle = 'rgba(90,168,255,.10)';
+      ctx.fillRect(0, src.y, W, src.h);
+    }
+    ctx.strokeStyle = '#5aa8ff'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(0, drag.targetY + .5); ctx.lineTo(W, drag.targetY + .5); ctx.stroke();
+    ctx.fillStyle = '#5aa8ff';
+    ctx.beginPath(); ctx.arc(6, drag.targetY + .5, 3, 0, Math.PI * 2); ctx.fill();
+    ctx.lineWidth = 1;
   }
   for (const [k, col] of [['A', '#ffd34d'], ['B', '#4dd2ff']]) {
     if (cur[k] == null) continue; const x = X(cur[k]); if (x < LBL || x > W) continue;
@@ -516,11 +751,17 @@ function drawNow() {
   updateReadout();
 }
 function drawChannel(r, W, pw) {
-  const c = r.ch, t = c.t, y0 = r.y, yH = y0 + 6, yL = y0 + ROW - 7, Y = l => l ? yH : yL;
+  const c = r.ch, t = c.t, y0 = r.y, h = r.h;
+  const pad = Math.max(4, Math.min(10, Math.round(h * 0.19)));
+  const yH = y0 + pad, yL = y0 + h - pad, Y = l => l ? yH : yL;
+  // subtle 6-dot drag grip on the left side of the label
+  ctx.fillStyle = '#3a4152';
+  const gy = y0 + h / 2;
+  for (let dy = -4; dy <= 4; dy += 4) { ctx.fillRect(4, gy + dy - 1, 2, 2); ctx.fillRect(8, gy + dy - 1, 2, 2); }
   ctx.fillStyle = c.color; ctx.font = mono(11, 600); ctx.textAlign = 'left';
-  let nm = c.name; while (nm.length > 3 && ctx.measureText(nm).width > LBL - 8) nm = nm.slice(0, -1);
-  ctx.fillText(nm, 4, y0 + ROW / 2);
-  ctx.save(); ctx.beginPath(); ctx.rect(LBL, y0, pw + 6, ROW); ctx.clip();
+  let nm = c.name; while (nm.length > 2 && ctx.measureText(nm).width > LBL - 20) nm = nm.slice(0, -1);
+  ctx.fillText(nm, 15, gy);
+  ctx.save(); ctx.beginPath(); ctx.rect(LBL, y0, pw + 6, h); ctx.clip();
   ctx.strokeStyle = c.color; ctx.fillStyle = c.color; ctx.lineWidth = 1.5; ctx.lineJoin = 'round';
   const span = view.b - view.a, pxT = span / pw;
   const i0 = bsearchGT(t, view.a), i1 = bsearchGT(t, view.b);        // edges inside the window are t[i0..i1)
@@ -575,6 +816,40 @@ function drawLane(r, W) {
   ctx.restore();
 }
 
+// ---------------------------------------------------------------- inline canvas rename
+let renameTarget = null;
+function openInlineRename(row) {
+  if (!cap || !row || row.type !== 'ch') return;
+  renameTarget = row.ch;
+  const inp = $('inlineRename');
+  inp.value = row.ch.name;
+  inp.style.left = '12px';
+  inp.style.top = Math.max(1, Math.round(row.y + (row.h - 22) / 2)) + 'px';
+  inp.style.width = (LBL - 16) + 'px';
+  inp.style.display = 'block';
+  inp.focus();
+  inp.select();
+}
+function closeInlineRename(commit) {
+  const inp = $('inlineRename');
+  if (!renameTarget) { inp.style.display = 'none'; return; }
+  const ch = renameTarget;
+  renameTarget = null;
+  inp.style.display = 'none';
+  if (commit && cap) {
+    const v = inp.value.trim();
+    if (v && v !== ch.name) {
+      ch.name = v;
+      renderChannels(); renderDecoders(true); draw();
+    }
+  }
+}
+$('inlineRename').onkeydown = ev => {
+  if (ev.key === 'Enter') { ev.preventDefault(); closeInlineRename(true); }
+  else if (ev.key === 'Escape') { ev.preventDefault(); closeInlineRename(false); }
+};
+$('inlineRename').onblur = () => closeInlineRename(true);
+
 // ---------------------------------------------------------------- readout
 function countEdges(ch, a, b) { return bsearchGT(ch.t, b) - bsearchGT(ch.t, a); }
 function updateReadout() {
@@ -593,8 +868,56 @@ function updateReadout() {
   box.innerHTML = h;
 }
 
-// ---------------------------------------------------------------- interaction
-function rowAt(y) { return layout && layout.rows.find(r => y >= r.y && y < r.y + (r.type === 'ch' ? ROW : LANE)); }
+// ---------------------------------------------------------------- momentum & interaction
+const mom = { vel: 0, raf: 0, lastT: 0, wheelTimer: 0, wheelVel: 0, wheelLastT: 0 };
+function stopMomentum() {
+  if (mom.raf) { cancelAnimationFrame(mom.raf); mom.raf = 0; }
+  clearTimeout(mom.wheelTimer); mom.wheelTimer = 0;
+  mom.vel = 0;
+}
+function clampPan() {
+  if (!cap) return false;
+  const span = view.b - view.a, capSpan = Math.max(cap.t1 - cap.t0, 1e-9);
+  const margin = Math.max(span * 0.85, capSpan * 0.25);
+  const minA = cap.t0 - margin, maxB = cap.t1 + margin;
+  let hit = false;
+  if (view.a < minA) { view.a = minA; view.b = minA + span; hit = true; }
+  if (view.b > maxB) { view.b = maxB; view.a = maxB - span; hit = true; }
+  return hit;
+}
+function startMomentum(velSecPerRealSec) {
+  if (!cap) return;
+  stopMomentum();
+  const pw = Math.max(1, cv.clientWidth - LBL - 6), span = view.b - view.a;
+  const pxSpeed = Math.abs(velSecPerRealSec) * pw / span;
+  if (pxSpeed < 45 || !isFinite(velSecPerRealSec)) return;
+  mom.vel = velSecPerRealSec;
+  mom.lastT = performance.now();
+  const step = now => {
+    if (!cap || !mom.raf) { mom.raf = 0; return; }
+    const dtReal = Math.min(0.05, Math.max(0.001, (now - mom.lastT) / 1000));
+    mom.lastT = now;
+    const dtView = mom.vel * dtReal;
+    view.a += dtView; view.b += dtView;
+    const hitEdge = clampPan();
+    drawNow();
+    mom.vel *= Math.exp(-6.0 * dtReal);
+    const curPw = Math.max(1, cv.clientWidth - LBL - 6), curSpan = view.b - view.a;
+    if (hitEdge || Math.abs(mom.vel) * curPw / curSpan < 10) { mom.raf = 0; mom.vel = 0; return; }
+    mom.raf = requestAnimationFrame(step);
+  };
+  mom.raf = requestAnimationFrame(step);
+}
+
+function rowAt(y) { return layout && layout.rows.find(r => y >= r.y && y < r.y + r.h); }
+function resizeHitAt(y) {
+  if (!layout) return null;
+  for (let k = layout.rows.length - 1; k >= 0; k--) {
+    const r = layout.rows[k];
+    if (r.type === 'ch' && Math.abs(y - (r.y + r.h)) <= 4.5) return r;
+  }
+  return null;
+}
 function snapTo(row, t) {
   if (!$('snap').checked || !row || row.type !== 'ch') return t;
   const c = row.ch, j = bsearchGE(c.t, t), tol = 7 * (view.b - view.a) / (cv.clientWidth - LBL);
@@ -603,36 +926,230 @@ function snapTo(row, t) {
   return best;
 }
 function zoomAt(t, f) {
+  stopMomentum();
   const full = (cap.t1 - cap.t0) * 1.1 + 1e-9, minSpan = 1e-9 * 20;
   let s = (view.b - view.a) * f; s = Math.min(Math.max(s, minSpan), full * 4);
   const r = (t - view.a) / (view.b - view.a);
-  view.a = t - s * r; view.b = view.a + s; draw();
+  view.a = t - s * r; view.b = view.a + s; clampPan(); draw();
 }
-function fitView() { const pad = (cap.t1 - cap.t0) * 0.01; view.a = cap.t0 - pad; view.b = cap.t1 + pad; draw(); }
-let drag = null;
-cv.addEventListener('wheel', ev => { if (!cap) return; ev.preventDefault(); zoomAt(T(ev.offsetX < LBL ? LBL : ev.offsetX), ev.deltaY < 0 ? 0.8 : 1.25); }, { passive: false });
+function fitView() { stopMomentum(); const pad = (cap.t1 - cap.t0) * 0.01; view.a = cap.t0 - pad; view.b = cap.t1 + pad; draw(); }
+
+// Wheel: two-finger horizontal swipe pans left/right with momentum; ctrl+wheel pinches zoom; vertical wheel zooms at pointer
+cv.addEventListener('wheel', ev => {
+  if (!cap) return;
+  ev.preventDefault();
+  const pw = Math.max(1, cv.clientWidth - LBL - 6), span = view.b - view.a;
+  const scale = ev.deltaMode === 1 ? 32 : ev.deltaMode === 2 ? pw : 1;
+  const dx = ev.deltaX * scale, dy = ev.deltaY * scale;
+  const xPos = ev.offsetX < LBL ? LBL : ev.offsetX;
+
+  if (ev.ctrlKey) {
+    const factor = Math.exp(Math.max(-120, Math.min(120, dy)) * 0.01);
+    zoomAt(T(xPos), factor);
+    return;
+  }
+
+  const isHoriz = (Math.abs(dx) > 0 && Math.abs(dx) >= Math.abs(dy)) || (ev.shiftKey && Math.abs(dy) > 0);
+  if (isHoriz) {
+    const panPx = Math.abs(dx) >= Math.abs(dy) ? dx : dy;
+    const dt = panPx * span / pw;
+    if (mom.raf) { cancelAnimationFrame(mom.raf); mom.raf = 0; }
+    view.a += dt; view.b += dt;
+    clampPan();
+    draw();
+    const now = performance.now();
+    const elapsed = (now - mom.wheelLastT) / 1000;
+    if (elapsed > 0.002 && elapsed < 0.14) {
+      const inst = dt / elapsed;
+      mom.wheelVel = mom.wheelVel * 0.45 + inst * 0.55;
+    } else {
+      mom.wheelVel = dt / 0.016;
+    }
+    mom.wheelLastT = now;
+    clearTimeout(mom.wheelTimer);
+    mom.wheelTimer = setTimeout(() => {
+      if (!cap) return;
+      const curPw = Math.max(1, cv.clientWidth - LBL - 6), curSpan = view.b - view.a;
+      const pxSpeed = Math.abs(mom.wheelVel) * curPw / curSpan;
+      // Launch smooth inertia if touchpad stopped abruptly at speed (Windows/Linux); skip if OS already decelerated to near 0
+      if (pxSpeed > 180) startMomentum(mom.wheelVel * 0.72);
+      mom.wheelVel = 0;
+    }, 48);
+    return;
+  }
+
+  if (Math.abs(dy) > 0) {
+    const factor = Math.exp(Math.max(-160, Math.min(160, dy)) * 0.0024);
+    zoomAt(T(xPos), factor);
+  }
+}, { passive: false });
+
+// Two-finger touchscreen pinch-to-zoom & pan with momentum
+let touch2 = null;
+cv.addEventListener('touchstart', ev => {
+  if (!cap) return;
+  if (ev.touches.length === 2) {
+    ev.preventDefault();
+    stopMomentum();
+    drag = null;
+    const rect = cv.getBoundingClientRect();
+    const x0 = ev.touches[0].clientX - rect.left, x1 = ev.touches[1].clientX - rect.left;
+    touch2 = { mid: (x0 + x1) / 2, dist: Math.max(10, Math.abs(x1 - x0)), vel: 0, lastT: performance.now() };
+  }
+}, { passive: false });
+cv.addEventListener('touchmove', ev => {
+  if (!cap || !touch2 || ev.touches.length !== 2) return;
+  ev.preventDefault();
+  const rect = cv.getBoundingClientRect(), pw = Math.max(1, cv.clientWidth - LBL - 6);
+  const x0 = ev.touches[0].clientX - rect.left, x1 = ev.touches[1].clientX - rect.left;
+  const mid = (x0 + x1) / 2, dist = Math.max(10, Math.abs(x1 - x0));
+  const now = performance.now(), elapsed = Math.max(0.001, (now - touch2.lastT) / 1000);
+  const dt = -(mid - touch2.mid) * (view.b - view.a) / pw;
+  view.a += dt; view.b += dt;
+  const zf = touch2.dist / dist;
+  if (Math.abs(zf - 1) > 0.002) {
+    const tMid = T(Math.max(LBL, mid));
+    const full = (cap.t1 - cap.t0) * 1.1 + 1e-9, minSpan = 1e-9 * 20;
+    const s = Math.min(Math.max((view.b - view.a) * zf, minSpan), full * 4);
+    const r = (tMid - view.a) / (view.b - view.a);
+    view.a = tMid - s * r; view.b = view.a + s;
+  }
+  clampPan();
+  touch2.vel = touch2.vel * 0.4 + (dt / elapsed) * 0.6;
+  touch2.mid = mid; touch2.dist = dist; touch2.lastT = now;
+  draw();
+}, { passive: false });
+cv.addEventListener('touchend', ev => {
+  if (touch2 && ev.touches.length < 2) {
+    if (performance.now() - touch2.lastT < 80) startMomentum(touch2.vel);
+    touch2 = null;
+  }
+});
+
 cv.addEventListener('contextmenu', ev => ev.preventDefault());
+cv.addEventListener('dblclick', ev => {
+  if (!cap) return;
+  const rz = resizeHitAt(ev.offsetY);
+  if (rz) { rz.ch.h = ROW; draw(); return; }
+  if (ev.offsetX < LBL) {
+    const row = rowAt(ev.offsetY);
+    if (row && row.type === 'ch') openInlineRename(row);
+  }
+});
 cv.addEventListener('pointerdown', ev => {
-  if (!cap) return; cv.setPointerCapture(ev.pointerId);
-  drag = { x: ev.offsetX, a: view.a, b: view.b, moved: false, btn: ev.button, shift: ev.shiftKey, y: ev.offsetY };
+  if (!cap || touch2) return;
+  closeInlineRename(true);
+  stopMomentum();
+  const rz = resizeHitAt(ev.offsetY);
+  if (rz && ev.button === 0) {
+    cv.setPointerCapture(ev.pointerId);
+    cv.classList.add('resizing');
+    drag = { mode: 'resize', pointerId: ev.pointerId, row: rz, startY: ev.offsetY, startH: rz.h };
+    $('tip').style.display = 'none';
+    return;
+  }
+  if (ev.offsetX < LBL && ev.button === 0) {
+    const row = rowAt(ev.offsetY);
+    if (row && row.type === 'ch') {
+      cv.setPointerCapture(ev.pointerId);
+      drag = { mode: 'reorder', pointerId: ev.pointerId, fromIdx: row.i, startY: ev.offsetY, targetIdx: row.i, targetY: row.y, moved: false };
+      $('tip').style.display = 'none';
+      return;
+    }
+  }
+  cv.setPointerCapture(ev.pointerId);
+  const now = performance.now();
+  drag = { mode: 'pan', pointerId: ev.pointerId, x: ev.offsetX, lastX: ev.offsetX, lastT: now, vel: 0, a: view.a, b: view.b, moved: false, btn: ev.button, shift: ev.shiftKey, y: ev.offsetY };
 });
 cv.addEventListener('pointermove', ev => {
-  if (!cap) return;
+  if (!cap || touch2) return;
   if (drag) {
-    const dx = ev.offsetX - drag.x; if (Math.abs(dx) > 3) drag.moved = true;
-    if (drag.moved) { const dt = dx * (drag.b - drag.a) / (cv.clientWidth - LBL - 6); view.a = drag.a - dt; view.b = drag.b - dt; cv.classList.add('pan'); draw(); }
-  } else hover(ev);
-});
-cv.addEventListener('pointerup', ev => {
-  if (!cap || !drag) return; cv.classList.remove('pan');
-  if (!drag.moved && ev.offsetX >= LBL) {
-    const t = snapTo(rowAt(ev.offsetY), T(ev.offsetX));
-    if (drag.btn === 2 || drag.shift) cur.B = t; else cur.A = t;
-    draw();
+    if (drag.mode === 'resize') {
+      const nextH = Math.max(ROW_MIN, Math.min(ROW_MAX, Math.round(drag.startH + (ev.offsetY - drag.startY))));
+      if (drag.row.ch.h !== nextH) { drag.row.ch.h = nextH; draw(); }
+      return;
+    }
+    if (drag.mode === 'reorder') {
+      if (Math.abs(ev.offsetY - drag.startY) > 4) { drag.moved = true; cv.classList.add('reordering'); }
+      if (drag.moved && layout) {
+        const chRows = layout.rows.filter(r => r.type === 'ch');
+        if (chRows.length) {
+          let insShown = chRows.length;
+          let targetY = chRows[chRows.length - 1].y + chRows[chRows.length - 1].h;
+          for (let k = 0; k < chRows.length; k++) {
+            if (ev.offsetY < chRows[k].y + chRows[k].h / 2) { insShown = k; targetY = chRows[k].y; break; }
+          }
+          // Convert shown-row insertion point into cap.chs destination index
+          let destIdx;
+          if (insShown >= chRows.length) destIdx = chRows[chRows.length - 1].i;
+          else {
+            destIdx = chRows[insShown].i;
+            if (destIdx > drag.fromIdx) destIdx--;
+          }
+          drag.targetIdx = Math.max(0, Math.min(cap.chs.length - 1, destIdx));
+          drag.targetY = targetY;
+          draw();
+        }
+      }
+      return;
+    }
+    const dx = ev.offsetX - drag.x;
+    if (Math.abs(dx) > 3) drag.moved = true;
+    if (drag.moved) {
+      const pw = Math.max(1, cv.clientWidth - LBL - 6);
+      const dtTotal = dx * (drag.b - drag.a) / pw;
+      const prevA = view.a;
+      view.a = drag.a - dtTotal; view.b = drag.b - dtTotal;
+      clampPan();
+      const now = performance.now(), elapsed = (now - drag.lastT) / 1000;
+      if (elapsed > 0.002) {
+        const inst = (view.a - prevA) / elapsed;
+        drag.vel = drag.vel * 0.4 + inst * 0.6;
+        drag.lastX = ev.offsetX; drag.lastT = now;
+      }
+      cv.classList.add('pan');
+      $('tip').style.display = 'none';
+      draw();
+    }
+  } else {
+    const rz = resizeHitAt(ev.offsetY);
+    if (rz !== hoverResize) { hoverResize = rz; draw(); }
+    if (rz) {
+      cv.style.cursor = 'ns-resize';
+      $('tip').style.display = 'none';
+    } else if (ev.offsetX < LBL && rowAt(ev.offsetY)?.type === 'ch') {
+      cv.style.cursor = 'grab';
+      $('tip').style.display = 'none';
+    } else {
+      cv.style.cursor = '';
+      hover(ev);
+    }
   }
-  drag = null;
 });
-cv.addEventListener('pointerleave', () => { $('tip').style.display = 'none'; });
+function endPointerDrag(ev) {
+  if (!cap || !drag) return;
+  const d = drag; drag = null;
+  cv.classList.remove('pan', 'resizing', 'reordering');
+  if (d.mode === 'resize') { draw(); return; }
+  if (d.mode === 'reorder') {
+    if (d.moved && d.targetIdx !== d.fromIdx) moveChannel(d.fromIdx, d.targetIdx);
+    else draw();
+    return;
+  }
+  if (!d.moved && ev.offsetX >= LBL) {
+    const t = snapTo(rowAt(ev.offsetY), T(ev.offsetX));
+    if (d.btn === 2 || d.shift) cur.B = t; else cur.A = t;
+    draw();
+  } else if (d.moved && performance.now() - d.lastT < 70) {
+    startMomentum(d.vel);
+  }
+}
+cv.addEventListener('pointerup', endPointerDrag);
+cv.addEventListener('pointercancel', endPointerDrag);
+cv.addEventListener('pointerleave', () => {
+  $('tip').style.display = 'none';
+  if (hoverResize) { hoverResize = null; draw(); }
+});
 function hover(ev) {
   const tip = $('tip'), row = rowAt(ev.offsetY);
   if (!row || ev.offsetX < LBL) { tip.style.display = 'none'; return; }
@@ -641,7 +1158,7 @@ function hover(ev) {
     const c = row.ch, j = bsearchGT(c.t, t), lv = c.init ^ (j & 1);
     const prev = j > 0 ? c.t[j - 1] : null, next = j < c.t.length ? c.t[j] : null;
     txt = `${c.name} ${lv ? 'HIGH' : 'LOW'}  @ ${fmt(t, 9)}`;
-    if (prev != null && next != null) { const w = next - prev; txt += `\npulse ${fmt(w, 6)}  (${fmtHz(1 / w)} as half-period→ ${fmtHz(1 / (2 * w))})`; }
+    if (prev != null && next != null) { const w = next - prev; txt += `\npulse ${fmt(w, 6)}  (${fmtHz(1 / w)} as half-period\u2192 ${fmtHz(1 / (2 * w))})`; }
     else if (prev != null) txt += `\nsince ${fmt(t - prev, 6)}`; else if (next != null) txt += `\nuntil ${fmt(next - t, 6)}`;
   } else {
     const it = row.lane.items.find(i => t >= i.t0 && t <= i.t1);
@@ -654,7 +1171,7 @@ function hover(ev) {
 $('zIn').onclick = () => cap && zoomAt((view.a + view.b) / 2, 0.5);
 $('zOut').onclick = () => cap && zoomAt((view.a + view.b) / 2, 2);
 $('fit').onclick = () => cap && fitView();
-$('zSel').onclick = () => { if (cap && cur.A != null && cur.B != null && cur.A !== cur.B) { const lo = Math.min(cur.A, cur.B), hi = Math.max(cur.A, cur.B), p = (hi - lo) * 0.05; view.a = lo - p; view.b = hi + p; draw(); } };
+$('zSel').onclick = () => { if (cap && cur.A != null && cur.B != null && cur.A !== cur.B) { stopMomentum(); const lo = Math.min(cur.A, cur.B), hi = Math.max(cur.A, cur.B), p = (hi - lo) * 0.05; view.a = lo - p; view.b = hi + p; draw(); } };
 $('clrCur').onclick = () => { cur.A = cur.B = null; draw(); };
 addEventListener('keydown', ev => {
   if (!cap || /^(INPUT|SELECT|TEXTAREA)$/.test(ev.target.tagName)) return;
@@ -663,8 +1180,8 @@ addEventListener('keydown', ev => {
   else if (ev.key === 's' || ev.key === 'S') $('zSel').click();
   else if (ev.key === '+' || ev.key === '=') zoomAt(mid, 0.5);
   else if (ev.key === '-') zoomAt(mid, 2);
-  else if (ev.key === 'ArrowLeft') { view.a -= s * 0.2; view.b -= s * 0.2; draw(); }
-  else if (ev.key === 'ArrowRight') { view.a += s * 0.2; view.b += s * 0.2; draw(); }
+  else if (ev.key === 'ArrowLeft') { stopMomentum(); view.a -= s * 0.2; view.b -= s * 0.2; clampPan(); draw(); }
+  else if (ev.key === 'ArrowRight') { stopMomentum(); view.a += s * 0.2; view.b += s * 0.2; clampPan(); draw(); }
   else if (ev.key === 'Escape') { cur.A = cur.B = null; draw(); }
 });
 addEventListener('resize', draw);
@@ -699,10 +1216,11 @@ $('openBtn').onclick = () => $('file').click();
 $('file').onchange = () => { const f = $('file').files[0]; $('file').value = ''; if (f) open(f); };
 async function open(f) { try { await loadFile(f); } catch (e) { msg(e.message); } }
 let dragN = 0;
-addEventListener('dragenter', ev => { ev.preventDefault(); dragN++; $('drop').classList.add('show'); });
-addEventListener('dragleave', () => { if (--dragN <= 0) { dragN = 0; $('drop').classList.remove('show'); } });
-addEventListener('dragover', ev => ev.preventDefault());
-addEventListener('drop', ev => { ev.preventDefault(); dragN = 0; $('drop').classList.remove('show'); const f = ev.dataTransfer.files[0]; if (f) open(f); });
+const isFileDrag = ev => ev.dataTransfer && ev.dataTransfer.types && Array.from(ev.dataTransfer.types).includes('Files');
+addEventListener('dragenter', ev => { if (!isFileDrag(ev)) return; ev.preventDefault(); dragN++; $('drop').classList.add('show'); });
+addEventListener('dragleave', ev => { if (!dragN) return; if (--dragN <= 0) { dragN = 0; $('drop').classList.remove('show'); } });
+addEventListener('dragover', ev => { if (isFileDrag(ev)) ev.preventDefault(); });
+addEventListener('drop', ev => { if (!isFileDrag(ev)) return; ev.preventDefault(); dragN = 0; $('drop').classList.remove('show'); const f = ev.dataTransfer.files[0]; if (f) open(f); });
 
 // the emulator page stores { name, chs: [{ name, init, t: [seconds] }], t0, t1 } in IndexedDB 'esp8266-analyzer' / 'handoff'
 function idb() {
@@ -743,10 +1261,464 @@ function demo() {
   renderDecoders(); runAllDecoders(); draw();
 }
 $('demoBtn').onclick = demo;
+// ---------------------------------------------------------------- hardware capture: WebUSB fx2lafw & local sigrok-cli
+const FX2_PROFILES = [
+  { vid: 0x0925, pid: 0x3881, name: 'Saleae Logic (8ch)', fw: 'fx2lafw-saleae-logic.fw' },
+  { vid: 0x04B4, pid: 0x8613, name: 'Cypress FX2', fw: 'fx2lafw-cypress-fx2.fw' },
+  { vid: 0x1D50, pid: 0x608C, name: 'sigrok FX2 LA (8ch)', fw: 'fx2lafw-sigrok-fx2-8ch.fw' },
+  { vid: 0x1D50, pid: 0x608D, name: 'sigrok FX2 LA (16ch)', fw: 'fx2lafw-sigrok-fx2-16ch.fw' },
+  { vid: 0x1D50, pid: 0x608F, name: 'sigrok usb-c-grok', fw: 'fx2lafw-usb-c-grok.fw' },
+  { vid: 0x08A9, pid: 0x0014, name: 'CWAV USBee AX', fw: 'fx2lafw-cwav-usbeeax.fw' },
+  { vid: 0x08A9, pid: 0x0015, name: 'CWAV USBee DX', fw: 'fx2lafw-cwav-usbeedx.fw' },
+  { vid: 0x08A9, pid: 0x0009, name: 'CWAV USBee SX', fw: 'fx2lafw-cwav-usbeesx.fw' },
+  { vid: 0x08A9, pid: 0x0005, name: 'CWAV USBee ZX', fw: 'fx2lafw-cwav-usbeezx.fw' },
+  { vid: 0x16D0, pid: 0x0498, name: 'Braintechnology USB-LPS', fw: 'fx2lafw-braintechnology-usb-lps.fw' },
+];
+const FX2_CMD_GET_FW_VERSION = 0xB0, FX2_CMD_START = 0xB1, FX2_CMD_FW_LOAD = 0xA0, FX2_CPUCS = 0xE600;
+
+function fx2StartCmd(rate) {
+  let flags = 0, delay = 0;
+  if (48000000 % rate === 0) {
+    flags = 0x40; // CMD_START_FLAGS_CLK_48MHZ, 8-bit
+    delay = (48000000 / rate) - 1;
+    if (delay > 6 * 256) delay = 0;
+  }
+  if (delay === 0 && 30000000 % rate === 0) {
+    flags = 0x00; // CMD_START_FLAGS_CLK_30MHZ, 8-bit
+    delay = (30000000 / rate) - 1;
+  }
+  if (delay < 0 || delay > 6 * 256) throw new Error('Unsupported FX2 sample rate: ' + rate + ' Hz');
+  return new Uint8Array([flags, (delay >> 8) & 0xFF, delay & 0xFF]);
+}
+
+function parseIntelHex(text) {
+  // Returns array of { addr, data: Uint8Array } segments for FX2 RAM upload
+  const segs = [];
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line[0] !== ':') continue;
+    const len = parseInt(line.slice(1, 3), 16);
+    const addr = parseInt(line.slice(3, 7), 16);
+    const type = parseInt(line.slice(7, 9), 16);
+    if (type === 1) break;
+    if (type !== 0 || !len) continue;
+    const data = new Uint8Array(len);
+    for (let i = 0; i < len; i++) data[i] = parseInt(line.slice(9 + i * 2, 11 + i * 2), 16);
+    segs.push({ addr, data });
+  }
+  if (!segs.length) throw new Error('Invalid Intel HEX firmware file');
+  return segs;
+}
+
+function parseRawChunks(chunks, totalBytes, rate, chNames) {
+  const els = Array.from({ length: 8 }, () => new EdgeList());
+  const init = new Uint8Array(8);
+  let idx = 0, prev = 0, haveFirst = false;
+  const invRate = 1 / rate;
+  for (const u of chunks) {
+    for (let i = 0; i < u.length && idx < totalBytes; i++, idx++) {
+      const b = u[i];
+      if (!haveFirst) {
+        haveFirst = true; prev = b;
+        for (let c = 0; c < 8; c++) init[c] = (b >> c) & 1;
+        continue;
+      }
+      const d = b ^ prev;
+      if (d) {
+        const t = idx * invRate;
+        for (let c = 0; c < 8; c++) if ((d >> c) & 1) els[c].push(t);
+        prev = b;
+      }
+    }
+  }
+  const chs = els.map((e, c) => ({
+    name: (chNames && chNames[c]) || ('D' + c),
+    hwBit: c,
+    init: init[c] || 0,
+    t: e.done(),
+  }));
+  return finish(chs, 0, Math.max(1, idx) * invRate);
+}
+
+async function idbGet(key) {
+  const db = await idb();
+  return new Promise((res, rej) => { const q = db.transaction('kv').objectStore('kv').get(key); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
+}
+async function idbSet(key, val) {
+  const db = await idb();
+  return new Promise((res, rej) => { const tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').put(val, key); tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error); });
+}
+
+const hw = { dev: null, profile: null, ready: false, capturing: false, abort: false, abortCtrl: null, sigrokProbed: false, sigrokAvail: false };
+
+function setHwStatus(text, cls) {
+  const el = $('hwStatus');
+  el.textContent = text;
+  el.className = 'hw-badge' + (cls ? ' ' + cls : '');
+}
+function updateHwDur() {
+  const r = +$('hwRate').value || 1e6, n = +$('hwSamples').value || 1e6;
+  $('hwDur').textContent = `= ${fmt(n / r, 3)}`;
+}
+$('hwRate').onchange = updateHwDur;
+$('hwSamples').onchange = updateHwDur;
+updateHwDur();
+
+function syncHwUi() {
+  const isUsb = $('hwBackend').value === 'webusb';
+  $('hwUsbRow').hidden = !isUsb;
+  $('hwSigrokRow').hidden = isUsb;
+  $('hwConnect').hidden = isUsb && !!hw.dev;
+  $('hwDisconnect').hidden = !(isUsb && !!hw.dev);
+  $('hwStart').hidden = hw.capturing;
+  $('hwStop').hidden = !hw.capturing;
+  $('hwStart').disabled = hw.capturing || (isUsb && (!hw.dev || !hw.ready));
+  $('hwFwWrap').hidden = !(isUsb && hw.dev && !hw.ready);
+}
+$('hwBackend').onchange = () => {
+  if ($('hwBackend').value === 'sigrok' && !hw.sigrokProbed) probeSigrok(true);
+  syncHwUi();
+};
+$('hwBtn').onclick = () => {
+  const p = $('hwPanel');
+  p.hidden = !p.hidden;
+  $('hwBtn').classList.toggle('active', !p.hidden);
+  if (!p.hidden) {
+    if (!hw.sigrokProbed) probeSigrok(false);
+    if (!navigator.usb) {
+      $('hwFwNote').textContent = 'WebUSB is unavailable in this browser (use Chrome/Edge on HTTPS or localhost, or switch to Local sigrok-cli).';
+    }
+    syncHwUi();
+  }
+};
+$('hwClose').onclick = () => { $('hwPanel').hidden = true; $('hwBtn').classList.remove('active'); };
+
+async function probeSigrok(doScan) {
+  hw.sigrokProbed = true;
+  try {
+    const res = await fetch('./api/sigrok/status' + (doScan ? '?scan=1' : ''));
+    if (!res.ok) throw new Error('no local server');
+    const st = await res.json();
+    hw.sigrokAvail = !!st.available;
+    if (st.available) {
+      $('hwSigrokNote').textContent = st.devices && st.devices.length ? `${st.devices.length} device(s) found` : (doScan ? 'No USB LA detected by sigrok-cli' : 'sigrok-cli ready (click Scan)');
+      if (st.devices && st.devices.length) {
+        const sel = $('hwSigrokDev');
+        sel.innerHTML = st.devices.map(d => `<option value="${esc(d.driver)}">${esc(d.driver + ' — ' + d.desc)}</option>`).join('');
+      }
+      if (!navigator.usb) { $('hwBackend').value = 'sigrok'; setHwStatus('sigrok-cli ready', 'ok'); }
+    } else {
+      $('hwSigrokNote').textContent = 'sigrok-cli not found on PATH (install sigrok-cli or use WebUSB)';
+    }
+  } catch (_) {
+    hw.sigrokAvail = false;
+    $('hwSigrokNote').textContent = 'Static/Pages mode: local sigrok-cli bridge requires gui/server.py (use WebUSB instead)';
+  }
+  syncHwUi();
+}
+$('hwScanSigrok').onclick = () => probeSigrok(true);
+
+async function probeFx2Version(dev) {
+  try {
+    const r = await dev.controlTransferIn({ requestType: 'vendor', recipient: 'device', request: FX2_CMD_GET_FW_VERSION, value: 0, index: 0 }, 2);
+    if (r.status === 'ok' && r.data && r.data.byteLength === 2) {
+      const maj = r.data.getUint8(0), min = r.data.getUint8(1);
+      if (maj >= 1) return { major: maj, minor: min };
+    }
+  } catch (_) {}
+  return null;
+}
+
+async function openFx2Device(dev) {
+  if (!dev.opened) await dev.open();
+  if (!dev.configuration) await dev.selectConfiguration(1);
+  await dev.claimInterface(0);
+  hw.dev = dev;
+  hw.profile = FX2_PROFILES.find(p => p.vid === dev.vendorId && p.pid === dev.productId) ||
+    { vid: dev.vendorId, pid: dev.productId, name: dev.productName || `USB ${hex(dev.vendorId, 4)}:${hex(dev.productId, 4)}`, fw: 'fx2lafw-saleae-logic.fw' };
+  const ver = await probeFx2Version(dev);
+  if (ver) {
+    hw.ready = true;
+    setHwStatus(`${hw.profile.name} · fx2lafw v${ver.major}.${ver.minor}`, 'ok');
+    $('hwFwNote').textContent = '';
+    syncHwUi();
+    return true;
+  }
+  hw.ready = false;
+  setHwStatus(`${hw.profile.name} · needs fx2lafw`, 'warn');
+  syncHwUi();
+  // Try auto-loading firmware from IndexedDB cache or local gui/server.py
+  const fwName = hw.profile.fw;
+  let cached = null;
+  try { cached = await idbGet('fx2fw:' + fwName); } catch (_) {}
+  if (!cached) {
+    try {
+      const resp = await fetch('./api/fx2lafw/' + encodeURIComponent(fwName));
+      if (resp.ok) {
+        const ab = await resp.arrayBuffer();
+        cached = { name: fwName, bytes: new Uint8Array(ab) };
+        try { await idbSet('fx2fw:' + fwName, cached); } catch (_) {}
+      }
+    } catch (_) {}
+  }
+  if (cached && cached.bytes) {
+    $('hwFwNote').textContent = `Uploading ${cached.name} to FX2 RAM…`;
+    await uploadFx2Firmware(cached.bytes, cached.name);
+    return hw.ready;
+  }
+  $('hwFwNote').textContent = `Firmware not in RAM yet. Pick ${fwName} once (from PulseView/sigrok) — cached for next time.`;
+  return false;
+}
+
+async function uploadFx2Firmware(bytes, filename) {
+  const dev = hw.dev;
+  if (!dev) return;
+  const isHex = /\.(ihx|hex)$/i.test(filename || '') || (bytes.length > 0 && bytes[0] === 0x3A);
+  const segs = isHex ? parseIntelHex(new TextDecoder().decode(bytes)) : [{ addr: 0, data: bytes }];
+  const vid = dev.vendorId, pid = dev.productId;
+  setHwStatus('Uploading fx2lafw…', 'warn');
+  // 1. Hold 8051 CPU in reset
+  await dev.controlTransferOut({ requestType: 'vendor', recipient: 'device', request: FX2_CMD_FW_LOAD, value: FX2_CPUCS, index: 0 }, new Uint8Array([1]));
+  // 2. Upload chunks <= 4096 bytes
+  for (const s of segs) {
+    for (let off = 0; off < s.data.length; off += 4096) {
+      const chunk = s.data.subarray(off, Math.min(s.data.length, off + 4096));
+      await dev.controlTransferOut({ requestType: 'vendor', recipient: 'device', request: FX2_CMD_FW_LOAD, value: s.addr + off, index: 0 }, chunk);
+    }
+  }
+  // 3. Release 8051 CPU reset -> device re-enumerates with fx2lafw
+  await dev.controlTransferOut({ requestType: 'vendor', recipient: 'device', request: FX2_CMD_FW_LOAD, value: FX2_CPUCS, index: 0 }, new Uint8Array([0]));
+  try { await dev.close(); } catch (_) {}
+  hw.dev = null; hw.ready = false;
+  setHwStatus('Re-enumerating USB…', 'warn');
+  syncHwUi();
+  // 4. Wait for re-enumerated device
+  const deadline = performance.now() + 6000;
+  await new Promise(r => setTimeout(r, 900));
+  while (performance.now() < deadline) {
+    const devs = await navigator.usb.getDevices();
+    const match = devs.find(d => (d.vendorId === vid && d.productId === pid) || (d.vendorId === 0x1D50 && d.productId === 0x608C));
+    if (match) {
+      try {
+        await match.open();
+        if (!match.configuration) await match.selectConfiguration(1);
+        await match.claimInterface(0);
+        const ver = await probeFx2Version(match);
+        if (ver) {
+          hw.dev = match; hw.ready = true;
+          setHwStatus(`${hw.profile.name} · fx2lafw v${ver.major}.${ver.minor}`, 'ok');
+          $('hwFwNote').textContent = 'Firmware uploaded and cached.';
+          syncHwUi();
+          return;
+        }
+        await match.close();
+      } catch (_) {}
+    }
+    await new Promise(r => setTimeout(r, 250));
+  }
+  setHwStatus('Click Connect USB again after re-enumeration', 'warn');
+  $('hwFwNote').textContent = 'Firmware uploaded; click Connect USB if the device changed USB ID.';
+  syncHwUi();
+}
+
+$('hwConnect').onclick = async () => {
+  if (!navigator.usb) return msg('WebUSB is not supported in this browser (use Chrome or Edge)');
+  try {
+    const filters = $('hwAnyUsb').checked ? [] : FX2_PROFILES.map(p => ({ vendorId: p.vid, productId: p.pid }));
+    const dev = await navigator.usb.requestDevice({ filters });
+    await openFx2Device(dev);
+  } catch (e) {
+    if (e && e.name === 'NotFoundError') return;
+    setHwStatus('USB error', 'err');
+    msg('WebUSB connect failed: ' + (e.message || e));
+    syncHwUi();
+  }
+};
+$('hwDisconnect').onclick = async () => {
+  hw.abort = true;
+  if (hw.dev) { try { await hw.dev.close(); } catch (_) {} }
+  hw.dev = null; hw.ready = false;
+  setHwStatus('Disconnected', '');
+  $('hwFwNote').textContent = '';
+  syncHwUi();
+};
+$('hwLoadFw').onclick = () => $('hwFwFile').click();
+$('hwFwFile').onchange = async () => {
+  const f = $('hwFwFile').files[0]; $('hwFwFile').value = '';
+  if (!f || !hw.dev) return;
+  try {
+    const bytes = new Uint8Array(await f.arrayBuffer());
+    const key = 'fx2fw:' + (hw.profile ? hw.profile.fw : f.name);
+    try { await idbSet(key, { name: f.name, bytes }); } catch (_) {}
+    await uploadFx2Firmware(bytes, f.name);
+  } catch (e) {
+    setHwStatus('Firmware upload failed', 'err');
+    msg('Firmware upload failed: ' + (e.message || e));
+    syncHwUi();
+  }
+};
+if (navigator.usb) {
+  navigator.usb.addEventListener('disconnect', ev => {
+    if (hw.dev && ev.device === hw.dev) {
+      hw.dev = null; hw.ready = false; hw.abort = true;
+      setHwStatus('USB disconnected', 'warn');
+      syncHwUi();
+    }
+  });
+}
+
+function matchTrigger(prev, curByte, mask, type) {
+  const p = (prev & mask) ? 1 : 0, c = (curByte & mask) ? 1 : 0;
+  if (type === 'r') return p === 0 && c === 1;
+  if (type === 'f') return p === 1 && c === 0;
+  if (type === 'e') return p !== c;
+  if (type === '1') return c === 1;
+  if (type === '0') return c === 0;
+  return true;
+}
+
+async function captureWebUSB(rate, totalSamples, trigCh, trigType) {
+  const dev = hw.dev;
+  if (!dev || !hw.ready) throw new Error('Connect a WebUSB fx2lafw analyzer first');
+  const cmd = fx2StartCmd(rate);
+  const chunkSize = rate >= 4000000 ? 32768 : rate >= 500000 ? 16384 : 4096;
+  const PIPELINE = 16;
+  const preMax = trigCh >= 0 ? Math.min(Math.floor(totalSamples * 0.1), 262144) : 0;
+  const trigMask = trigCh >= 0 ? (1 << trigCh) : 0;
+
+  // Queue bulk IN transfers before CMD_START (same order as libsigrok)
+  const inflight = [];
+  const initQueue = trigCh < 0 ? Math.min(PIPELINE, Math.max(2, Math.ceil(totalSamples / chunkSize))) : PIPELINE;
+  for (let i = 0; i < initQueue; i++) inflight.push(dev.transferIn(2, chunkSize));
+  await dev.controlTransferOut({ requestType: 'vendor', recipient: 'device', request: FX2_CMD_START, value: 0, index: 0 }, cmd);
+
+  const chunks = [];
+  const preRing = [];
+  let preBytes = 0, collected = 0, triggered = trigCh < 0, prevByte = -1;
+  let lastUi = performance.now(), startT = lastUi, rawSeen = 0;
+
+  while (inflight.length) {
+    const res = await inflight.shift();
+    if (!hw.abort && (!triggered || collected + inflight.length * chunkSize < totalSamples)) {
+      inflight.push(dev.transferIn(2, chunkSize));
+    }
+    if (res.status !== 'ok' || !res.data || !res.data.byteLength) {
+      if (hw.abort) break;
+      continue;
+    }
+    const u = new Uint8Array(res.data.buffer, res.data.byteOffset, res.data.byteLength).slice();
+    rawSeen += u.length;
+
+    if (!triggered) {
+      let hitAt = -1;
+      for (let i = 0; i < u.length; i++) {
+        const b = u[i];
+        if (prevByte >= 0 && matchTrigger(prevByte, b, trigMask, trigType)) { hitAt = i; break; }
+        if (prevByte < 0 && (trigType === '1' || trigType === '0') && matchTrigger(b, b, trigMask, trigType)) { hitAt = i; break; }
+        prevByte = b;
+      }
+      if (hitAt >= 0) {
+        triggered = true;
+        // Trim preRing to preMax bytes + prefix of current chunk before hitAt
+        preRing.push(u.subarray(0, hitAt));
+        preBytes += hitAt;
+        while (preBytes > preMax && preRing.length) {
+          const drop = preBytes - preMax;
+          if (preRing[0].length <= drop) { preBytes -= preRing[0].length; preRing.shift(); }
+          else { preRing[0] = preRing[0].subarray(drop); preBytes -= drop; }
+        }
+        for (const pc of preRing) { chunks.push(pc); collected += pc.length; }
+        const post = u.subarray(hitAt);
+        const take = Math.min(post.length, totalSamples - collected);
+        if (take > 0) { chunks.push(post.subarray(0, take)); collected += take; }
+      } else {
+        preRing.push(u); preBytes += u.length;
+        while (preBytes > preMax + chunkSize && preRing.length > 1) { preBytes -= preRing[0].length; preRing.shift(); }
+      }
+    } else {
+      const need = totalSamples - collected;
+      if (need > 0) {
+        chunks.push(u.length > need ? u.subarray(0, need) : u);
+        collected += Math.min(u.length, need);
+      }
+    }
+
+    const now = performance.now();
+    if (now - lastUi > 80) {
+      lastUi = now;
+      const mbps = (rawSeen / 1e6) / Math.max(0.01, (now - startT) / 1000);
+      $('hwProg').textContent = triggered
+        ? `Captured ${(collected / 1e6).toFixed(2)}M / ${(totalSamples / 1e6).toFixed(2)}M (${mbps.toFixed(1)} MB/s)`
+        : `Waiting for trigger on D${trigCh} (${mbps.toFixed(1)} MB/s)…`;
+    }
+    if (hw.abort || collected >= totalSamples) break;
+  }
+
+  // Drain any remaining inflight transfers briefly so the next capture starts clean
+  if (inflight.length) {
+    await Promise.race([Promise.allSettled(inflight), new Promise(r => setTimeout(r, 250))]);
+  }
+
+  if (!collected) throw new Error(hw.abort ? 'Capture stopped before trigger' : 'No samples received from USB device');
+  $('rate').value = rate;
+  const parsed = parseRawChunks(chunks, collected, rate);
+  setCapture(parsed, `${hw.profile.name} @ ${fmtHz(rate)}`, { preserveMeta: true });
+}
+
+async function captureSigrok(rate, totalSamples, trigCh, trigType) {
+  const driver = $('hwSigrokDev').value || 'fx2lafw';
+  const trigger = trigCh >= 0 ? `D${trigCh}=${trigType}` : '';
+  hw.abortCtrl = new AbortController();
+  $('hwProg').textContent = `Running sigrok-cli (${driver} @ ${fmtHz(rate)})…`;
+  const resp = await fetch('./api/sigrok/capture', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ driver, rate, samples: totalSamples, trigger }),
+    signal: hw.abortCtrl.signal,
+  });
+  if (!resp.ok) {
+    let errText = 'sigrok-cli capture failed';
+    try { const j = await resp.json(); if (j.error) errText = j.error; } catch (_) {}
+    throw new Error(errText);
+  }
+  const buf = new Uint8Array(await resp.arrayBuffer());
+  if (!buf.length) throw new Error('sigrok-cli returned 0 bytes');
+  $('rate').value = rate;
+  const parsed = parseRawChunks([buf], buf.length, rate);
+  setCapture(parsed, `sigrok ${driver} @ ${fmtHz(rate)}`, { preserveMeta: true });
+}
+
+$('hwStart').onclick = async () => {
+  if (hw.capturing) return;
+  const rate = +$('hwRate').value || 4000000;
+  const samples = +$('hwSamples').value || 1000000;
+  const trigCh = +$('hwTrigCh').value;
+  const trigType = $('hwTrigType').value;
+  hw.capturing = true; hw.abort = false;
+  $('hwProg').textContent = 'Starting capture…';
+  syncHwUi();
+  try {
+    if ($('hwBackend').value === 'webusb') await captureWebUSB(rate, samples, trigCh, trigType);
+    else await captureSigrok(rate, samples, trigCh, trigType);
+    $('hwProg').textContent = 'Done';
+  } catch (e) {
+    if (e && e.name === 'AbortError') $('hwProg').textContent = 'Stopped';
+    else { $('hwProg').textContent = ''; msg(e.message || String(e)); }
+  } finally {
+    hw.capturing = false; hw.abortCtrl = null;
+    syncHwUi();
+  }
+};
+$('hwStop').onclick = () => {
+  hw.abort = true;
+  if (hw.abortCtrl) hw.abortCtrl.abort();
+  $('hwProg').textContent = 'Stopping…';
+};
+
 $('rate').onchange = () => { try { localStorage.setItem('esp8266-analyzer-rate', $('rate').value); } catch (_) {} };
 try { const r = localStorage.getItem('esp8266-analyzer-rate'); if (r) $('rate').value = r; } catch (_) {}
 if (/[?&]handoff\b/.test(location.search)) loadHandoff(true);
-window.__an = { get cap() { return cap; }, decoders: () => decoders, parseCSV, parseVCD, parseRaw, view, cur };
+window.__an = { get cap() { return cap; }, decoders: () => decoders, parseCSV, parseVCD, parseRaw, parseRawChunks, parseIntelHex, fx2StartCmd, moveChannel, startMomentum, stopMomentum, view, cur };
 </script>
 </body>
 </html>
