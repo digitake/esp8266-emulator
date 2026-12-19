@@ -28,7 +28,8 @@ int gpio_func_of(int pin) { return (pin == 0 || pin == 2 || pin == 4 || pin == 5
 static char mode_now[17];
 
 // Sigma-delta modulator (GPIO_SIGMA_DELTA 0x60000368: bit 16 enable, 15:8 prescaler, 7:0 target). It clocks at
-// 80 MHz / (prescaler + 1) and feeds every pin whose GPIO_PINx bit 0 (SOURCE) is set. Density is target / 256 with the target
+// APB clock / (prescaler + 1): measured 52 MHz/(prescaler+1) when the CPU ran at the 52 MHz reset clock (hwtest9, 4.92 us/bit at 255)
+// and feeds every pin whose GPIO_PINx bit 0 (SOURCE) is set. Density is target / 256 with the target
 // read as UNSIGNED 0..255, produced by an 8-bit accumulator whose carry is the output bit. Measured on a real chip (hwtest4,
 // 6 MS/s capture): targets -128, -64, 0, 64, 127, -1, 32, -100 gave 50, 75, 0, 25, 49.6, 99.6, 12.5, 61 %; the TRM's
 // signed (target + 128) / 256 does not match what the hardware does.
@@ -39,11 +40,11 @@ static int sd_enabled(void) { return (SD_REG >> 16) & 1; }
 static int sd_density(void) { return (int)(SD_REG & 0xFF); }                          // 0..255 of 256
 static int pin_on_sd(int pin) { return pin < 16 && sd_enabled() && (gpio_pin[pin] & 1); }
 
-// Exact output bit at an emulated tick: one modulator clock = 2 * (prescaler + 1) ticks of the 160 MHz timebase.
+// Exact output bit at an emulated tick: one modulator clock = (prescaler + 1) APB clocks (hwtest9/13/14: 52, 80, 115.5, 160 MHz APB all measured).
 int soc_sd_bit_at(uint64_t tick)
 {
-    uint64_t period = 2ull * (((SD_REG >> 8) & 0xFF) + 1);
-    uint64_t n = tick > sd_ref ? (tick - sd_ref) / period : 0;
+    uint64_t period = 160000ull * (((SD_REG >> 8) & 0xFF) + 1);
+    uint64_t n = tick > sd_ref ? (tick - sd_ref) * E.apb_khz / period : 0;
     uint64_t d = (uint64_t)sd_density();
     return (int)(((n * d) >> 8) - (n ? (((n - 1) * d) >> 8) : 0));
 }

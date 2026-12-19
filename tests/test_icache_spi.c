@@ -47,7 +47,7 @@ static void setup_flash(uint8_t flash_mode, bool strict_qe)
     E.flash_size = sizeof test_flash;
     E.flash_map_off = 0;
     E.flash_qe_strict = strict_qe;
-    E.tpc = 2;
+    E.tpc = 2; E.tpc_fp = 2u<<16; E.cpu_khz = E.apb_khz = 80000;
 
     spi0_reset();
     dport[0x0C / 4] = 1u << 8; // enable icache

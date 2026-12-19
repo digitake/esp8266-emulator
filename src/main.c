@@ -8,6 +8,7 @@
 #include "components/gpio_export.h"
 #include "components/vkz.h"
 #include "components/gpio_expander.h"
+#include "components/clock.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1918,6 +1919,8 @@ static void usage_exit(int code)
         "  --chip NAME            esp8266, esp12e, esp12f, esp8285, esp8285h16\n"
         "  --flash-size BYTES     set physical capacity (fixed for ESP8285 profiles)\n"
         "  --flash-id HEX         set the 24-bit JEDEC flash ID\n"
+        "  --reset-clock N        CPU/APB clock before the guest programs the PLL: 80 (default, what the SDK leaves) or 52 (the chip's real reset clock, for bare-metal images)\n"
+        "  --flash-mhz N          flash clock 20, 26, 40 or 80 MHz instead of the image header's (a real NodeMCU read a 40m DIO image as ~20 MHz: 7.6 us per cache line)\n"
         "  --flash-qe MODE        ignore (default) or strict: with strict, quad reads/programs fail (bus reads 0xFF)\n"
         "                         unless the guest has set the flash QE bit, as on chips that need it\n"
         "  --net-profile FILE     opt-in image-bound Arduino 3.1.2 virtual station\n"
@@ -2033,6 +2036,18 @@ int main(int argc, char **argv)
             if (!forced_id || forced_id > 0xffffffu) {
                 fprintf(stderr, "flash ID must be a nonzero 24-bit value\n"); return 2;
             }
+            i++;
+        }
+        else if (!strcmp(a, "--reset-clock") && v) {
+            int mhz = atoi(v);
+            if (mhz != 52 && mhz != 80) { fprintf(stderr, "--reset-clock takes 52 or 80\n"); return 2; }
+            clock_set_reset_khz((uint32_t)mhz * 1000u);
+            i++;
+        }
+        else if (!strcmp(a, "--flash-mhz") && v) {
+            int mhz = atoi(v);
+            if (mhz != 20 && mhz != 26 && mhz != 40 && mhz != 80) { fprintf(stderr, "--flash-mhz takes 20, 26, 40 or 80\n"); return 2; }
+            E.flash_mhz = mhz;
             i++;
         }
         else if (!strcmp(a, "--flash-qe") && v) {

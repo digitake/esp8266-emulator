@@ -4,6 +4,7 @@
 // back into the firmware (putc1 hooks, interrupt handlers, ets_run tasks) does so with real guest calls.
 #include "emu.h"
 #include "crypto.h"
+#include "components/clock.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -581,7 +582,7 @@ FN(r_wdt_enable) { hle_wr32(0x60000900, wdt_saved_ctrl); RETV(); }
 FN(r_delay_us) {
     uint64_t us = A2;
     E.tick += us * 160;
-    E.cycles += us * E.cpu_mhz;
+    E.cycles += us * E.cpu_khz / 1000;
     RETV();
 }
 FN(r_update_cpu_freq) { rom_cpu_freq = A2; RETV(); }
@@ -681,10 +682,17 @@ static void rf_i2c(uint32_t k)
     if (k == 36) { RET(v); return; }
     uint32_t msb = A5 & 7, lsb = A6 & 7, mask = (msb >= lsb) ? ((1u << (msb - lsb + 1)) - 1) : 0;
     if (k == 37) { RET((v >> lsb) & mask); return; }
-    if (k == 38) { *r = (uint8_t)A5; RETV(); return; }
+    if (k == 38) { *r = (uint8_t)A5; if (blk == 0x67 && host == 4) clock_pll_write(reg, *r); RETV(); return; }
     *r = (uint8_t)((*r & ~(mask << lsb)) | ((A7 & mask) << lsb));
+    if (blk == 0x67 && host == 4) clock_pll_write(reg, *r);
     RETV();
 }
+
+// The same four functions at their fixed ROM addresses (nosdk8266 and the SDK call them directly).
+FN(r_i2c_read)  { rf_i2c(36); }
+FN(r_i2c_readm) { rf_i2c(37); }
+FN(r_i2c_write) { rf_i2c(38); }
+FN(r_i2c_writem){ rf_i2c(39); }
 
 typedef struct { uint32_t addr; const char *name; void (*fn)(void); } rom_entry_t;
 static const rom_entry_t rom_table[] = {
@@ -718,6 +726,10 @@ static const rom_entry_t rom_table[] = {
     { 0x40002be8, "ets_putc", r_ets_putc },
     { 0x40002ecc, "ets_delay_us", r_delay_us },
     { 0x40002f04, "ets_update_cpu_frequency", r_update_cpu_freq },
+    { 0x40007268, "rom_i2c_readReg", r_i2c_read },
+    { 0x4000729c, "rom_i2c_readReg_Mask", r_i2c_readm },
+    { 0x400072d8, "rom_i2c_writeReg", r_i2c_write },
+    { 0x4000730c, "rom_i2c_writeReg_Mask", r_i2c_writem },
     { 0x40002f0c, "ets_get_cpu_frequency", r_get_cpu_freq },
     { 0x40002fa0, "ets_wdt_enable", r_wdt_enable },
     { 0x400030f0, "ets_wdt_disable", r_wdt_disable },
@@ -896,7 +908,7 @@ void rom_boot(void)
     E.loop_dispatches = 0;
     E.setup_calls = E.loop_calls = 0;
     cpu_reset();
-    cpu_set_freq(80);
+    clock_reset(0);                         // reset clock (80 MHz unless --reset-clock 52), PLL registers cleared
     ev_stage(STAGE_ROM);
     rom_data_init();
 

@@ -78,8 +78,13 @@ enum boot_stage {
 typedef struct {
     uint64_t cycles;        // CPU cycles (1 per instruction)
     uint64_t tick;          // virtual time in 1/160 us units
-    uint32_t tpc;           // ticks per cycle: 1 at 160 MHz, 2 at 80 MHz
+    uint32_t tpc;           // whole ticks per CPU cycle (tpc_fp >> 16): 1 at 160 MHz, 2 at 80 MHz, 0 above 160 MHz
+    uint32_t tpf;           // fractional part of ticks per cycle, 16 bits (tpc_fp & 0xFFFF); 0 at 80/160 MHz
+    uint32_t tfa;           // fractional tick accumulator
+    uint32_t tpc_fp;        // ticks per cycle, 16.16 fixed point: 160000 * 65536 / cpu_khz
     uint32_t cpu_mhz;
+    uint32_t cpu_khz;       // CPU clock (52000 reset .. 346667): see components/clock.c
+    uint32_t apb_khz;       // APB clock: UART, FRC timers, SPI, sigma-delta, flash SPI (/4) count in these
     uint64_t next_event;    // tick of the next timer/peripheral event
     uint64_t slice_end;     // tick when control returns to the host loop for I/O
     uint64_t ccomp_tick;    // tick when CCOUNT reaches CCOMPARE0
@@ -95,6 +100,7 @@ typedef struct {
     const struct chip_profile *chip_profile;
     uint32_t flash_map_off;          // flash offset mapped at 0x40200000
     uint32_t flash_id;
+    int flash_mhz;                   // --flash-mhz: override the image header's flash clock (20, 26, 40 or 80); 0 = use the header
     bool flash_qe_strict;            // --flash-qe strict: quad reads/programs fail unless the flash QE bit is set
     bool flash_dirty;
 
@@ -166,6 +172,15 @@ void irq_update(void);
 void irq_raise_edge(int n);
 uint32_t cpu_ccount(void);
 void cpu_set_freq(uint32_t mhz);
+void soc_clock_changed(void);                              // after cpu_set_clocks: peripherals re-base
+void cpu_set_clocks(uint32_t cpu_khz, uint32_t apb_khz);   // arbitrary CPU/APB clocks (components/clock.c)
+// Time conversions for the 160 MHz tick timebase. APB clock counts -> ticks and back, CPU cycles -> ticks and back (all exact integer maths).
+static inline uint64_t apb_to_ticks(uint64_t clks) { return (clks * 160000ull + E.apb_khz / 2) / E.apb_khz; }
+static inline uint64_t ticks_to_apb(uint64_t ticks) { return ticks * E.apb_khz / 160000ull; }
+static inline uint64_t cyc_to_ticks(uint64_t c) { return (c * E.tpc_fp) >> 16; }
+static inline uint64_t cyc_to_ticks_ceil(uint64_t c) { return (c * E.tpc_fp + 0xFFFF) >> 16; }
+static inline uint64_t ticks_to_cyc(uint64_t t) { return (t << 16) / E.tpc_fp; }
+static inline uint64_t ticks_to_cyc_ceil(uint64_t t) { return ((t << 16) + E.tpc_fp - 1) / E.tpc_fp; }
 void cpu_reschedule_ccompare(void);
 
 // soc.c (memory map + peripherals)

@@ -24,7 +24,7 @@ static void reset(void)
 {
     memset(&E, 0, sizeof E);
     E.flash = flash; E.flash_size = sizeof flash;
-    E.tpc = 2; E.cpu_mhz = 80;
+    E.tpc = 2; E.tpc_fp = 2u<<16; E.cpu_khz = E.apb_khz = 80000; E.cpu_mhz = 80;
     E.slice_end = E.ccomp_tick = UINT64_MAX;
     cpu_reset(); soc_power_on(); soc_schedule();
     nsunk = 0; rx_counter = 0;

@@ -4,6 +4,8 @@ Six small images for comparing a real ESP8266 with the emulator on a logic analy
 (needs `gcc-xtensa-lx106 binutils-xtensa-lx106 esptool`); images land in `out/hwtestN.bin`, flash each at **0x0**:
 `esptool write_flash 0x0 hwtestN.bin` (DIO, 40 MHz, 4 MB header). Each image repeats its test forever with a 20 ms gap.
 
+Run the emulator with `--reset-clock 52` to get the real 52 MHz boot clock (default stays 80 MHz so SDK images work); the PLL writes and DPORT x2 bit then move CPU/APB through all measured steps (52, 80, 115, 160, 173, 231, 320 MHz; see src/components/clock.c).
+
 All images default to 80 MHz CPU / APB (the PLL writes from cnlohr/nosdk8266). `MHZ=52 ./build.sh` (or `MHZ=160`) builds the lower-clock set into `out-52/` without touching the PLL (the chip's reset clock; UART/SPI dividers assume APB = CPU = 52 MHz, as nosdk8266 does). The
 calibration pulse (80000 CPU cycles, or 52000 in the 52 MHz build), a 0.5 ms low gap, then GPIO5 stays high for the test body. Trigger on the
 rising edge after the gap. The 1 ms pulse tells you the real CPU clock, so a wrong PLL setup is visible at once.
@@ -16,6 +18,13 @@ rising edge after the gap. The 1 ms pulse tells you the real CPU clock, so a wro
 | 4 | Sigma-delta on GPIO4, targets -128..127, modulator 312 kHz / 1 MHz / 2 MHz | 4, 5 | 24 MHz |
 | 5 | FRC1/FRC2 rates (/1, /16, /256): GPIO4 toggles every 1000 timer counts | 4, 5 | 1 MHz |
 | 6 | iCache: 9 KB of straight-line GPIO4 toggles run from IRAM, then from flash cold, then warm | 4, 5 | 24 MHz |
+| 9 | Slow sigma-delta: prescaler 255..0, several targets, 5 ms each (modulator clock measured at 52 MHz) | 4, 5 | 24 MHz |
+| 13 | Sigma-delta matrix: prescalers 255..0 x targets 64/128/192, then 15 targets at prescaler 63; 3 ms per step; builds for 52/80/160 MHz CPU | 4, 5 | 24 MHz |
+| 14 | Sigma-delta at every CPU/APB clock step (52, 80, 115, 160, 173, 231, 320 MHz): (255,64), (63,128), (15,192) per step; step j = j+1 pulses of 200 us on GPIO5 | 4, 5 | 24 MHz |
+| 10 | iCache layout probe: data loads from flash 0x40280000+, GPIO4 pulse per load (wide = miss); stride walks + aliasing at S = 1 KB..256 KB. Probe flash CS (GPIO11) as an extra channel | 4, 5, CS | 24 MHz |
+| 15 | iCache capacity (N = 128..2048 lines, two passes) and associativity (8 same-set candidates at S = 4K..64K, forward then backward); probe flash CS | 4, 5, CS | 24 MHz |
+| 11 | I2S TX from the CPU FIFO: 16 words at 1 MHz, 2 MHz, 500 kHz BCK; GPIO15 BCK, GPIO2 WS, GPIO3 DATA; variant n announced by n pulses on GPIO4 | 15, 2, 3, 4, 5 | 24 MHz |
+| 12 | Same as 11 but fed by SLC DMA (descriptor in DRAM); GPIO4 pulse after DMA done, 3 pulses on timeout | 15, 2, 3, 4, 5 | 24 MHz |
 
 `hwtest0.bin` runs all six tests back to back in one image (no reflashing): before test k the firmware sends k short
 20 us pulses on GPIO5, then the usual calibration pulse and test body. The cycle (about 0.3 s) repeats; capture pins 1, 2, 4, 5, 12-15
@@ -31,7 +40,7 @@ the nosdk8266 table (52, 80, 115, 160, 173, 231, 320 MHz; 189 and 346 are left o
 reset, and it starts over (the round counter lives in RTC user memory, so a power cycle restarts at round 0). Clock step i (1-based table index:
 1 = 52, 2 = 80, 3 = 115, 4 = 160, 5 = 173, 6 = 231, 7 = 320) is announced by i pulses on GPIO5, 200 us wide in the safe rounds and 500 us wide in the ramp.
 Every frame still has the 1 ms calibration pulse. Peripheral clock assumed per step is from the nosdk8266 README (115 -> APB 115, 173 -> 173, 231 -> 115,
-320 -> 80; Minespclone's own table uses 160 for 320), so a wrong UART/SPI timing at a step shows which assumption is off. If the board hangs at a step
+320 -> 160, measured with hwtest14: the README said 80 but sigma-delta bit times show APB 160 at the 320 MHz setting), so a wrong UART/SPI timing at a step shows which assumption is off. If the board hangs at a step
 (nosdk8266 says 173+ MHz may need a >0.2 s power-off to boot), power-cycle it; the last announced step is the one that failed.
 
 Notes

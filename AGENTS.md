@@ -28,3 +28,5 @@ node --input-type=module --check < gui/esp32_worker.js
 ```
 
 More detail (only read when needed): `docs/ARCHITECTURE.md`, `docs/TESTING.md`, `docs/NETWORKING.md`, `docs/USER-MANUAL.md`, `docs/BENCHMARKS.md`.
+
+9. **Clock tree (`src/components/clock.c`)**: CPU and APB are separate (`E.cpu_khz`, `E.apb_khz`; ticks are 160 MHz, fractional via `E.tpc_fp`). PLL I2C writes (block 0x67 regs 1/2, via ROM i2c entries) and DPORT 0x14 bit 0 (CPU x2) change them. Table verified on hardware for 52/80/115/160/173/231/320 (hwtest14); 0xC8/0x11 and 0xC8/0xA1 pairs are inferred. Reset clock is 80 MHz by default, `--reset-clock 52` for hardware behaviour. Peripherals must use `apb_to_ticks`/`cyc_to_ticks`, not `E.tpc`.

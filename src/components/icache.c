@@ -22,9 +22,9 @@ static uint32_t icache_miss_ticks(void)
     // Mode and clock come from SPI0_CTRL, which the boot ROM set from the header and the guest may have changed.
     uint32_t ctrl = peri[SPI0_CTRL_REG];
     uint32_t mode = (ctrl & (1u << 24)) ? 0 : (ctrl & (1u << 20)) ? 1 : (ctrl & (1u << 23)) ? 2 : 3;
-    if (!(ctrl & ((1u << 24) | (1u << 20) | (1u << 23) | (1u << 14)))) return ((ctrl & (1u << 13)) ? 8 + 24 + 8 + 256 : 8 + 24 + 256) * (((ctrl & 0x1000) ? 1u : (((ctrl >> 8) & 0xF) + 1)) * 2);
-    uint32_t ticks_per_clk = ((ctrl & 0x1000) ? 1u : (((ctrl >> 8) & 0xF) + 1)) * 2;   // 160 MHz ticks per SPI clock
-    return clocks[mode] * ticks_per_clk;
+    if (!(ctrl & ((1u << 24) | (1u << 20) | (1u << 23) | (1u << 14)))) return apb_to_ticks(((ctrl & (1u << 13)) ? 8 + 24 + 8 + 256 : 8 + 24 + 256) * ((ctrl & 0x1000) ? 1u : (((ctrl >> 8) & 0xF) + 1)));
+    uint32_t div = (ctrl & 0x1000) ? 1u : (((ctrl >> 8) & 0xF) + 1);                    // APB clocks per SPI clock
+    return apb_to_ticks((uint64_t)clocks[mode] * div);
 }
 
 void icache_sync(void)
@@ -52,14 +52,15 @@ static const uint8_t *icache_line(uint32_t a, int data)
     if (!IC.enabled) { icache_refused(a); return NULL; }
     uint32_t off = a - FLASHMAP_BASE, line = off >> 5, set = line & (ICACHE_SETS - 1), tag = line | 0x80000000u;
     for (unsigned w = 0; w < IC.ways; w++)
-        if (IC.tag[w][set] == tag) { IC.victim[set] = (uint8_t)(w ^ 1); ic_prof_hit(data); return icache_way(w) + set * ICACHE_LINE; }
+        // A hit leaves the replacement state alone (FIFO / alternate way); measured with hwtest10 + hwtest15.
+        if (IC.tag[w][set] == tag) { ic_prof_hit(data); return icache_way(w) + set * ICACHE_LINE; }
     uint32_t fo = E.flash_map_off + (off & ~(ICACHE_LINE - 1));
     if (!E.flash || fo >= E.flash_size) return NULL;
     unsigned w = IC.ways > 1 ? IC.victim[set] : 0;
     uint8_t *dst = icache_way(w) + set * ICACHE_LINE;
     if (__builtin_expect(IC.spi_emu, 0)) {
         uint32_t ctrl = peri[SPI0_CTRL_REG];
-        uint32_t tpc_spi = ((ctrl & 0x1000u) ? 1u : (((ctrl >> 8) & 0xFu) + 1u)) * 2u;
+        uint32_t tpc_spi = (uint32_t)apb_to_ticks((ctrl & 0x1000u) ? 1u : (((ctrl >> 8) & 0xFu) + 1u));
         spi0_icache_read(fo, dst, ICACHE_LINE, E.tick, tpc_spi);
         IC.spi_xfers++;
         IC.spi_bytes += ICACHE_LINE;
@@ -70,7 +71,7 @@ static const uint8_t *icache_line(uint32_t a, int data)
         memset(dst + n, 0xFF, ICACHE_LINE - n);
     }
     IC.tag[w][set] = tag;
-    IC.victim[set] = (uint8_t)(w ^ 1);
+    IC.victim[set] = (uint8_t)(w ^ 1);         // next fill of this set goes to the other way
     IC.last_line = ~0u;                 // the refill may have evicted the CPU's fast-path line
     IC.misses++;
     if (data) IC.data_misses++;

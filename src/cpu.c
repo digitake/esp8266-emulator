@@ -53,20 +53,35 @@ static inline const uint8_t *fetch(uint32_t pc)
 
 uint32_t cpu_ccount(void) { return (uint32_t)E.cycles + C.ccount_adj; }
 
+// One CPU cycle of virtual time. tpf is 0 at 80/160 MHz (whole ticks per cycle); other clocks carry the fraction.
+#define TICK1() do { E.tick += E.tpc; if (__builtin_expect(E.tpf != 0, 0)) { E.tfa += E.tpf; E.tick += E.tfa >> 16; E.tfa &= 0xFFFF; } } while (0)
+
 void cpu_reschedule_ccompare(void)
 {
     uint32_t d = C.ccompare - cpu_ccount();
     uint64_t dc = d ? d : 0x100000000ull;
-    E.ccomp_tick = E.tick + dc * E.tpc;
+    E.ccomp_tick = E.tick + cyc_to_ticks_ceil(dc);
     soc_schedule();
+}
+
+void cpu_set_clocks(uint32_t cpu_khz, uint32_t apb_khz)
+{
+    if (cpu_khz < 1000) cpu_khz = 80000;
+    if (apb_khz < 1000) apb_khz = 80000;
+    E.cpu_khz = cpu_khz;
+    E.apb_khz = apb_khz;
+    E.cpu_mhz = (cpu_khz + 500) / 1000;
+    E.tpc_fp = (uint32_t)(160000ull * 65536ull / cpu_khz);
+    E.tpc = E.tpc_fp >> 16;
+    E.tpf = E.tpc_fp & 0xFFFF;
+    E.tfa = 0;
+    cpu_reschedule_ccompare();
 }
 
 void cpu_set_freq(uint32_t mhz)
 {
     if (mhz != 80 && mhz != 160) mhz = 80;
-    E.cpu_mhz = mhz;
-    E.tpc = 160 / mhz;
-    cpu_reschedule_ccompare();
+    cpu_set_clocks(mhz * 1000, 80000);      // the 80/160 MHz PLL settings both have an 80 MHz APB
 }
 
 void irq_update(void)
@@ -802,11 +817,11 @@ static KEEP_DISPATCH_SITES void cpu_block(unsigned budget, int observe)
     pc=C.pc; \
     if(__builtin_expect(observe, 0)) { \
         if(E.dbg_hook && E.dbg_hook(pc)) return; \
-        if(E.entry_hook && E.entry_hook(pc)) { E.cycles+=16; E.tick+=16*E.tpc; return; } \
+        if(E.entry_hook && E.entry_hook(pc)) { E.cycles+=16; E.tick+=cyc_to_ticks(16); return; } \
         if(pc==E.sym_setup || pc==E.sym_loop || (E.watch_any && watch_test(pc))) watch_hit(pc); \
     } \
     const uint8_t *p=fetch(pc); \
-    if(__builtin_expect(!p, 0)) { cpu_exception(IC.model && IC.fault && pc-FLASHMAP_BASE<FLASHMAP_SIZE ? EXC_IFETCH_ERR : EXC_IFETCH_PROHIB,pc,pc); E.cycles++; E.tick+=E.tpc; return; } \
+    if(__builtin_expect(!p, 0)) { cpu_exception(IC.model && IC.fault && pc-FLASHMAP_BASE<FLASHMAP_SIZE ? EXC_IFETCH_ERR : EXC_IFETCH_PROHIB,pc,pc); E.cycles++; TICK1(); return; } \
     uint32_t raw=rd32le(p)&0xffffffu; \
     d=&decoded[((pc>>1)^(pc>>16))&(DECODE_SLOTS-1)]; \
     if(__builtin_expect(d->pc!=pc || (d->raw&0xffffff)!=raw, 0)) decode(d,pc,raw); \
@@ -814,16 +829,16 @@ static KEEP_DISPATCH_SITES void cpu_block(unsigned budget, int observe)
     if(__builtin_expect(observe, 0)) { dbg_watch_r(pc, ilen ? ilen : 3); dbg_prof_hit(pc); } \
     npc=pc+ilen; r=d->r; s=d->s; t=d->t; imm=d->imm; \
 } while(0)
-#define END() do { C.pc=npc; E.cycles++; E.tick+=E.tpc; return; } while(0)
+#define END() do { C.pc=npc; E.cycles++; TICK1(); return; } while(0)
 #ifdef __EMSCRIPTEN__
-#define NEXT() do { C.pc=npc; E.cycles++; E.tick+=E.tpc; if(!--budget || E.irq_req) return; goto next_op; } while(0)
+#define NEXT() do { C.pc=npc; E.cycles++; TICK1(); if(!--budget || E.irq_req) return; goto next_op; } while(0)
 #define OP(name) case name
     for (;;) {
     next_op:
         FETCH();
         switch (d->op) {
 #else
-#define NEXT() do { C.pc=npc; E.cycles++; E.tick+=E.tpc; if(!--budget || E.irq_req) return; FETCH(); goto *dispatch[d->op]; } while(0)
+#define NEXT() do { C.pc=npc; E.cycles++; TICK1(); if(!--budget || E.irq_req) return; FETCH(); goto *dispatch[d->op]; } while(0)
 #define OP(name) op_##name
     FETCH();
     goto *dispatch[d->op];
@@ -903,7 +918,7 @@ OP(D_CALLX0): { npc=A[s]; A[0]=pc+3; pc_ring[pc_ring_i++&63]=pc; ic_prof_call(np
 #ifdef __EMSCRIPTEN__
 default:
 #endif
-OP(D_SLOW): step_slow(); E.cycles++; E.tick+=E.tpc; return;
+OP(D_SLOW): step_slow(); E.cycles++; TICK1(); return;
 #ifdef __EMSCRIPTEN__
         }
     }
@@ -940,7 +955,7 @@ int cpu_run(uint32_t stop_pc)
             if (E.next_event > E.tick) {
                 uint64_t d = E.next_event - E.tick;
                 E.tick = E.next_event;
-                E.cycles += d / E.tpc;
+                E.cycles += ticks_to_cyc(d);
             }
             continue;
         }
@@ -949,18 +964,18 @@ int cpu_run(uint32_t stop_pc)
             if (pc == stop_pc) { E.fault_jmp = prev; return STOP_RET; }
             rom_hle(pc);
             E.cycles += 16;
-            E.tick += 16 * E.tpc;
+            E.tick += cyc_to_ticks(16);
             continue;
         }
         // Execute up to 256 instructions and stop at the exact scheduled event.
         // Overdue recurring events retain the original one-instruction catch-up.
         uint64_t remaining = E.next_event > E.tick ? E.next_event - E.tick : 0;
-        unsigned budget = !remaining ? 1 : remaining >= 512 ? 256 : (unsigned)((remaining + E.tpc - 1) / E.tpc);
+        unsigned budget = !remaining ? 1 : remaining >= 512 ? 256 : (unsigned)ticks_to_cyc_ceil(remaining);
         if (budget > 256) budget = 256;
         int observe = E.sym_setup || E.sym_loop || E.watch_any || E.entry_hook || E.dbg_hook || g_mem_watch.active || g_prof.active;
 #ifdef __EMSCRIPTEN__
         int jmode = wasm_jit_get_mode();
-        if (jmode && !observe && !ic_prof_is_active() && budget >= 2 &&
+        if (jmode && !observe && !E.tpf && !ic_prof_is_active() && budget >= 2 &&
             ((pc - IRAM_BASE < IRAM_SIZE) || ((jmode >= 2 || !IC.model) && pc - FLASHMAP_BASE < FLASHMAP_SIZE))) {
             if (wasm_jit_try_exec(pc, budget) > 0) continue;
         }

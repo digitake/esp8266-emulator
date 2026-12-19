@@ -32,6 +32,7 @@ uint32_t __udivsi3(uint32_t n, uint32_t d)
 
 extern void rom_i2c_writeReg(uint8_t block, uint8_t host, uint8_t reg, uint8_t data);
 extern void software_reset(void);
+extern void rom_i2c_writeReg_Mask(uint8_t block, uint8_t host, uint8_t reg, uint8_t msb, uint8_t lsb, uint8_t data);
 extern void Cache_Read_Enable(uint32_t a, uint32_t b, uint32_t c);
 
 static inline uint32_t ccount(void) { uint32_t c; __asm__ volatile("rsr %0, ccount" : "=a"(c)); return c; }
@@ -53,7 +54,7 @@ static void pin_gpio_out(int pin) { pin_func(pin, (pin == 0 || pin == 2 || pin =
 // 52 is only valid straight after reset (PLL untouched). 115/173/231/320 are the README's overclock settings.
 static const struct { uint16_t cpu, apb; uint8_t reg1, reg2, x2; } clocks[] = {
     {  52,  52, 0x00, 0x00, 0 }, {  80,  80, 0x88, 0x91, 0 }, { 115, 115, 0x88, 0x11, 0 }, { 160,  80, 0x88, 0x91, 1 },
-    { 173, 173, 0x88, 0xA1, 0 }, { 231, 115, 0x88, 0x11, 1 }, { 320,  80, 0xC8, 0x91, 1 },
+    { 173, 173, 0x88, 0xA1, 0 }, { 231, 115, 0x88, 0x11, 1 }, { 320, 160, 0xC8, 0x91, 1 },
 };
 static void set_clock_idx(int i)
 {
@@ -72,7 +73,7 @@ static void set_clock(uint32_t mhz)
 static void init(void)
 {
     REG(WDT_CTL) &= ~1u;                                  // hardware watchdog off
-    if (TEST < 7) set_clock(MHZ);                         // the sweep images need the 52 MHz reset state
+    if (TEST < 7 || (TEST >= 9 && TEST != 14)) set_clock(MHZ);   // the sweep images (7, 8, 14) need the 52 MHz reset state
     pin_gpio_out(SYNC);
     pin_gpio_out(SIG);
     lo(SYNC); lo(SIG);
@@ -254,6 +255,33 @@ static void body9(void)
 }
 #endif
 
+// ---- TEST 13: sigma-delta matrix at the build's CPU clock (52/80/160 builds): prescaler x target. Step = SYNC dip + 100 us pulse, then 3 ms.
+//  A: targets 64/128/192 at prescalers 255,128,64,32,16,8,4,2,1,0 (30 steps); B: targets 1,2,3,4,8,16,32,96,127,129,160,224,240,254,255 at prescaler 63.
+// ---- TEST 14: sigma-delta at every CPU/APB clock step (52, 80, 115, 160, 173, 231, 320 MHz): step j announced by j+1 pulses of 200 us on GPIO5,
+//  then (prescaler,target) = (255,64), (63,128), (15,192), 3 ms each, then GPIO5 low; software reset after the last step.
+#if TEST == 13 || TEST == 14
+static void sd_step(uint32_t pre, uint32_t t, uint32_t us)
+{
+    lo(SYNC); delay_us(50); hi(SYNC); delay_us(100); lo(SYNC); delay_us(50); hi(SYNC);
+    REG(SIGMA_DELTA) = (1u << 16) | (pre << 8) | t;
+    delay_us(us);
+}
+static void sd_begin(void) { REG(GPIO_PIN(SIG)) |= 1u; }
+static void sd_end(void) { REG(SIGMA_DELTA) = 0; REG(GPIO_PIN(SIG)) &= ~1u; lo(SIG); }
+#endif
+#if TEST == 13
+static void body13(void)
+{
+    static const uint16_t pres[] = { 255, 128, 64, 32, 16, 8, 4, 2, 1, 0 };
+    static const uint8_t tg[] = { 1, 2, 3, 4, 8, 16, 32, 96, 127, 129, 160, 224, 240, 254, 255 };
+    sd_begin();
+    for (unsigned i = 0; i < sizeof pres / sizeof *pres; i++)
+        for (uint32_t t = 64; t <= 192; t += 64) sd_step(pres[i], t, 3000);
+    for (unsigned i = 0; i < sizeof tg; i++) sd_step(63, tg[i], 3000);
+    sd_end();
+}
+#endif
+
 // ---- TEST 5: FRC1/FRC2 timer counting rates. GPIO4 toggles every 1000 timer counts, polling the counter.
 #if TEST == 5 || TEST == 0 || TEST == 7 || TEST == 8
 static void frc2_run(uint32_t ctrl, int toggles)
@@ -322,6 +350,157 @@ static void body6(void)
 }
 #endif
 
+// ---- TEST 10: iCache layout probe with data loads from the flash window (0x40280000+, flash offset 0x80000, unused area).
+// Every probe is one pulse on GPIO4 around a single l32i, so pulse width = load latency (a miss adds the SPI refill, ~4 us at 40 MHz DIO).
+// Probe flash CS (GPIO11 on ESP-12 modules; pad on the flash chip, pin 1 of the SOIC-8) on a third channel: each miss = one CS pulse.
+// Phases, each announced by a low dip of 50 us on GPIO5 (SYNC) and p*20 us: 
+//  1 line walk: 16 word reads at stride 4 (2 lines): cold, then warm.     miss only at index 0 and 8 when cold.
+//  2 stride 32: 16 reads (16 lines): cold, then warm.
+//  3 stride 64: 8 reads cold, then 8 of those at stride 32 offset 32 (the odd lines).
+//  4 aliasing: for S = 1K,2K,4K,8K,16K,32K,64K,128K,256K, 5 probes: A, A+S, A, A+2S, A+S. Pulse 3 wide = A+S evicted A (direct-mapped
+//    and S a multiple of the cache size). Pulse 5 wide with pulse 3 narrow = 2-way LRU, A+2S evicted A+S. All narrow = no alias.
+//    The 9 groups are separated by 100 us. Emulator: 2 ways x 16 KB, so the first alias is S=16K.
+#if TEST == 10 || TEST == 15
+static inline void probe(uint32_t addr)
+{
+    uint32_t m = 1u << SIG, tmp;
+    __asm__ volatile("s32i %1, %2, 0\n memw\n l32i %0, %3, 0\n memw\n s32i %1, %4, 0\n memw\n"
+                     : "=&a"(tmp) : "a"(m), "a"(0x60000304), "a"(addr), "a"(0x60000308) : "memory");
+    (void)tmp;
+    delay_us(8);
+}
+static void phase(int p)
+{
+    lo(SYNC); delay_us(50); hi(SYNC);
+    for (int i = 0; i < p; i++) { delay_us(20); lo(SYNC); delay_us(20); hi(SYNC); }
+    delay_us(100);
+}
+#define FB 0x40280000u
+#endif
+#if TEST == 10
+static void body10(void)
+{
+    Cache_Read_Enable(0, 0, 1);
+    phase(1);
+    for (int r = 0; r < 2; r++) { for (int i = 0; i < 16; i++) probe(FB + i * 4); delay_us(50); }
+    phase(2);
+    for (int r = 0; r < 2; r++) { for (int i = 0; i < 16; i++) probe(FB + 0x1000 + i * 32); delay_us(50); }
+    phase(3);
+    for (int i = 0; i < 8; i++) probe(FB + 0x2000 + i * 64);
+    delay_us(50);
+    for (int i = 0; i < 8; i++) probe(FB + 0x2000 + 32 + i * 64);
+    delay_us(50);
+    phase(4);
+    for (int k = 0; k < 9; k++) {
+        uint32_t a = FB + 0x4000 + k * 0x40, s = 0x400u << k;
+        probe(a); probe(a + s); probe(a); probe(a + 2 * s); probe(a + s);
+        delay_us(100);
+    }
+}
+#endif
+
+// ---- TEST 15: iCache capacity and associativity (follow-up to test 10, whose aliasing groups showed no conflict at all up to S = 128 KB).
+// Capacity: for N = 128, 256, 512, 768, 1024, 1536, 2048 lines (32 B each, from 0x40280000): cache flush, two passes over the N lines. Phase k = 1..7.
+//   Misses in pass 2 (CS pulses / wide GPIO4 pulses) show how many lines were lost.
+// Associativity: for S = 4K, 8K, 16K, 32K, 64K (phases 8..12): flush, read A + k*S for k = 0..7 forward, then k = 7..0 backwards.
+//   The hits at the start of the backward pass = how many same-set lines the cache keeps (LRU: ways).
+#if TEST == 15
+static void body15(void)
+{
+    static const uint16_t ns[] = { 128, 256, 512, 768, 1024, 1536, 2048 };
+    static const uint32_t ss[] = { 4096, 8192, 16384, 32768, 65536 };
+    for (unsigned k = 0; k < 7; k++) {
+        Cache_Read_Enable(0, 0, 1);
+        phase(k + 1);
+        for (int pass = 0; pass < 2; pass++) {
+            for (uint32_t i = 0; i < ns[k]; i++) probe(FB + i * 32);
+            delay_us(100);
+        }
+    }
+    for (unsigned k = 0; k < 5; k++) {
+        Cache_Read_Enable(0, 0, 1);
+        phase(8 + k);
+        for (int j = 0; j < 8; j++) probe(FB + j * ss[k]);
+        delay_us(50);
+        for (int j = 7; j >= 0; j--) probe(FB + j * ss[k]);
+        delay_us(100);
+    }
+}
+#endif
+
+// ---- TESTS 11/12: I2S transmitter (11: words written by the CPU into the TX FIFO; 12: same words fed by the SLC DMA from a descriptor).
+// Pins (Arduino-core I2S map, IOMUX function 1): GPIO15 = BCK (D8), GPIO2 = WS (D4), GPIO3 = DATA (RX pin). Capture BCK, WS, DATA, GPIO5, GPIO4.
+// Variants (announced by n 20 us pulses on GPIO4): 1) 1 MHz BCK 16-bit stereo, 2) 2 MHz BCK, 3) 500 kHz BCK. Each sends 16 words
+// (32 bits each: 0x5A5A0034, 0xA5A50134, 0x5A5A0234 ...) then stops. Test 12 reports on GPIO4: 1 short pulse after DMA completion, 3 pulses on timeout.
+#if TEST == 11 || TEST == 12
+#define I2S_BASE 0x60000E00u
+#define SLC_BASE 0x60000B00u
+#define I2S_R(o) REG(I2S_BASE + (o))
+#define SLC_R(o) REG(SLC_BASE + (o))
+static uint32_t i2s_words[16];
+static void i2s_pins(void)
+{
+    pin_func(15, 1); pin_func(2, 1); pin_func(3, 1);
+    rom_i2c_writeReg_Mask(0x67, 4, 4, 7, 7, 1);           // enable the audio clock output of the BBPLL (as the Arduino core does)
+}
+static void i2s_cfg(uint32_t clkm, uint32_t bck)
+{
+    I2S_R(0x08) = 0xF;                                    // reset TX/RX and both FIFOs
+    I2S_R(0x08) = 0;
+    I2S_R(0x08) = (clkm << 16) | (bck << 22);             // BITS_MOD = 0 (16 bit), master, stereo
+    I2S_R(0x20) = 0;                                      // FIFO_CONF: CPU-fed FIFO (DSCR_EN = bit 12 is set for DMA)
+    I2S_R(0x2C) = 0;
+}
+static void i2s_pulses(int n) { for (int i = 0; i < n; i++) { hi(SIG); delay_us(20); lo(SIG); delay_us(20); } }
+#if TEST == 12
+static uint32_t __attribute__((aligned(4))) dma_desc[3];
+static void dma_send(void)
+{
+    SLC_R(0x00) = 3; SLC_R(0x00) = 0;                     // reset TX/RX links
+    SLC_R(0x10) = 0xFFFFFFFFu; SLC_R(0x0C) = 0;           // clear + disable SLC interrupts
+    SLC_R(0x00) = 1u << 12;                               // SLC mode 1 (as the Arduino core)
+    dma_desc[0] = (1u << 31) | (1u << 30) | (64u << 12) | 64u;   // owner = DMA, eof, datalen 64 (16 words), blocksize 64
+    dma_desc[1] = (uint32_t)i2s_words;
+    dma_desc[2] = 0;
+    I2S_R(0x20) = 1u << 12;                               // FIFO_CONF.DSCR_EN
+    SLC_R(0x24) = (1u << 29) | ((uint32_t)dma_desc & 0xFFFFF);   // RX link start (memory -> I2S TX)
+}
+#endif
+#if TEST == 12
+#define BODY_I2S body12
+#else
+#define BODY_I2S body11
+#endif
+static void BODY_I2S(void)
+{
+    static const uint32_t cfg[3][2] = { { 10, 16 }, { 5, 16 }, { 20, 16 } };    // 160 MHz / (clkm * bck) = 1 MHz, 2 MHz, 0.5 MHz
+    for (int i = 0; i < 16; i++) i2s_words[i] = ((i & 1) ? 0xA5A50000u : 0x5A5A0000u) + (i << 8) + 0x34u;
+    i2s_pins();
+    for (int v = 0; v < 3; v++) {
+        i2s_pulses(v + 1);
+        i2s_cfg(cfg[v][0], cfg[v][1]);
+#if TEST == 11
+        for (int i = 0; i < 16; i++) I2S_R(0x00) = i2s_words[i];
+#else
+        dma_send();
+#endif
+        delay_us(50);
+        I2S_R(0x08) |= 1u << 8;                           // TX_START
+#if TEST == 12
+        uint32_t t = ccount() + cpu_mhz * 4000u;
+        while (!(SLC_R(0x04) & (1u << 16))) {             // SLC_RX_DONE
+            if ((int32_t)(ccount() - t) >= 0) { i2s_pulses(3); break; }
+        }
+        if ((int32_t)(ccount() - t) < 0) i2s_pulses(1);
+#endif
+        delay_ms(2);                                      // 16 words * 32 bits = 512 BCK = 512 us at 1 MHz; 1.02 ms at 500 kHz
+        I2S_R(0x08) &= ~(1u << 8);
+        delay_ms(1);
+    }
+    pin_func(15, 3); pin_func(2, 0); pin_func(3, 3);
+}
+#endif
+
 #define BODY_CAT(a, b) a##b
 #define BODY_EXP(a, b) BODY_CAT(a, b)
 #define BODY_N BODY_EXP(body, TEST)
@@ -349,6 +528,21 @@ void __attribute__((section(".entry"), noreturn)) entry(void)
             RUN(1); RUN(2); RUN(3); RUN(4); RUN(5); RUN(6);
             delay_ms(20);
         }
+        set_clock_idx(1); delay_ms(1);                    // PLL/x2 state survives a software reset: go back to 80 MHz first, or the next boot hangs at the old clock
+        software_reset();
+#elif TEST == 14
+        for (int j = 0; j < 7; j++) {
+            set_clock_idx(j);
+            delay_ms(1);
+            for (int i = 0; i <= j; i++) { hi(SYNC); delay_us(200); lo(SYNC); delay_us(200); }
+            hi(SYNC); delay_cyc(cpu_mhz * 1000u); lo(SYNC); delay_us(500);       // calibration pulse for this clock
+            sd_begin();
+            sd_step(255, 64, 3000); sd_step(63, 128, 3000); sd_step(15, 192, 3000);
+            sd_end();
+            lo(SYNC);
+            delay_ms(20);
+        }
+        set_clock_idx(1); delay_ms(1);                    // PLL/x2 state survives a software reset: go back to 80 MHz first, or the next boot hangs at the old clock
         software_reset();
 #elif TEST == 7
         // clock sweep: 52 MHz (reset state), 80, 160 MHz (valid, non-overclocked PLL settings of cnlohr/nosdk8266); the whole
@@ -361,6 +555,7 @@ void __attribute__((section(".entry"), noreturn)) entry(void)
             RUN(1); RUN(2); RUN(3); RUN(4); RUN(5); RUN(6);
             delay_ms(20);
         }
+        set_clock_idx(1); delay_ms(1);                    // PLL/x2 state survives a software reset: go back to 80 MHz first, or the next boot hangs at the old clock
         software_reset();                                 // back to the 52 MHz reset state
 #elif TEST == 0
         // all tests in one image: test k is announced by k short (20 us) pulses on GPIO5, then the usual calibration frame

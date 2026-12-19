@@ -49,13 +49,16 @@ static uint32_t hspi_beat_in(int phase, uint32_t out, int width)
     return pin_level(12) ? (1u << width) - 1 : 0;      // no slave: MISO (GPIO12) as the pin reads
 }
 
-static uint64_t hspi_clk_ticks(void)
+// APB clocks per SPI clock beat (1 with CLK_EQU_SYSCLK).
+static uint64_t hspi_clk_apb(void)
 {
     uint32_t clk = peri[SPI1 + H_CLOCK];
-    if ((clk & (1u << 31)) || (peri[0x800 / 4] & (1u << 9))) return 2;
+    if ((clk & (1u << 31)) || (peri[0x800 / 4] & (1u << 9))) return 1;
     uint64_t pre = ((clk >> 18) & 0x1FFF) + 1, n = ((clk >> 12) & 0x3F) + 1;
-    return 2 * pre * n;
+    return pre * n;
 }
+// Ticks for 'h' half APB clocks.
+static uint64_t half_apb_ticks(uint64_t h) { return (h * 80000ull + E.apb_khz / 2) / E.apb_khz; }
 
 static inline int hspi_get_bit(int k, bool byte_be, bool lsb, int base_words)
 {
@@ -183,7 +186,7 @@ void soc_hspi_command(uint32_t cmd)
     // rising CLK edge follows 1.5 clocks later with CS_SETUP set (0.5 without), and CS rises with the last falling CLK edge, but
     // SPI_USR stays set for about 6.5 more clocks (independent of CS_HOLD and SPI_CS_HOLD_TIME, which are not modelled).
     uint64_t start = E.tick > hspi_busy_until ? E.tick : hspi_busy_until;
-    hspi_busy_until = start + beats * hspi_clk_ticks() + 13 * (hspi_clk_ticks() / 2);
+    hspi_busy_until = start + half_apb_ticks(2 * beats * hspi_clk_apb() + 13 * hspi_clk_apb());   // beats + 6.5 trailing clocks
     if (hspi_busy_until <= E.tick) { hspi_done(); return; }
     peri[SPI1 + H_CMD] |= (1u << 18);              // SPI_USR stays set until the clocks have run
     soc_schedule();
