@@ -1,6 +1,6 @@
 # Code Map (`docs/MAP.md`)
 
-Generated 2026-12-19 11:54 UTC by `tools/gen_code_map.py` (fingerprint `755c0d34fcc9`). Read this first, then open only the target file or line range.
+Generated 2026-12-19 15:44 UTC by `tools/gen_code_map.py` (fingerprint `c036b59a79a8`). Read this first, then open only the target file or line range.
 
 ## Architecture (1 paragraph)
 
@@ -33,15 +33,15 @@ Generated 2026-12-19 11:54 UTC by `tools/gen_code_map.py` (fingerprint `755c0d34
 | File | Lines | KB | Purpose |
 | --- | ---: | ---: | --- |
 | `.github/workflows/wasm-pages.yml` | 72 | 1.9 | CI build & deploy to GitHub Pages (build/site + esp-emu). |
-| `Makefile` | 185 | 10.7 | Native (make, make gui, make network), check, and WASM (make wasm) build. |
+| `Makefile` | 188 | 10.8 | Native (make, make gui, make network), check, and WASM (make wasm) build. |
 | `examples/tft_scroller/TFT_eSPI.h` | 69 | 3.0 | Test / example / support file. |
-| `examples/tft_scroller/build.sh` | 18 | 1.4 | Test / example / support file. |
+| `examples/tft_scroller/build.sh` | 19 | 1.4 | Test / example / support file. |
 | `examples/tft_scroller/main_scroller.cpp` | 9 | 0.3 | Test / example / support file. |
 | `gui/analyzer.html` | 1724 | 87.1 | Test / example / support file. |
 | `gui/esp32_worker.js` | 849 | 27.0 | ESM worker bridging Espressif esp-emu WASM co-sim (SSD1306/TFT/modules). |
 | `gui/flasher.html` | 1891 | 85.5 | Web Serial ROM-SLIP flasher (synced from Minespclone). |
-| `gui/index.html` | 3774 | 202.1 | Zero-build SPA web UI (ESP8266/ESP32 switch, TFT/OLED, Signals/LA, console). |
-| `gui/server.py` | 1335 | 59.9 | Zero-dep Python stdlib HTTP/SSE server for native CLI. |
+| `gui/index.html` | 3937 | 208.9 | Zero-build SPA web UI (ESP8266/ESP32 switch, TFT/OLED, Signals/LA, console). |
+| `gui/server.py` | 1439 | 64.7 | Zero-dep Python stdlib HTTP/SSE server for native CLI. |
 | `gui/vkz_api.js` | 61 | 3.7 | Test / example / support file. |
 | `gui/wasm_jit.js` | 1373 | 61.6 | Test / example / support file. |
 | `gui/wasm_worker.js` | 519 | 16.1 | Web worker for native ESP8266 WASM build. |
@@ -139,7 +139,7 @@ Generated 2026-12-19 11:54 UTC by `tools/gen_code_map.py` (fingerprint `755c0d34
 | `tests/spiflash.c` | 170 | 7.7 | Test / example / support file. |
 | `tests/test_chip_cli.py` | 59 | 2.9 | Test / example / support file. |
 | `tests/test_gpio_expander.c` | 301 | 8.8 | Test / example / support file. |
-| `tests/test_gui.py` | 837 | 43.1 | Test / example / support file. |
+| `tests/test_gui.py` | 860 | 44.3 | Test / example / support file. |
 | `tests/test_icache_spi.c` | 196 | 7.0 | Test / example / support file. |
 | `tests/test_network_profile.py` | 189 | 8.6 | Test / example / support file. |
 | `tests/test_network_services.py` | 172 | 9.6 | Test / example / support file. |

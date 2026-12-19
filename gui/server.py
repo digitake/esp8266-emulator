@@ -12,7 +12,7 @@ every name resolves to this host and nothing leaves it. --net-profile binds a fi
 stdlib only (python3 >= 3.8). Runs where esp8266emu runs (WSL/Linux).
 """
 import argparse, glob, hashlib, http.server, ipaddress, json, math, os, queue, re, shutil, signal, socket, socketserver
-import subprocess, sys, tempfile, threading, time, urllib.parse
+import subprocess, sys, tempfile, threading, time, urllib.parse, zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CHIP = os.path.dirname(HERE)
@@ -559,12 +559,81 @@ BUILTIN_EXAMPLES = [
         'file': os.path.join('examples', 'minespclone', 'minespclone_nonos.bin'),
         'description': 'Voxel engine demo with ST7735 128x128 TFT, SSD1306 128x64 OLED, and Serial KB/Mouse',
         'preset': {
-            'st': {'en': True, 'bus': 0, 'res': '128x128', 'rot': 0, 'dc': 5, 'cs': 4},
+            'st': {'en': True, 'controller': 'st7735', 'bus': 0, 'res': '128x128', 'rot': 0, 'dc': 5, 'cs': 4},
             'ssd': {'en': True, 'bus': 0, 'res': '128x64', 'col': 0, 'sda': 2, 'scl': 12},
             'kb': 'minespclone',
         },
     },
+    {
+        'id': 'minespclone_nosdk',
+        'name': 'Minespclone (nosdk8266)',
+        'file': os.path.join('examples', 'minespclone', 'minespclone_nosdk.bin'),
+        'description': 'Bare-metal voxel engine demo (160 MHz, no Wi-Fi) with .elf/.map symbols',
+        'preset': {
+            'st': {'en': True, 'controller': 'st7735', 'bus': 0, 'res': '128x128', 'rot': 0, 'dc': 5, 'cs': 4},
+            'ssd': {'en': True, 'bus': 0, 'res': '128x64', 'col': 0, 'sda': 2, 'scl': 12},
+            'kb': 'minespclone',
+        },
+    },
+    {
+        'id': 'tft_scroller',
+        'name': 'TFT Scroller (ILI9341)',
+        'file': os.path.join('examples', 'tft_scroller', 'tft_scroller_nosdk.bin'),
+        'description': '4-layer parallax tile renderer on ILI9341 320x240 HSPI (DC=5, CS=15) with .elf/.map symbols',
+        'preset': {
+            'st': {'en': True, 'controller': 'ili9341', 'bus': 0, 'res': '320x240', 'rot': 0, 'dc': 5, 'cs': 15},
+            'ssd': {'en': False, 'bus': 0, 'res': '128x64', 'col': 0, 'sda': 2, 'scl': 12},
+            'kb': 'off',
+        },
+    },
 ]
+
+
+def find_example_zip(ex, bin_path):
+    if ex.get('zip'):
+        zp = os.path.join(CHIP, ex['zip'])
+        if os.path.isfile(zp):
+            return zp
+    stem_zip = os.path.splitext(bin_path)[0] + '.zip'
+    if os.path.isfile(stem_zip):
+        return stem_zip
+    return None
+
+
+def extract_example_symbols(ex, bin_path, want_elf=True, want_map=True):
+    """Extract (elf_bytes, map_bytes) from an example's paired .zip or uncompressed sibling files."""
+    elf_bytes = None
+    map_bytes = None
+    zp = find_example_zip(ex, bin_path)
+    if zp:
+        try:
+            with zipfile.ZipFile(zp, 'r') as zf:
+                for info in zf.infolist():
+                    if info.is_dir() or info.file_size > 64 * 1024 * 1024:
+                        continue
+                    low = info.filename.lower()
+                    if want_elf and elf_bytes is None and low.endswith('.elf'):
+                        data = zf.read(info)
+                        if data[:4] == b'\x7fELF':
+                            elf_bytes = data
+                    elif want_map and map_bytes is None and low.endswith('.map'):
+                        data = zf.read(info)
+                        if data:
+                            map_bytes = data
+                    if (not want_elf or elf_bytes is not None) and (not want_map or map_bytes is not None):
+                        break
+        except (OSError, zipfile.BadZipFile, RuntimeError):
+            pass
+    stem = os.path.splitext(bin_path)[0]
+    if want_elf and elf_bytes is None and os.path.isfile(stem + '.elf'):
+        with open(stem + '.elf', 'rb') as f:
+            data = f.read(64 * 1024 * 1024)
+        if data[:4] == b'\x7fELF':
+            elf_bytes = data
+    if want_map and map_bytes is None and os.path.isfile(stem + '.map'):
+        with open(stem + '.map', 'rb') as f:
+            map_bytes = f.read(32 * 1024 * 1024)
+    return elf_bytes, map_bytes
 
 
 def list_examples():
@@ -572,11 +641,18 @@ def list_examples():
     for ex in BUILTIN_EXAMPLES:
         p = os.path.join(CHIP, ex['file'])
         if os.path.isfile(p):
+            zp = find_example_zip(ex, p)
+            stem = os.path.splitext(p)[0]
+            has_elf = bool(zp) or os.path.isfile(stem + '.elf')
+            has_map = bool(zp) or os.path.isfile(stem + '.map')
             out.append({
                 'id': ex['id'],
                 'name': ex['name'],
                 'description': ex['description'],
                 'size': os.path.getsize(p),
+                'has_zip': bool(zp),
+                'has_elf': has_elf,
+                'has_map': has_map,
                 'preset': ex.get('preset'),
             })
     return out
@@ -780,6 +856,17 @@ def make_handler(hub, emu, port, workdir):
                 self._json(200, {'image': hub.snap.get('image'), 'profiles': list(PROFILES), 'examples': list_examples()})
             elif path == '/api/examples':
                 self._json(200, {'examples': list_examples()})
+            elif path == '/api/example_map':
+                ex_id = urllib.parse.parse_qs(u.query).get('id', [''])[0]
+                ex, ex_path = find_example(ex_id)
+                if not ex:
+                    self._json(404, {'error': 'unknown example'})
+                    return
+                _, map_bytes = extract_example_symbols(ex, ex_path, want_elf=False, want_map=True)
+                if not map_bytes:
+                    self._json(404, {'error': 'no .map available for this example'})
+                    return
+                self._send(200, map_bytes, 'text/plain; charset=utf-8')
             elif path == '/api/flash':
                 self._download_flash(urllib.parse.parse_qs(u.query).get('sha', [''])[0])
             elif path == '/api/sigrok/status':
@@ -968,11 +1055,28 @@ def make_handler(hub, emu, port, workdir):
                 sha = hashlib.sha256(fw).hexdigest()
                 binp, _, metap = emu.paths(sha)
                 atomic_write(binp, fw)
+                elf_bytes, map_bytes = extract_example_symbols(ex, ex_path, want_elf=True, want_map=True)
+                elf_path = None
+                if elf_bytes:
+                    elf_sha = hashlib.sha256(elf_bytes).hexdigest()
+                    d = os.path.join(workdir, 'images')
+                    os.makedirs(d, exist_ok=True)
+                    elf_path = os.path.join(d, elf_sha + '.elf')
+                    atomic_write(elf_path, elf_bytes)
                 image = {'sha': sha, 'name': os.path.basename(ex_path), 'size': len(fw),
-                         'flash_size': fsize, 'profile': DEFAULT_PROFILE, 'elf': None}
+                         'flash_size': fsize, 'profile': DEFAULT_PROFILE, 'elf': elf_path}
                 atomic_write(metap, json.dumps(image).encode('utf-8'))
                 emu.start(image, fresh=bool(req.get('fresh', False)), flash=None)
-                self._json(200, {'ok': True, 'sha': sha, 'name': ex['name'], 'preset': ex.get('preset')})
+                if map_bytes:
+                    d = os.path.join(workdir, 'images')
+                    os.makedirs(d, exist_ok=True)
+                    mp = os.path.join(d, 'symbols.map')
+                    atomic_write(mp, map_bytes)
+                    emu.send('symmap ' + mp)
+                self._json(200, {
+                    'ok': True, 'id': ex['id'], 'sha': sha, 'name': ex['name'],
+                    'preset': ex.get('preset'), 'has_elf': bool(elf_path), 'has_map': bool(map_bytes),
+                })
             elif u.path == '/api/cmd':
                 try:
                     c = json.loads(body or b'{}')

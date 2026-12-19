@@ -10,7 +10,8 @@ $CC -c $N/rom_trampolines.S -o $O/rom_trampolines.o
 $CXX "${F[@]}" -std=gnu++17 -fno-exceptions -fno-rtti -fno-threadsafe-statics -I$H -I$N/shim -I$S -c $H/main_scroller.cpp -o $O/main.o
 $CC -nostdlib -mlongcalls -Wl,--gc-sections -Wl,-Map=$O/s.map -T $N/ld/rom_addresses.ld -T $N/ld/minespclone_nosdk.ld $O/nosdk_boot.o $O/rom_trampolines.o $O/main.o -L$PL -Wl,--start-group -lc -lm "$($CC -print-libgcc-file-name)" -Wl,--end-group -o $O/s.elf
 xtensa-lx106-elf-size $O/s.elf
-esptool.py --chip esp8266 elf2image --flash_mode dio --flash_size 4MB -o $O/s- $O/s.elf
+ESPTOOL=$(command -v esptool.py || command -v esptool)
+"$ESPTOOL" --chip esp8266 elf2image --flash_mode dio --flash_size 4MB -o $O/s- $O/s.elf
 python3 - <<PY
 a=open("$O/s-0x00000.bin","rb").read(); b=open("$O/s-0x10000.bin","rb").read()
 img=bytearray(b"\xff"*0x10000)+b; img[:len(a)]=a
