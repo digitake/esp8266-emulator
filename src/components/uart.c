@@ -4,7 +4,7 @@
 
 // ---------------------------------------------------------------- UART
 // Modelled on the ESP8266 UART (TRM ch. 11; register map cross-checked with pvvx/esp8266web include/hw/uart_register.h
-// and info/libs/bios/uartdev.c). One bit lasts 2*CLKDIV ticks (UART clock is 80 MHz, E.tick 160 MHz).
+// and info/libs/bios/uartdev.c). One bit lasts 2*CLKDIV ticks (UART clock = APB, 80 MHz normally; E.tick 160 MHz).
 //  * TX: a 128-byte FIFO feeds a shifter that sends one frame per start+data+parity+stop bits; TXFIFO_CNT counts
 //    only bytes still waiting. TXD_BRK holds the line low, TX_FLOW_EN waits for CTS.
 //  * RX: bytes injected by the host arrive one frame apart into a 128-byte FIFO; parity/frame errors, break,
@@ -47,7 +47,7 @@ static uint64_t uart_frame_ticks(const uart_t *U, uint32_t baud)
 {
     uint64_t halves = (uint64_t)uart_frame_halves(U);
     if (baud) return halves * (80000000u / baud);
-    return halves * U->clkdiv;
+    return (halves * U->clkdiv * 80000ull + E.apb_khz / 2) / E.apb_khz;   // half a bit = clkdiv/2 APB clocks
 }
 static int uart_rtsn(const uart_t *U)
 {
@@ -77,7 +77,7 @@ static int uart_parity_bit(const uart_t *U, uint8_t d)
 // Measure what the baud detector sees in one frame of 'd' sent at 'baud' (bit widths in 80 MHz clocks).
 static void uart_autobaud_frame(uart_t *U, uint8_t d, uint32_t baud)
 {
-    uint32_t tb = baud ? 80000000u / baud : U->clkdiv;
+    uint32_t tb = baud ? E.apb_khz * 1000u / baud : U->clkdiv;
     int nb = 5 + ((U->conf0 >> 2) & 3), bits[16], n = 0;
     bits[n++] = 1; bits[n++] = 0;
     for (int i = 0; i < nb; i++) bits[n++] = (d >> i) & 1;
@@ -102,7 +102,7 @@ static void uart_rx_arrive(uart_t *U, uint8_t d, int f, uint32_t baud, uint64_t 
     int nb = 5 + ((U->conf0 >> 2) & 3);
     if (U->autobaud & 1) uart_autobaud_frame(U, d, baud);
     if (baud && U->clkdiv) {                          // sender and receiver disagree on the bit time
-        uint32_t sd = 80000000u / baud;
+        uint32_t sd = E.apb_khz * 1000u / baud;
         uint32_t diff = sd > U->clkdiv ? sd - U->clkdiv : U->clkdiv - sd;
         if (diff * 100 > U->clkdiv * 4) {             // > ~4% off: stop bit lands in a data bit
             f |= UART_F_FRAME;
@@ -308,7 +308,7 @@ void uart_write(int u, uint32_t off, uint32_t v)
     uart_update(u);
 }
 
-uint32_t soc_uart_baud(int u) { return uart[u].clkdiv ? 80000000u / uart[u].clkdiv : 0; }
+uint32_t soc_uart_baud(int u) { return uart[u].clkdiv ? E.apb_khz * 1000u / uart[u].clkdiv : 0; }
 
 // Is this UART's TX routed to a pad? U0TXD = GPIO1 function 0 (or GPIO15 function 4 after Serial.swap());
 // U1TXD = GPIO2 function 2. Bytes sent while unrouted never reach the wire on a real board.

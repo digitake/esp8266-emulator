@@ -7,16 +7,27 @@ typedef struct { uint32_t ctrl, count_at, alarm; uint64_t ref, alarm_tick; } frc
 static frc1_t frc1;
 static frc2_t frc2;
 
-static uint32_t frc_period(uint32_t ctrl)
+// The FRC timers count APB clocks / prescaler (1, 16, 256). apb_used is the APB clock the references below were taken at,
+// so a clock change can snapshot the counts first (timers_clock_changed).
+static uint32_t apb_used = 80000;
+static uint32_t frc_prescale(uint32_t ctrl)
 {
     uint32_t ps = (ctrl >> 2) & 3;
-    return 2u * (ps == 0 ? 1 : ps == 1 ? 16 : 256);
+    return ps == 0 ? 1 : ps == 1 ? 16 : 256;
+}
+static uint64_t frc_ticks(uint64_t counts, uint32_t ctrl)     // timebase ticks for 'counts' timer counts
+{
+    return (counts * frc_prescale(ctrl) * 160000ull + apb_used / 2) / apb_used;
+}
+static uint64_t frc_counts(uint64_t ticks, uint32_t ctrl)     // whole timer counts in 'ticks'
+{
+    return ticks * apb_used / 160000ull / frc_prescale(ctrl);
 }
 
 static uint32_t frc1_count(void)
 {
     if (!frc1.running) return frc1.count_at;
-    uint64_t el = (E.tick - frc1.ref) / frc_period(frc1.ctrl);
+    uint64_t el = frc_counts(E.tick - frc1.ref, frc1.ctrl);
     return el >= frc1.count_at ? 0 : frc1.count_at - (uint32_t)el;
 }
 
@@ -24,13 +35,13 @@ static void frc1_start(void)
 {
     frc1.ref = E.tick;
     frc1.running = (frc1.ctrl & 0x80) && frc1.count_at;
-    if (frc1.running) frc1.expire = E.tick + (uint64_t)frc1.count_at * frc_period(frc1.ctrl);
+    if (frc1.running) frc1.expire = E.tick + frc_ticks(frc1.count_at, frc1.ctrl);
 }
 
 static uint32_t frc2_count(void)
 {
     if (!(frc2.ctrl & 0x80)) return frc2.count_at;
-    return frc2.count_at + (uint32_t)((E.tick - frc2.ref) / frc_period(frc2.ctrl));
+    return frc2.count_at + (uint32_t)frc_counts(E.tick - frc2.ref, frc2.ctrl);
 }
 
 static void frc2_rebase(void)
@@ -44,10 +55,8 @@ static void frc2_sched(void)
     if (!(frc2.ctrl & 0x80)) { frc2.alarm_tick = UINT64_MAX; return; }
     uint32_t now = frc2_count();
     uint32_t d = frc2.alarm - now;
-    uint64_t per = frc_period(frc2.ctrl);
     // ticks already elapsed in the current FRC2 period are kept so the alarm lands on the count edge
-    uint64_t base = frc2.ref + (uint64_t)(now - frc2.count_at) * per;
-    frc2.alarm_tick = base + (uint64_t)d * per;
+    frc2.alarm_tick = frc2.ref + frc_ticks((uint64_t)(now - frc2.count_at) + d, frc2.ctrl);
     if (frc2.alarm_tick < E.tick) frc2.alarm_tick = E.tick;
 }
 
@@ -85,6 +94,17 @@ void timers_reset(void)
     memset(&frc1, 0, sizeof frc1);
     memset(&frc2, 0, sizeof frc2);
     frc2.alarm_tick = UINT64_MAX;
+    apb_used = E.apb_khz ? E.apb_khz : 80000;
+}
+
+void timers_clock_changed(void)
+{
+    if (apb_used == E.apb_khz) return;
+    if (frc1.running) { frc1.count_at = frc1_count(); frc1.ref = E.tick; }
+    if (frc2.ctrl & 0x80) frc2_rebase();
+    apb_used = E.apb_khz;
+    if (frc1.running) frc1.expire = E.tick + frc_ticks(frc1.count_at, frc1.ctrl);
+    frc2_sched();
 }
 
 uint64_t timers_due(void)
@@ -103,7 +123,7 @@ void timers_event(uint64_t now)
         if ((frc1.ctrl & 0x40) && frc1.load) {
             frc1.count_at = frc1.load;
             frc1.ref = frc1.expire;
-            frc1.expire += (uint64_t)frc1.load * frc_period(frc1.ctrl);
+            frc1.expire += frc_ticks(frc1.load, frc1.ctrl);
         } else {
             frc1.count_at = 0;
             frc1.running = 0;
@@ -111,6 +131,6 @@ void timers_event(uint64_t now)
     }
     if (now >= frc2.alarm_tick) {
         irq_raise_edge(INUM_FRC2);
-        frc2.alarm_tick += 0x100000000ull * frc_period(frc2.ctrl);
+        frc2.alarm_tick += frc_ticks(0x100000000ull, frc2.ctrl);
     }
 }

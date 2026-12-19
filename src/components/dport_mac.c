@@ -1,6 +1,7 @@
 #include "soc_internal.h"
 #include "components/dport_mac.h"
 #include "components/watchdog.h"
+#include "components/clock.h"
 
 // ---------------------------------------------------------------- DPORT / eFuse / WDEV
 static uint32_t efuse[4];
@@ -90,7 +91,7 @@ void dport_write(uint32_t off, uint32_t v)
             mac_tx_due[q] = E.tick + 300u * 160u;
         soc_schedule();
     }
-    if (off == 0x14 && ((v & 1) ? 160u : 80u) != E.cpu_mhz) cpu_set_freq((v & 1) ? 160 : 80);
+    if (off == 0x14) clock_set_x2(v & 1);
 }
 
 void dport_mac_reset(void)

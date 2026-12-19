@@ -34,7 +34,7 @@ static uint32_t call_fn(uint32_t a2, uint32_t a3, uint32_t a4)
 int main(void)
 {
     memset(&E, 0, sizeof E);
-    E.tpc = 2; E.cpu_mhz = 80;
+    E.tpc = 2; E.tpc_fp = 2u<<16; E.cpu_khz = E.apb_khz = 80000; E.cpu_mhz = 80;
     E.slice_end = E.ccomp_tick = UINT64_MAX;
     E.flash_size = 0x100000;
     E.flash = malloc(E.flash_size);

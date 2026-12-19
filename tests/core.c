@@ -261,7 +261,7 @@ static void test_strict_non32(void) {
     E.lax_non32=0; E.fault_jmp=NULL; E.flash=NULL; E.flash_size=0;
 }
 int main(void) {
-    E.cpu_mhz=80; E.tpc=2; E.next_event=UINT64_MAX;
+    E.cpu_mhz=80; E.tpc = 2; E.tpc_fp = 2u<<16; E.cpu_khz = E.apb_khz = 80000; E.next_event=UINT64_MAX;
     rom_init();
     test_shifts(); test_immediates(); test_exceptions(); test_frames(); test_scheduler(); test_arguments(); test_cache_crypto(); test_rom_bounds(); test_strict_non32();
     puts("CPU/ROM: shifts, immediates, exception/NMI entry, RSIL/WAITI, frames, ISR state, varargs, cache maps and crypto vectors PASS");

@@ -4,7 +4,7 @@
 // ---------------------------------------------------------------- hardware watchdog
 // Register semantics: Cesanta's measured esp_hw_wdt_register.h (a231435), checked
 // against this SDK's wdt_init. Bit 2 disables stage 1; reload n = 2^(16+n)
-// 80 MHz APB clocks, independent of the CPU's 80/160 MHz selection.
+// APB clocks (80 MHz normally), independent of the CPU's x2 setting.
 static struct {
     uint32_t ctrl, reload[2], stage, count;
     uint64_t due;
@@ -13,7 +13,7 @@ static struct {
 static uint32_t wdt_count(void)
 {
     if (!(wdt.ctrl & 1) || wdt.due == UINT64_MAX) return wdt.count;
-    return E.tick >= wdt.due ? 0 : (uint32_t)((wdt.due - E.tick + 1) / 2);
+    return E.tick >= wdt.due ? 0 : (uint32_t)ticks_to_apb(wdt.due - E.tick + 1);
 }
 
 static uint32_t wdt_reload(unsigned stage)
@@ -26,7 +26,7 @@ static void wdt_feed(void)
     wdt.stage = 0;
     wdt.count = wdt_reload(0);
     wdt.due = (wdt.ctrl & 1) && !(dport[0x18 / 4] & 8)
-              ? E.tick + 2ull * wdt.count : UINT64_MAX;
+              ? E.tick + apb_to_ticks(wdt.count) : UINT64_MAX;
 }
 
 uint32_t wdt_read(uint32_t off)
@@ -85,5 +85,5 @@ uint64_t wdt_due(void) { return wdt.due; }
 void wdt_pause(int on)
 {
     if (on) { wdt.count = wdt_count(); wdt.due = UINT64_MAX; }
-    else if (wdt.ctrl & 1) wdt.due = E.tick + 2ull * wdt.count;
+    else if (wdt.ctrl & 1) wdt.due = E.tick + apb_to_ticks(wdt.count);
 }

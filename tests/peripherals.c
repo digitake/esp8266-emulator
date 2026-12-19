@@ -1,4 +1,5 @@
 // Register-level scenarios; no firmware image or private peripheral state needed.
+#include "components/clock.h"
 #include "emu.h"
 #include <stdio.h>
 #include <string.h>
@@ -12,7 +13,7 @@ static void reset(void)
     memset(&E, 0, sizeof E);
     E.flash = flash; E.flash_size = sizeof flash;
     memset(flash, 0xff, sizeof flash);
-    E.tpc = 2; E.cpu_mhz = 80;
+    E.tpc = 2; E.tpc_fp = 2u<<16; E.cpu_khz = E.apb_khz = 80000; E.cpu_mhz = 80;
     E.slice_end = E.ccomp_tick = UINT64_MAX;
     cpu_reset();
     soc_power_on();
@@ -267,6 +268,29 @@ static void timers(void)
     CHECK(!(C.intpend & (1u << INUM_FRC2))); // equal alarm only once
 }
 
+static void clock_model(void)
+{
+    reset();
+    CHECK(E.cpu_khz == 80000 && E.apb_khz == 80000);
+    clock_set_reset_khz(52000); reset();
+    CHECK(E.cpu_khz == 52000 && E.apb_khz == 52000);
+    clock_pll_write(1, 0x88); clock_pll_write(2, 0x91); CHECK(E.cpu_khz == 80000 && E.apb_khz == 80000);
+    clock_set_x2(1);             CHECK(E.cpu_khz == 160000 && E.apb_khz == 80000);
+    clock_set_x2(0);
+    clock_pll_write(1, 0xC8); clock_pll_write(2, 0x91); clock_set_x2(1);
+    CHECK(E.cpu_khz == 320000 && E.apb_khz == 160000);
+    clock_set_x2(0);
+    clock_pll_write(1, 0x88); clock_pll_write(2, 0xA1); CHECK(E.apb_khz > 173000 && E.apb_khz < 173500);
+    // FRC2 (/1) counts APB: 1 ms of CPU time = apb_khz counts
+    reset(); clock_set_reset_khz(52000); reset();
+    mem_st32(0x60000628, 0x80); // enable, divide 1
+    uint32_t t0 = mem_ld32(0x60000624);
+    E.tick += 160000; // 1 ms
+    uint32_t d = mem_ld32(0x60000624) - t0;
+    CHECK(d > 51900 && d < 52100);
+    clock_set_reset_khz(80000); reset();
+}
+
 static void gpio(void)
 {
     reset();
@@ -409,7 +433,7 @@ static void hspi_duplex_quad(void)
 
 int main(void)
 {
-    uart_rx(); uart_tx(); uart_loopback(); uart_errors(); uart_break_flow_autobaud(); timers(); gpio(); sigma_delta(); flash_bounds(); chip_identity();
+    uart_rx(); uart_tx(); uart_loopback(); uart_errors(); uart_break_flow_autobaud(); timers(); clock_model(); gpio(); sigma_delta(); flash_bounds(); chip_identity();
     hspi_read_and_timing(); hspi_duplex_quad();
     printf("peripherals: %s (%d failures)\n", failures ? "FAIL" : "PASS", failures);
     return failures != 0;

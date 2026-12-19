@@ -14,7 +14,7 @@ enum { CMD = 0, ADDR = 4, CTRL = 8, RDST = 0x10, USER = 0x1C, USER1 = 0x20, USER
 static void reset(uint8_t mode, bool strict)
 {
     memset(&E, 0, sizeof E);
-    E.tpc = 2; E.cpu_mhz = 80;
+    E.tpc = 2; E.tpc_fp = 2u<<16; E.cpu_khz = E.apb_khz = 80000; E.cpu_mhz = 80;
     E.slice_end = E.ccomp_tick = UINT64_MAX;
     E.flash_size = 0x100000;
     free(E.flash);

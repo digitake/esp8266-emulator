@@ -4,7 +4,7 @@
 #include <stdint.h>
 static const uint32_t CTL=0x3ff20dc4, MASK=0x3ff20c18, STATUS=0x3ff20c20, CLEAR=0x3ff20c24, RESULT=0x3ff20c84;
 static void reset_model(void) {
- E.tick=0; E.slice_end=UINT64_MAX; E.ccomp_tick=UINT64_MAX; E.flash_size=0x200000; E.tpc=2;
+ E.tick=0; E.slice_end=UINT64_MAX; E.ccomp_tick=UINT64_MAX; E.flash_size=0x200000; E.tpc = 2; E.tpc_fp = 2u<<16; E.cpu_khz = E.apb_khz = 80000;
  soc_power_on(); E.slice_end=UINT64_MAX; E.ccomp_tick=UINT64_MAX; soc_schedule();
 }
 int main(void) {

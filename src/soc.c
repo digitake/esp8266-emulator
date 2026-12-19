@@ -5,6 +5,7 @@
 #include "components/gpio.h"
 #include "components/rtc.h"
 #include "components/timers.h"
+#include "components/clock.h"
 #include "components/watchdog.h"
 #include "components/spi0_flash.h"
 #include "components/hspi.h"
@@ -246,7 +247,7 @@ void soc_events(void)
     if (now >= E.ccomp_tick) {
         C.intpend |= 1u << INUM_CCOMP;
         irq_update();
-        E.ccomp_tick += 0x100000000ull * E.tpc;
+        E.ccomp_tick += cyc_to_ticks(0x100000000ull);
     }
     timers_event(now);
     if (now >= E.slice_end) {
@@ -254,6 +255,14 @@ void soc_events(void)
         soc_schedule();
         host_service();
     }
+    soc_schedule();
+}
+
+// The CPU/APB clocks changed: peripherals that count APB clocks keep their count and carry on at the new rate.
+void soc_clock_changed(void)
+{
+    timers_clock_changed();
+    icache_sync();                          // the flash refill time is counted in APB clocks
     soc_schedule();
 }
 
@@ -266,7 +275,7 @@ void soc_reset(bool keep_rtc)
     memset(peri, 0, sizeof peri);
     if (keep_rtc) memcpy(&peri[0x700 / 4], rtc_regs, sizeof rtc_regs);
     memset(dport, 0, sizeof dport);
-    cpu_set_freq(80);                       // DPORT CLK_CTL is back to 0: the CPU is no longer at 160 MHz
+    clock_reset(keep_rtc);                  // DPORT CLK_CTL is back to 0 (CPU x2 off); the PLL registers survive a software reset
     spi0_reset();
     icache_flush();
     icache_sync();                         // cache off: the boot ROM loads images with SPIRead
