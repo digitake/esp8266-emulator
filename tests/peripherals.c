@@ -8,8 +8,10 @@ static int failures;
 static uint8_t flash[4096];
 #define CHECK(expr) do { if (!(expr)) { fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #expr); failures++; } } while (0)
 
+static uint32_t test_reset_khz = 80000;   // most tests were written for 80 MHz; clock_model() uses the real 52 MHz
 static void reset(void)
 {
+    clock_set_reset_khz(test_reset_khz);
     memset(&E, 0, sizeof E);
     E.flash = flash; E.flash_size = sizeof flash;
     memset(flash, 0xff, sizeof flash);
@@ -270,10 +272,11 @@ static void timers(void)
 
 static void clock_model(void)
 {
-    reset();
-    CHECK(E.cpu_khz == 80000 && E.apb_khz == 80000);
-    clock_set_reset_khz(52000); reset();
+    test_reset_khz = 52000; reset();
     CHECK(E.cpu_khz == 52000 && E.apb_khz == 52000);
+    test_reset_khz = 80000; reset();
+    CHECK(E.cpu_khz == 80000 && E.apb_khz == 80000);
+    test_reset_khz = 52000; reset();
     clock_pll_write(1, 0x88); clock_pll_write(2, 0x91); CHECK(E.cpu_khz == 80000 && E.apb_khz == 80000);
     clock_set_x2(1);             CHECK(E.cpu_khz == 160000 && E.apb_khz == 80000);
     clock_set_x2(0);
@@ -282,13 +285,13 @@ static void clock_model(void)
     clock_set_x2(0);
     clock_pll_write(1, 0x88); clock_pll_write(2, 0xA1); CHECK(E.apb_khz > 173000 && E.apb_khz < 173500);
     // FRC2 (/1) counts APB: 1 ms of CPU time = apb_khz counts
-    reset(); clock_set_reset_khz(52000); reset();
+    reset(); test_reset_khz = 52000; reset();
     mem_st32(0x60000628, 0x80); // enable, divide 1
     uint32_t t0 = mem_ld32(0x60000624);
     E.tick += 160000; // 1 ms
     uint32_t d = mem_ld32(0x60000624) - t0;
     CHECK(d > 51900 && d < 52100);
-    clock_set_reset_khz(80000); reset();
+    test_reset_khz = 80000; reset();
 }
 
 static void gpio(void)
