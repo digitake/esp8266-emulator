@@ -360,7 +360,7 @@ static void body6(void)
 //  4 aliasing: for S = 1K,2K,4K,8K,16K,32K,64K,128K,256K, 5 probes: A, A+S, A, A+2S, A+S. Pulse 3 wide = A+S evicted A (direct-mapped
 //    and S a multiple of the cache size). Pulse 5 wide with pulse 3 narrow = 2-way LRU, A+2S evicted A+S. All narrow = no alias.
 //    The 9 groups are separated by 100 us. Emulator: 2 ways x 16 KB, so the first alias is S=16K.
-#if TEST == 10 || TEST == 15 || TEST == 16
+#if TEST == 10 || TEST == 15 || TEST == 16 || TEST == 17
 #if TEST == 16
 #define PROBE_GAP 150      // a miss at /16 takes ~35 us; keep the probes well separated
 #else
@@ -471,6 +471,67 @@ static void body16(void)
         SPI0_CTRL_A = octrl; SPI0_CLOCK_A = oclk;
         delay_us(100);
     }
+}
+#endif
+
+// ---- TEST 17: interrupt-driven timers, polled through the Xtensa INTERRUPT register (no vectors needed). GPIO4 goes high when a timer is
+// armed and low when its interrupt bit shows up, so the pulse width is the timer period + latency. Phases (announced by SYNC pulses):
+//   1 CCOMPARE0 (the CPU timer, Arduino's timer0, interrupt 6): 40 cycles, 10 us, 100 us, 1 ms, 3 times each
+//   2 FRC1 (timer1, interrupt 9) with auto-reload, load 1000 counts /1 (12.5 us at 80 MHz APB): GPIO4 toggles on every interrupt, 8 times
+//   3 FRC1 one-shot (no reload) 1000 counts /16 (200 us): one pulse, then a wait that must show no second interrupt (a short blip on GPIO4 if one appears)
+//   4 FRC2 (interrupt 10) alarm: re-armed 4 times at count+2000 (25 us at 80 MHz), GPIO4 toggles on each
+#if TEST == 17
+static inline uint32_t rsr_interrupt(void) { uint32_t v; __asm__ volatile("rsr %0, interrupt" : "=a"(v)); return v; }
+static inline void intclear(uint32_t m) { __asm__ volatile("wsr %0, intclear\n esync" :: "a"(m)); }
+static inline void set_ccompare0(uint32_t v) { __asm__ volatile("wsr %0, ccompare0\n esync" :: "a"(v)); }
+static void body17(void)
+{
+    static const uint16_t us[4] = { 0, 10, 100, 1000 };
+    phase(1);
+    for (int k = 0; k < 4; k++) for (int r = 0; r < 3; r++) {
+        intclear(1u << 6);
+        uint32_t t = ccount() + (k ? us[k] * cpu_mhz : 40);
+        set_ccompare0(t);
+        hi(SIG);
+        while (!(rsr_interrupt() & (1u << 6))) {}
+        lo(SIG);
+        intclear(1u << 6);
+        delay_us(50);
+    }
+    phase(2);
+    REG(FRC1 + 0x08) = 0; REG(FRC1 + 0x00) = 1000;
+    intclear(1u << 9);
+    REG(FRC1 + 0x08) = 0x80 | 0x40;                       // enable, auto reload, /1, edge
+    for (int i = 0; i < 8; i++) {
+        while (!(rsr_interrupt() & (1u << 9))) {}
+        intclear(1u << 9); REG(FRC1 + 0x0C) = 1;
+        if (i & 1) lo(SIG); else hi(SIG);
+    }
+    REG(FRC1 + 0x08) = 0; lo(SIG); delay_us(100);
+    phase(3);
+    REG(FRC1 + 0x08) = 0; REG(FRC1 + 0x00) = 1000;
+    intclear(1u << 9); REG(FRC1 + 0x0C) = 1;
+    REG(FRC1 + 0x08) = 0x80 | (1 << 2);                   // enable, one-shot, /16
+    hi(SIG);
+    while (!(rsr_interrupt() & (1u << 9))) {}
+    lo(SIG);
+    intclear(1u << 9); REG(FRC1 + 0x0C) = 1;
+    delay_us(1000);
+    if (rsr_interrupt() & (1u << 9)) { hi(SIG); delay_us(5); lo(SIG); }
+    REG(FRC1 + 0x08) = 0; delay_us(100);
+    phase(4);
+    REG(FRC2 + 0x08) = 0; REG(FRC2 + 0x00) = 0;
+    intclear(1u << 10);
+    REG(FRC2 + 0x08) = 0x80;
+    for (int i = 0; i < 4; i++) {
+        intclear(1u << 10); REG(FRC2 + 0x0C) = 1;
+        REG(FRC2 + 0x10) = REG(FRC2 + 0x04) + 2000;       // alarm 2000 counts (25 us at 80 MHz) from now
+        hi(SIG);
+        while (!(rsr_interrupt() & (1u << 10))) {}
+        lo(SIG);
+        delay_us(50);
+    }
+    REG(FRC2 + 0x08) = 0; lo(SIG); delay_us(100);
 }
 #endif
 
