@@ -245,6 +245,7 @@ static void sigma_delta(void)
 static void timers(void)
 {
     reset();
+    mem_st32(0x3FF00004, 2 | 4);   // DPORT EDGE_INT_ENABLE: TM1 and TM2 (measured: the timer interrupts need them)
     mem_st32(0x60000608, 0x80);
     mem_st32(0x60000600, 3);
     E.tick = 6; soc_events();
@@ -259,6 +260,7 @@ static void timers(void)
     CHECK(C.intpend & (1u << INUM_FRC1)); // explicit reload restarts
 
     reset();
+    mem_st32(0x3FF00004, 2 | 4);
     mem_st32(0x60000620, 5);
     mem_st32(0x60000630, 5);
     mem_st32(0x60000628, 0x80);
@@ -292,6 +294,29 @@ static void clock_model(void)
     uint32_t d = mem_ld32(0x60000624) - t0;
     CHECK(d > 51900 && d < 52100);
     test_reset_khz = 80000; reset();
+}
+
+static void timer_int_enables(void)
+{
+    reset();                                    // EDGE_INT_ENABLE = 0: neither timer reaches the core (hwtest17 on the real chip)
+    mem_st32(0x60000608, 0x80); mem_st32(0x60000600, 3);
+    mem_st32(0x60000630, 5); mem_st32(0x60000620, 5); mem_st32(0x60000628, 0x80);
+    E.tick = 100000; soc_events();
+    CHECK(!(C.intpend & ((1u << INUM_FRC1) | (1u << INUM_FRC2))));
+    reset();
+    mem_st32(0x3FF00004, 2);                    // bit 1 = FRC1 only
+    mem_st32(0x60000630, 5); mem_st32(0x60000620, 5); mem_st32(0x60000628, 0x80);
+    mem_st32(0x60000608, 0x80); mem_st32(0x60000600, 3);
+    E.tick = 100000; soc_events();
+    CHECK(C.intpend & (1u << INUM_FRC1));
+    CHECK(!(C.intpend & (1u << INUM_FRC2)));
+    reset();
+    mem_st32(0x3FF00004, 4);                    // bit 2 = FRC2 only
+    mem_st32(0x60000630, 5); mem_st32(0x60000620, 5); mem_st32(0x60000628, 0x80);
+    mem_st32(0x60000608, 0x80); mem_st32(0x60000600, 3);
+    E.tick = 100000; soc_events();
+    CHECK(!(C.intpend & (1u << INUM_FRC1)));
+    CHECK(C.intpend & (1u << INUM_FRC2));
 }
 
 static void gpio(void)
@@ -436,7 +461,7 @@ static void hspi_duplex_quad(void)
 
 int main(void)
 {
-    uart_rx(); uart_tx(); uart_loopback(); uart_errors(); uart_break_flow_autobaud(); timers(); clock_model(); gpio(); sigma_delta(); flash_bounds(); chip_identity();
+    uart_rx(); uart_tx(); uart_loopback(); uart_errors(); uart_break_flow_autobaud(); timers(); timer_int_enables(); clock_model(); gpio(); sigma_delta(); flash_bounds(); chip_identity();
     hspi_read_and_timing(); hspi_duplex_quad();
     printf("peripherals: %s (%d failures)\n", failures ? "FAIL" : "PASS", failures);
     return failures != 0;
