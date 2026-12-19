@@ -119,7 +119,8 @@ void timers_event(uint64_t now)
 {
     if (frc1.running && now >= frc1.expire) {
         int nmi = dport[0] & 1;
-        irq_raise_edge(nmi ? INUM_NMI : INUM_FRC1);
+        // DPORT EDGE_INT_ENABLE bit 1 (TM1_EDGE_INT_ENABLE) gates the FRC1 interrupt: hwtest17 on real hardware never saw it without the bit.
+        if (dport[1] & 2) irq_raise_edge(nmi ? INUM_NMI : INUM_FRC1);
         if ((frc1.ctrl & 0x40) && frc1.load) {
             frc1.count_at = frc1.load;
             frc1.ref = frc1.expire;
@@ -130,7 +131,7 @@ void timers_event(uint64_t now)
         }
     }
     if (now >= frc2.alarm_tick) {
-        irq_raise_edge(INUM_FRC2);
+        if (dport[1] & 4) irq_raise_edge(INUM_FRC2);       // hwtest17 (real chip, v4): FRC2 reports only with EDGE_INT_ENABLE bit 2; bits 1, 3 and 4 alone do not
         frc2.alarm_tick += frc_ticks(0x100000000ull, frc2.ctrl);
     }
 }
