@@ -150,11 +150,47 @@ static void test_spi0_gpio_waveform_export(void)
     assert(mosi_edges > 0 && miso_edges > 0);
 }
 
+// SPI_CLOCK (0x60000218) sets the flash clock once the guest writes it: 80/40/26.7/20 MHz and other dividers.
+static void test_spi0_clock_register(void)
+{
+    setup_flash(2 /* DIO */, false);
+    E.tpc = 2; E.apb_khz = 80000;
+    peri[SPI0_CTRL_REG] = (peri[SPI0_CTRL_REG] & ~0x1F00u) | 0x0200u;   // boot-ROM style divider in SPI_CTRL (/3)
+    assert(spi0_clock_div() == 3);      // not written yet: SPI_CTRL decides
+    static const struct { uint32_t clk, div; } cases[] = {
+        { 0x80000000u, 1 },   // CLK_EQU_SYSCLK: 80 MHz
+        { 0x00001001u, 2 },   // 40 MHz
+        { 0x00002002u, 3 },   // 26.7 MHz
+        { 0x00003003u, 4 },   // 20 MHz
+        { 0x00005005u, 6 },
+        { 0x00041000u, 4 },   // CLKDIV_PRE = 1, CLKCNT_N = 1
+        { 0x0000F00Fu, 16 },
+    };
+    icache_sync(); uint32_t base = 0;
+    for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        peri[SPI0_CLOCK_REG] = cases[i].clk;
+        assert(spi0_clock_div() == cases[i].div);
+        icache_sync();
+        if (cases[i].div == 1) base = IC.miss_ticks;
+        assert(base && IC.miss_ticks == base * cases[i].div);
+    }
+    // Flash reads work at every divider, and a refill takes longer at a slower clock.
+    peri[SPI0_CLOCK_REG] = 0x80000000u; icache_sync(); icache_flush();
+    int ok = 1; uint64_t t0 = E.tick;
+    assert(icache_ld32(FLASHMAP_BASE + 0x2000, &ok) == 0xA3A2A1A0u && ok);
+    uint64_t fast = E.tick - t0;
+    peri[SPI0_CLOCK_REG] = 0x00003003u; icache_sync(); icache_flush();
+    t0 = E.tick;
+    assert(icache_ld32(FLASHMAP_BASE + 0x2000, &ok) == 0xA3A2A1A0u && ok);
+    assert(E.tick - t0 == fast * 4);
+}
+
 int main(void)
 {
     test_ifetch_and_progmem_refill();
     test_strict_qe_and_dpd_enforcement();
     test_spi0_gpio_waveform_export();
-    puts("test_icache_spi: all 3 suites passed");
+    test_spi0_clock_register();
+    puts("test_icache_spi: all 4 suites passed");
     return 0;
 }

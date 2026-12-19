@@ -780,7 +780,7 @@ options at the end of this table are accepted as well.
 | `--pcf8574` | off | Enable virtual PCF8574/PCF8574A I2C 8-bit quasi-bidirectional GPIO expander (full write + read + ACK) |
 | `--pcf8574-sda PIN`, `--pcf8574-scl PIN` | `4`, `5` | PCF8574 I2C `SDA` and `SCL` GPIO pins |
 | `--pcf8574-addr HEX` | `0x20` | PCF8574 7-bit I2C address (`0x20–0x27` for PCF8574, `0x38–0x3F` for PCF8574A) |
-| `--icache-spi` | on | Route 32-byte iCache & `PROGMEM` data refills through the SPI0 `flash_chip_xfer()` model (enforcing QE, Deep Power-Down, and `SPI0_CTRL` lanes/dummy cycles) and emit bit-level `GPIO6–11` SPI0 waveforms when those pins are captured via `--vcd`/`--gpio-csv`/`--gpio-raw` |
+| `--icache-spi` | on | Route 32-byte iCache & `PROGMEM` data refills through the SPI0 `flash_chip_xfer()` model (enforcing QE, Deep Power-Down, and `SPI0_CTRL` lanes/dummy cycles; the refill clock follows `SPI0_CLOCK` (0x60000218) once the guest writes it) and emit bit-level `GPIO6–11` SPI0 waveforms when those pins are captured via `--vcd`/`--gpio-csv`/`--gpio-raw` |
 | `--no-icache-spi` | off | Skip the SPI0 transfer on refills and charge only the fixed miss stall (no QE / Deep Power-Down / lane effects, no GPIO6–11 waves) |
 | `--no-stdin` | off | Do not read commands from stdin |
 | `--quiet` | off | No JSON event stream; short summary on stderr |

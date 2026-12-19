@@ -55,6 +55,10 @@ original project, [`digitake/esp8266-emulator`](https://github.com/digitake/esp8
 | 26 | VKZ: bit-packed fallback and VKZ2 container (layout + independent chunks) | 2026-12-18 10:04 |
 | 25 | Add VKZ1 waveform compression: --gpio-vkz, VKZ<->VCD tool, web converter | 2026-12-18 07:11 |
 
+## Unreleased
+
+- **SPI0_CLOCK sets the flash clock** (`src/components/spi0_flash.c`, `icache.c`, `soc.c`, `tests/test_icache_spi.c`): once the guest writes SPI0 `SPI_CLOCK` (0x60000218) the iCache/PROGMEM refill time and the GPIO6-11 waveform timing use it: bit 31 = APB/1 (80 MHz), else (CLKDIV_PRE+1)*(CLKCNT_N+1), e.g. 0x1001 = /2 (40 MHz), 0x3003 = /4 (20 MHz). Before the first write the divider the boot ROM left in `SPI_CTRL` still applies. Minespclone bare-metal builds (`FLASH_MHZ` 80/40/20) now stall 1.9 / 3.8 / 7.6 us per refill.
+
 ## Commit log, PRs 25 to 38 (2026-12-18 to 2026-12-19)
 
 Every non-merge commit, newest first within each PR; times are UTC commit times.
