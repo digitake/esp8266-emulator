@@ -480,6 +480,7 @@ static void body16(void)
 //   2 FRC1 (timer1, interrupt 9) with auto-reload, load 1000 counts /1 (12.5 us at 80 MHz APB): GPIO4 toggles on every interrupt, 8 times
 //   3 FRC1 one-shot (no reload) 1000 counts /16 (200 us): one pulse, then a wait that must show no second interrupt (a short blip on GPIO4 if one appears)
 //   4 FRC2 (interrupt 10) alarm: re-armed 4 times at count+2000 (25 us at 80 MHz), GPIO4 toggles on each
+// Phase 5 repeats phase 4 after also setting DPORT EDGE_INT_ENABLE bits 2..4. On a timeout GPIO4 then also carries the pending INTERRUPT word (16 bits MSB first, 10 us each).
 // Every wait times out after 3 ms with 3 short GPIO4 pulses, so a timer that never reports shows up instead of hanging the image.
 // First real capture: phase 1 matched; phase 2 hung (FRC1 interrupt never visible) because DPORT EDGE_INT_ENABLE bit 1 was not set (added).
 #if TEST == 17
@@ -494,6 +495,10 @@ static int wait_int(uint32_t m, uint32_t us)
         if ((int32_t)(ccount() - end) >= 0) {
             lo(SIG); delay_us(20);
             for (int i = 0; i < 3; i++) { hi(SIG); delay_us(2); lo(SIG); delay_us(2); }
+            delay_us(50);
+            uint32_t w = rsr_interrupt();                  // what was pending: 16 bits MSB first, 10 us each (bit 1 = high)
+            for (int i = 15; i >= 0; i--) { if ((w >> i) & 1) hi(SIG); else lo(SIG); delay_us(10); }
+            lo(SIG); delay_us(50);
             return 0;
         }
     }
@@ -536,19 +541,22 @@ static void body17(void)
         if (rsr_interrupt() & (1u << 9)) { hi(SIG); delay_us(5); lo(SIG); }
     }
     REG(FRC1 + 0x08) = 0; delay_us(100);
-    phase(4);
-    REG(FRC2 + 0x08) = 0; REG(FRC2 + 0x00) = 0;
-    intclear(1u << 10);
-    REG(FRC2 + 0x08) = 0x80;
-    for (int i = 0; i < 4; i++) {
-        intclear(1u << 10); REG(FRC2 + 0x0C) = 1;
-        REG(FRC2 + 0x10) = REG(FRC2 + 0x04) + 2000;       // alarm 2000 counts (25 us at 80 MHz) from now
-        hi(SIG);
-        if (!wait_int(1u << 10, 3000)) break;
-        lo(SIG);
-        delay_us(50);
+    for (int ph = 4; ph <= 5; ph++) {
+        phase(ph);
+        if (ph == 5) REG(0x3FF00004) |= 0x1C;              // phase 5: also set the other DPORT EDGE_INT_ENABLE bits (2..4)
+        REG(FRC2 + 0x08) = 0; REG(FRC2 + 0x00) = 0;
+        intclear(1u << 10);
+        REG(FRC2 + 0x08) = 0x80;
+        for (int i = 0; i < 4; i++) {
+            intclear(1u << 10); REG(FRC2 + 0x0C) = 1;
+            REG(FRC2 + 0x10) = REG(FRC2 + 0x04) + 2000;       // alarm 2000 counts (25 us at 80 MHz) from now
+            hi(SIG);
+            if (!wait_int(1u << 10, 3000)) break;
+            lo(SIG);
+            delay_us(50);
+        }
+        REG(FRC2 + 0x08) = 0; lo(SIG); delay_us(100);
     }
-    REG(FRC2 + 0x08) = 0; lo(SIG); delay_us(100);
 }
 #endif
 
