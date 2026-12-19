@@ -1,0 +1,104 @@
+# Hardware validation: real ESP8266 vs the emulator
+
+Handoff document. It records how the emulator was checked against a real chip with bare-metal test images and a logic analyzer, what was
+verified, what was changed in the emulator because of it, and what is still open. Start with "Open items" if you are picking this up.
+
+Image sources: `examples/hwtest/` (`hwtest.c`, `build.sh`, `README.md` with the per-image pin table). Emulator code referenced below is under `src/`.
+
+## 1. Setup and workflow
+
+- **Board**: NodeMCU LoLin (not a D1 mini). D1 = GPIO5, D2 = GPIO4, D4 = GPIO2, D5..D8 = GPIO14/12/13/15, RX = GPIO3, TX = GPIO1. The flash pins are on the
+  left header: `SC` = flash CS (GPIO11), `SK` = SCLK, `S0` = MISO, `S1` = MOSI. D3 = GPIO0.
+- **Analyzer**: a Saleae-class device (USB 2.0, practical maximum 24 MS/s, times out above that), used with Saleae software (CSV export) and sigrok/PulseView
+  (`.sr` and VCD). Typical channels: D0 = GPIO5 (sync), D1 = GPIO4 (signal), D2 = flash CS, D4..D6 = flash MISO/MOSI/SCLK probes.
+- **Loop**: build images, the user flashes one at 0x0 (`esptool write_flash 0x0 hwtestN.bin`, the web flasher keeps the header: DIO, 4 MB, 40m), captures,
+  the capture is decoded and compared with a headless emulator run of the same image, and the emulator is fixed where it differs.
+- **Capture formats**: Saleae CSV (`Time, Channel 0..n`); sigrok VCD (`$timescale 100 ps`); sigrok `.sr` = a zip with `metadata` and `logic-1-N` raw chunks,
+  one byte per sample, bit n = channel Dn, `samplerate` in the metadata. The Saleae `.sal` format cannot be parsed. Decode `.sr` by concatenating the chunks.
+- **Every image** repeats a frame: a 1 ms calibration pulse on GPIO5 (80000 CPU cycles, so its width shows the real CPU clock), a gap, then GPIO5 stays high
+  while the test body runs. Test signals are on GPIO4 unless noted.
+- **Emulator side** (headless): `build/esp8266emu --flash IMG --flash-size 4194304 --speed 0 --max-seconds S --quiet --gpio-pins 4-5,11 --gpio-rate 160M --gpio-csv out.csv`
+  (add `--icache-spi` to get flash CS/SCLK waveforms on pins 6..11). Closing stdin makes the emulator quit after ~1 ms, so feed it `(sleep N) |`.
+- **Built binaries** are not in the repo. They live in the project files folder `/mnt/project-files/hwtest/` (top level = 80 MHz builds with long names,
+  plus `52mhz/`, `80mhz/`, `160mhz/` with all images). Rebuild with `MHZ=52|80|160 OUT=dir examples/hwtest/build.sh` (needs `gcc-xtensa-lx106`,
+  `binutils-xtensa-lx106`, `esptool`). Emulator-run CSV references from the first tests are `emu-test*.csv` in that folder.
+
+## 2. Images and status
+
+| N | What it tests | Real capture | Result |
+|---|---------------|--------------|--------|
+| 1 | GPIO timing (square waves, back-to-back writes, counter) | yes | Matches within a few cycles; not tuned (section 4) |
+| 2 | UART0/UART1 formats, break, inverted TX | yes | All formats decode 100%; bit times exact |
+| 3 | HSPI (clock, 8/32/64 bit, CPOL/CPHA, duplex) | yes (no CS/MISO) | Bytes and clock exact; busy time and duplex clocks differ (section 4) |
+| 4, 9, 13 | Sigma-delta (targets, prescalers, matrix) | yes | Exact |
+| 5 | FRC1/FRC2 counting rates (/1, /16, /256) | yes (8 MS/s) | Matches within 0.5..1 us per step |
+| 6 | iCache on instruction fetch (IRAM vs flash cold/warm) | no | Low priority; 10/15 cover the cache |
+| 7, 8 | Clock sweep / stress sweep (52, 80, 115, 160, 173, 231, 320 MHz) | via 14 | See clock tree |
+| 10, 15 | iCache layout probes with flash CS as extra channel | yes | Layout and replacement verified, flash clock found |
+| 11, 12 | I2S TX from the CPU FIFO / via SLC DMA (GPIO15 BCK, GPIO2 WS, GPIO3 DATA) | **no** | Register layout unverified |
+| 14 | Sigma-delta at every clock step | yes | Exact; gave the APB per clock step |
+| 16 | Does SPI0_CLOCK (0x60000218) set the flash clock, or only SPI_CTRL? Prints the original SPI_CTRL/SPI_CLOCK words on GPIO4 | **no** | Capture pending |
+| 17 | Timer interrupts polled via INTERRUPT: CCOMPARE0, FRC1 reload/one-shot, FRC2 alarm; phases 4..7 probe DPORT EDGE_INT_ENABLE bits | yes (v1..v4) | Done, emulator fixed |
+
+## 3. Verified facts (measured on the real chip)
+
+- **Clock tree.** Reset clock is 52 MHz (CPU = APB). PLL is programmed with `rom_i2c_writeReg(0x67, 4, reg, val)`: (reg1 0x88, reg2 0x91) = 80 MHz,
+  (0x88, 0x11) = 115.56, (0x88, 0xA1) = 173.33, (0xC8, 0x91) = 160. CPU = base, or 2x base with DPORT CLK_CTL (0x3FF00014) bit 0. Measured steps (CPU/APB):
+  52/52, 80/80, 115.5/115.5, 160/80, 173.3/173.3, 231/115.5, 320/160 (the nosdk8266 README says 80 for the last one; it is 160). The PLL state **survives a
+  software reset**: an image that resets while at 320 MHz hangs on the next boot, so every sweep image restores 80 MHz first.
+- **Sigma-delta**: target is unsigned (density = t/256); modulator clock = APB / (prescaler + 1).
+- **iCache**: 32 KB, 2 ways x 512 sets x 32 B lines. Replacement is FIFO/alternating, hits do not update it. `Cache_Read_Enable` flushes it. Reads beyond the
+  1 MB flash window hit without a flash access (not modelled).
+- **Flash refill**: with a header of 40m DIO the chip refills a 32 B line in 152 flash clocks at **APB/4** (7.58 us CS-low at APB 80 = 20 MHz, 11.7 us at APB 52).
+  SCLK probing at 24 MS/s confirmed 20 MHz. A hit is 167..208 ns.
+- **Timers**: FRC1/FRC2 intervals match the model. CCOMPARE0 fires a few cycles early relative to the programmed value (10.04 us measured for 10 us after loop
+  overhead). The **FRC1 interrupt only reaches the core with DPORT EDGE_INT_ENABLE (0x3FF00004) bit 1 set, FRC2 only with bit 2** (bits 3 and 4 do nothing).
+  CCOMPARE (INTERRUPT bit 6) is level-like: `intclear` does not clear it, rewriting CCOMPARE0 does.
+- **UART**: bit times exact (104.17 us at 9600, 8.68 us at 115200); 8N1/8E1/8O1/8N2/7N1/5N1 and inverted all decode.
+- **HSPI**: MOSI bytes and clock periods exact (10.000/1.001 us); data valid half a period before the first rising edge; 50% duty.
+- **ROM boot log** (74880 baud on both GPIO1 and GPIO2): `ets Jan  8 2013,rst cause:2, boot mode:(3,7)`, then `load 0x40100000, len 608, room 16`,
+  `tail 0`, `chksum 0xc1`, `load 0x3ffe8000, len 8, room 8`, `tail 0`, `chksum 0x90`, `csum 0x90`.
+
+## 4. Emulator changes made because of the captures (all merged)
+
+- Clock model: separate CPU and APB clocks, PLL table, DPORT x2, fractional CPU time (`src/components/clock.c`, `E.cpu_khz/apb_khz/tpc_fp`).
+  **Default reset clock is 52 MHz**; `--reset-clock 80` is for images that expect a preset clock (hand-written tests pin 80). FRC timers, watchdog, UART dividers,
+  HSPI clock, sigma-delta and flash refill follow APB; CPU time and the ROM delay follow the CPU clock. See `AGENTS.md` invariant 9.
+- iCache: FIFO/alternate-way replacement; flash refill at APB/4 by default for a header-40m bare image, `--flash-mhz N` overrides; `SPI0_CLOCK` sets the refill
+  clock (that SPI0_CLOCK, not only SPI_CTRL, controls the real flash clock is **not confirmed** on hardware: hwtest16 is the check).
+- Sigma-delta: unsigned target, APB-based clock. HSPI timing fixes from PR 33/36.
+- Timers: FRC1/FRC2 interrupts gated by DPORT EDGE_INT_ENABLE bits 1 and 2 (the watchdog was already gated by bit 0).
+
+## 5. Open items (what is left)
+
+1. **Captures wanted from the user**: hwtest16 (SPI0_CLOCK), hwtest11 and hwtest12 (I2S/SLC), hwtest6. For 11/12 the emulator does not yet drive I2S pins at all
+   (`--i2s-out/--i2s-in` taps only), so a capture first decides whether the register layout (taken from the emulator and pvvx's `include/hw/i2s_reg.h`,
+   `slc_register.h`) is right.
+2. **Pin waveforms the emulator does not drive**: HSPI CLK/MOSI/CS on GPIO12..15, UART TX lines (decoded bytes only), I2S BCK/WS/DATA. These block direct
+   waveform comparison with captures.
+3. **HSPI timing differences (hwtest3)**: duplex transfers (USR_MOSI + USR_MISO + DOUTDIN) clock 32 times on the real chip (MOSI phase then MISO phase) but 16 in
+   the emulator; busy time per transfer is bits + ~7.4 beats on hardware against bits + 2 in the emulator (body 3049.8 us real vs 2801.0 us emulated). The
+   CS pre/post split is unknown (no CS in that capture; next capture: CLK + MOSI + CS, trigger on CS fall).
+4. **GPIO timing (hwtest1)**: back-to-back writes cost 7 cycles per edge on hardware (88/86 ns) against 100..200 ns in the emulator; delay overhead
+   +70..120 ns; peripheral stores with `memw` are faster on hardware than in the emulator. Not tuned.
+5. **UART**: with inverted TX the real UART0 idles low for ~6 ms until reconfiguration, the emulator differs slightly (hwtest2 leftover).
+6. **ROM boot log**: the emulator prints `rst cause:1, boot mode:(3,6)` and `room 16 / tail 8` for the 8-byte segment; real prints `rst cause:2, boot mode:(3,7)` and
+   `room 8 / tail 0`. Rule guess: `room = min(len,16)`, `tail = 0` for len < 16 (two data points). The user said to note it only. Code: `src/rom.c` ~905..926.
+7. **INTERRUPT bit 2** is pending on the real chip in the hwtest17 timeout dumps (and bit 6 stays from CCOMPARE0); the emulator shows only bit 6. Source unknown, no
+   effect on the timers.
+8. **Unverified inferences**: PLL register pairs (0xC8, 0x11) and (0xC8, 0xA1) (231 and 346 MHz bases), the 346 MHz and 189 MHz steps (not in the table),
+   the I2S/SLC layout, reads past the 1 MB flash window, whether SDK images reprogram the flash divider (the APB/4 default might slow them).
+9. **Minespclone**: the bundled V64ae image boots strict and identically at either reset clock. Minespclone PR 53 (flash frequency change) is a reason to
+   re-run the flash-clock tests with other `FLASH_MHZ` builds; the user mentioned it but asked for nothing.
+10. **CI**: the macOS job is cancelled after ~1 s on every run (also on main); not related to these changes. The repository was renamed `kouzerumatsukite/espemu`
+    (it was `esp-emu-gui`); API writes need the new name.
+
+## 6. Gotchas for the next person
+
+- Images 7, 8 and 14 start at the 52 MHz reset clock on purpose; all others call `set_clock(MHZ)` first. Wrong hand-set clocks look like a wrong calibration pulse.
+- Do not hang an image waiting on hardware: use timeouts and signal them on GPIO4 (tests 3, 16, 17 do). A hung image shows as GPIO5 stuck high.
+- Sampling at 24 MS/s aliases anything above ~8 MHz (the 20 MHz flash SCLK shows as 4 MHz). At 1 MS/s cache hits (0.17 us) are invisible; use 24 MS/s.
+- sigrok `.sr` captures can be cut short by the capture-time limit (124 ms in one case); ask for at least 60..100 ms after the first frame.
+- Behaviour that only exists on hardware is easy to miss in the emulator because the emulator is permissive: the FRC1 interrupt hang in hwtest17 was reproduced
+  only after the gating was added. When a capture shows a hang, make the emulator hang the same way before calling it fixed.
+- Memory/notes for earlier sessions are in the project memory file `hwtest-firmware`; this document supersedes it for the repo.

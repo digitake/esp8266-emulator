@@ -1,6 +1,6 @@
 # Hardware test firmware (bare metal, no SDK)
 
-Six small images for comparing a real ESP8266 with the emulator on a logic analyzer. Build with `./build.sh`
+Small images (numbered 0 to 17, see the table) for comparing a real ESP8266 with the emulator on a logic analyzer. Build with `./build.sh`
 (needs `gcc-xtensa-lx106 binutils-xtensa-lx106 esptool`); images land in `out/hwtestN.bin`, flash each at **0x0**:
 `esptool write_flash 0x0 hwtestN.bin` (DIO, 40 MHz, 4 MB header). Each image repeats its test forever with a 20 ms gap.
 
@@ -50,3 +50,5 @@ Notes
 - The emulator does not yet drive HSPI CLK/MOSI/CS pin waveforms (it decodes bytes only), so test 3 is mainly a reference for what real hardware does.
 - MISO (GPIO12) is left floating in the duplex transfer, so the read-back value is meaningless.
 - Test 6 needs the flash image to be exactly the one built here (code at flash offset 0x10000).
+
+History, verified findings and open items: `docs/HARDWARE-VALIDATION.md`.
