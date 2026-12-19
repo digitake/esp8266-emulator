@@ -616,6 +616,54 @@ including the line ending, and characters outside Latin-1 become `?`.
 A page opened while the emulator is already running receives the recent console
 history.
 
+### Profilers (CPU & Flash iCache)
+
+The **Profilers** card provides live performance profiling in both Local Server
+and Browser WASM modes with zero overhead while unchecked:
+
+| Control | Effect |
+| --- | --- |
+| CPU Hotspots | Samples the program counter and ranks the top 12 hot code buckets with percentage or sample counts |
+| iCache Call-Stack | Tracks Flash iCache hits, misses, and `DataM` (`PROGMEM` data misses) across the active call stack (peak→root), showing a 24-bucket global hit/miss timeline and per-function stacked green/red histograms |
+| View (`Both` / `iCache` / `CPU`) | Shows both tables simultaneously or filters to one profiler |
+| `.map/.elf…` / `×` | Imports symbols from a GNU ld `.map`, `xtensa-lx106-elf-nm` listing, or 32-bit `.elf` (`SHT_SYMTAB`) to demystify addresses in both Profilers and Debugger (also works by dragging a `.map` or `.elf` onto the Board drop area) |
+| `%` / `#` | Switches row labels between percentages and raw counts |
+| `Reset` | Resets accumulated CPU and iCache counters |
+
+Clicking any hotspot row automatically expands the **Debugger** card and jumps
+its disassembly view to that address.
+
+![Web UI Profilers (CPU + Flash iCache Call-Stack + .map Symbols)](images/showcase/web-profilers-debugger.png)
+
+### Debugger
+
+The **Debugger** card mirrors the native SDL2 debugger tabs and starts collapsed
+so `watch dbg` stays off (zero telemetry overhead) until you expand it or click
+a profiler hotspot.
+
+- **Toolbar**: `Pause` / `Resume`, `Step` (1 instruction), `+10`, `+100`, `↻`
+  (manual snapshot refresh), plus a live `PC / SP / RA / PS` status strip.
+  Hitting a breakpoint or finishing a step automatically pauses and snaps the
+  Disasm view back to `PC`.
+- **Disasm**: live mini `a0(RA)`–`a15` strip, 20-line Xtensa disassembly with
+  inline symbol headers and resolved branch/call targets, `Follow PC`, address
+  or `symbol+0xoffset` jump with autocomplete, and click-any-line to toggle a
+  breakpoint.
+- **Regs**: full `a0`–`a15`, decoded `PS` (`IL`/`EX`/`UM`), `SAR`, `CPU MHz`,
+  `CCOUNT`/`CCOMPARE0`, interrupt masks/pending lines, `VECBASE`/`LITBASE`,
+  `EPC1–3`, `EPS2–3`, `DEPC`, `EXCCAUSE`, `EXCVADDR`, `EXCSAVE1–3`, and `WAITI`.
+- **Stack**: 16 words around `SP` with `−0x20` / `SP` / `+0x20` navigation,
+  region tags (`<DRAM>`, `<IRAM>`, `<Flash>`), and clickable code pointers that
+  jump to Disasm.
+- **Memory**: 256-byte Hex + ASCII viewer with quick ESP8266 region presets
+  (`DRAM`, `Stack/Heap`, `IRAM`, `FlashMap`, `Mask ROM`, `MMIO/UART`,
+  `GPIO Regs`, `RTC Mem`), address/symbol jump, and click-any-byte to poke a new
+  hex value directly into guest memory.
+- **Breakpoints**: add breakpoints by hex address or symbol name (`symbol+0xoff`),
+  jump to Disasm, remove individual entries, or clear all.
+
+![Web UI Live 5-Tab Debugger (Disasm & Registers)](images/showcase/web-debugger-disasm.png)
+
 ## 7. Resets, flash and saved state
 
 | Action | Reset reason | RTC memory | RAM | External pin drives | Emulated flash |
@@ -866,6 +914,13 @@ To expand past the ESP8266's 17 native pins without slowing down runs that don't
 | `pcf_in PIN LEVEL` | Drive PCF8574 external input `PIN` (`0..7`) to `0`, `1`, or `z`/`-1` (release) |
 | `extgpio_snap` | Emit current 74HC595 / PCF8574 state immediately as an `extgpio` JSON event |
 | `icache_spi 0\|1` | Toggle full SPI0 flash chip transfer emulation for iCache & `PROGMEM` refills at runtime |
+| `watch SUB 0\|1` | Gate stdout telemetry for `pins`, `serial`, `buzz`, `net`, `dbg`, or `all` |
+| `prof cpu\|icache 0\|1` / `prof reset [cpu\|icache\|all]` | Enable, disable, or reset the live CPU and Flash iCache call-stack profilers |
+| `dbg pause 0\|1` / `dbg step [N]` | Pause/resume execution or step `N` instructions (`1..100000`) |
+| `dbg bp add\|del\|toggle HEX` / `dbg bp clear` | Add, delete, toggle, or clear execution breakpoints |
+| `dbg dis HEX` / `dbg follow 0\|1` | Move disassembly window to `HEX` or toggle automatic `PC` tracking |
+| `dbg mem HEX` / `dbg poke HEX BYTE` / `dbg stack OFF` / `dbg snap` | Inspect 256 B memory window, poke a byte, shift stack offset, or force an immediate `dbg` snapshot |
+| `symclear` / `symmap PATH` / `symbatch HEX NAME;...` / `symdone` | Clear or load symbol tables (from a `.map` file or streamed chunks) for Profiler and Debugger demystification |
 | `trace` | Toggle `--trace` |
 | `quit` | Stop, save flash and write the report |
 
@@ -909,6 +964,8 @@ synthetic image, shortened:
 | `log` | `m` | Emulator message |
 | `halt` | `m`, `pc` | Why execution stopped |
 | `call` | `fn`, `n`, `a2`–`a4`, `ra` | A `--watch` hit |
+| `prof` | `cpu_on`, `ic_on`, `sym_cnt`, `cpu`, `ic` | Periodic CPU & Flash iCache call-stack hotspots (including 24-bucket `gh`/`gm` timeline) |
+| `dbg` | `paused`, `hit`, `pc`, `pc_sym`, `a`, `bps`, `bp_syms`, `dis`, `stk`, `mem` | Live debugger snapshot (every 150 ms or on demand when `watch dbg 1` is active) |
 | `net` | `bound`, `image`, `connected`, `ip`, `tx`, `rx`, `tx_rejected`, `rx_dropped` | With `--net-profile` only, twice a second: whether the profile is bound (and which image), the station state, its address and packet counts |
 
 `vt_us` counts from the last reset and `t_us` from emulator start. See

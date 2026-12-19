@@ -38,7 +38,16 @@ static bool watch_pins   = true;
 static bool watch_serial = true;
 static bool watch_buzz   = true;
 static bool watch_net    = true;
+static bool watch_dbg    = false;
+static uint32_t dbg_web_dis_base = 0x40200000u;
+static uint32_t dbg_web_mem_addr = 0x3FFE8000u;
+static int32_t  dbg_web_stk_off  = 0;
+static bool     dbg_web_dis_follow = true;
+static bool     dbg_dirty = false;
 static uint64_t total_us(void);
+static void sym_add_raw(uint32_t addr, const char *name);
+static void sym_finalize(void);
+static void emit_dbg(void);
 
 extern int pins_dirty;
 extern uint32_t pc_ring[64];
@@ -341,7 +350,8 @@ static void emit_profilers(void)
     if (!cpu_on && !ic_on) return;
 
     fputs("{\"t\":\"prof\"", stdout);
-    printf(",\"cpu_on\":%s,\"ic_on\":%s", cpu_on ? "true" : "false", ic_on ? "true" : "false");
+    printf(",\"cpu_on\":%s,\"ic_on\":%s,\"sym_cnt\":%d",
+           cpu_on ? "true" : "false", ic_on ? "true" : "false", emu_sym_count());
 
     if (cpu_on) {
         prof_entry_t top[12];
@@ -349,9 +359,11 @@ static void emit_profilers(void)
         int n = emu_prof_top(top, 12, &total);
         printf(",\"cpu\":{\"total\":%llu,\"rows\":[", (unsigned long long)total);
         for (int i = 0; i < n; i++) {
+            char esc_nm[128];
+            json_escape(esc_nm, sizeof esc_nm, top[i].name);
             if (i) fputc(',', stdout);
             printf("{\"addr\":%u,\"hits\":%llu,\"name\":\"%s\"}",
-                   top[i].addr, (unsigned long long)top[i].hits, top[i].name);
+                   top[i].addr, (unsigned long long)top[i].hits, esc_nm);
         }
         fputs("]}", stdout);
     }
@@ -360,15 +372,27 @@ static void emit_profilers(void)
         ic_prof_entry_t top[12];
         ic_prof_summary_t sum;
         int n = ic_prof_top(top, 12, &sum);
-        printf(",\"ic\":{\"hits\":%llu,\"misses\":%llu,\"dmiss\":%llu,\"depth\":%d,\"rows\":[",
+        printf(",\"ic\":{\"hits\":%llu,\"misses\":%llu,\"dmiss\":%llu,\"depth\":%d,\"gh\":[",
                (unsigned long long)sum.total_hits,
                (unsigned long long)sum.total_misses,
                (unsigned long long)sum.total_data_misses,
                sum.stack_depth);
+        for (int b = 0; b < IC_PROF_HIST; b++) {
+            if (b) fputc(',', stdout);
+            printf("%u", sum.global_hist_hits[b]);
+        }
+        fputs("],\"gm\":[", stdout);
+        for (int b = 0; b < IC_PROF_HIST; b++) {
+            if (b) fputc(',', stdout);
+            printf("%u", sum.global_hist_misses[b]);
+        }
+        fputs("],\"rows\":[", stdout);
         for (int i = 0; i < n; i++) {
+            char esc_nm[128];
+            json_escape(esc_nm, sizeof esc_nm, top[i].name);
             if (i) fputc(',', stdout);
             printf("{\"addr\":%u,\"name\":\"%s\",\"sh\":%llu,\"sm\":%llu,\"ih\":%llu,\"im\":%llu,\"hh\":[",
-                   top[i].addr, top[i].name,
+                   top[i].addr, esc_nm,
                    (unsigned long long)top[i].self_hits,
                    (unsigned long long)top[i].self_misses,
                    (unsigned long long)top[i].incl_hits,
@@ -387,6 +411,104 @@ static void emit_profilers(void)
         fputs("]}", stdout);
     }
     fputs("}\n", stdout);
+}
+
+static void emit_dbg(void)
+{
+    if (quiet || gui_enable) return;
+    if (dbg_web_dis_follow) dbg_web_dis_base = C.pc;
+
+    uint32_t sym_a = 0;
+    const char *pcsym = emu_sym_lookup(C.pc, &sym_a);
+    char pc_sym_raw[96] = "", pc_sym_esc[160] = "";
+    if (pcsym && pcsym[0]) {
+        if (C.pc > sym_a) snprintf(pc_sym_raw, sizeof pc_sym_raw, "%s+0x%x", pcsym, C.pc - sym_a);
+        else snprintf(pc_sym_raw, sizeof pc_sym_raw, "%s", pcsym);
+        json_escape(pc_sym_esc, sizeof pc_sym_esc, pc_sym_raw);
+    }
+
+    printf("{\"t\":\"dbg\",\"paused\":%s,\"hit\":%u,\"pc\":%u,\"pc_sym\":\"%s\",\"sym_cnt\":%d,"
+           "\"ps\":%u,\"sar\":%u,\"ccount\":%u,\"ccompare\":%u,"
+           "\"intenable\":%u,\"intpend\":%u,\"irql\":%u,\"irqr\":%u,"
+           "\"vecbase\":%u,\"litbase\":%u,\"epc\":[%u,%u,%u],\"eps\":[%u,%u],\"depc\":%u,"
+           "\"exccause\":%u,\"excvaddr\":%u,\"debugcause\":%u,\"excsave\":[%u,%u,%u],"
+           "\"scompare1\":%u,\"threadptr\":%u,\"waiting\":%d,\"mhz\":%u,\"a\":[",
+           emu_paused ? "true" : "false", emu_dbg_last_hit(), C.pc, pc_sym_esc, emu_sym_count(),
+           C.ps, C.sar, cpu_ccount(), C.ccompare,
+           C.intenable & 0xFFFFu, C.intpend & 0xFFFFu, E.irq_lines & 0xFFFFu, E.irq_req & 0xFFFFu,
+           C.vecbase, C.litbase, C.epc[1], C.epc[2], C.epc[3], C.eps[2], C.eps[3], C.depc,
+           C.exccause, C.excvaddr, C.debugcause & 0xFFFFu, C.excsave[1], C.excsave[2], C.excsave[3],
+           C.scompare1, C.threadptr, C.waiting ? 1 : 0, emu_get_cpu_mhz());
+    for (int i = 0; i < 16; i++) printf("%s%u", i ? "," : "", C.a[i]);
+
+    uint32_t bps[EMU_MAX_BPS];
+    int nbp = emu_dbg_bp_list(bps, EMU_MAX_BPS);
+    fputs("],\"bps\":[", stdout);
+    for (int i = 0; i < nbp; i++) printf("%s%u", i ? "," : "", bps[i]);
+    fputs("],\"bp_syms\":[", stdout);
+    for (int i = 0; i < nbp; i++) {
+        uint32_t bsa = 0;
+        const char *bs = emu_sym_lookup(bps[i], &bsa);
+        char raw[96] = "", esc_b[160] = "";
+        if (bs && bs[0]) {
+            if (bps[i] > bsa) snprintf(raw, sizeof raw, "%s+0x%x", bs, bps[i] - bsa);
+            else snprintf(raw, sizeof raw, "%s", bs);
+            json_escape(esc_b, sizeof esc_b, raw);
+        }
+        printf("%s\"%s\"", i ? "," : "", esc_b);
+    }
+
+    printf("],\"dis_base\":%u,\"dis_follow\":%s,\"dis\":[",
+           dbg_web_dis_base, dbg_web_dis_follow ? "true" : "false");
+    uint32_t dpc = dbg_web_dis_base;
+    for (int i = 0; i < 20; i++) {
+        char dis[64], dis_esc[128], sym_esc[128] = "";
+        int ilen = emu_disasm_at(dpc, dis, sizeof dis);
+        json_escape(dis_esc, sizeof dis_esc, dis);
+        uint32_t sa = 0;
+        const char *ds = emu_sym_lookup(dpc, &sa);
+        if (ds && ds[0] && sa == dpc) json_escape(sym_esc, sizeof sym_esc, ds);
+        if (i) fputc(',', stdout);
+        printf("[%u,%d,\"%s\",%d,\"%s\"]", dpc, ilen, dis_esc, emu_dbg_bp_has(dpc) ? 1 : 0, sym_esc);
+        dpc += (uint32_t)ilen;
+    }
+
+    uint32_t sp = C.a[1];
+    uint32_t sbase = (uint32_t)((int64_t)sp + dbg_web_stk_off) & ~3u;
+    printf("],\"stk_off\":%d,\"stk\":[", (int)dbg_web_stk_off);
+    for (int i = 0; i < 16; i++) {
+        uint32_t a = sbase + (uint32_t)(i * 4), v = 0;
+        bool ok = emu_peek_u32(a, &v);
+        int32_t rel = (int32_t)(a - sp);
+        const char *tag = "";
+        char tag_esc[128] = "";
+        if (!ok) tag = "unmap";
+        else if (v - IRAM_BASE < IRAM_SIZE) { const char *s = emu_sym_lookup(v, NULL); tag = s ? s : "<IRAM>"; }
+        else if (v - FLASHMAP_BASE < FLASHMAP_SIZE) { const char *s = emu_sym_lookup(v, NULL); tag = s ? s : "<IROM>"; }
+        else if (v - ROM_BASE < ROM_SIZE) { const char *s = emu_sym_lookup(v, NULL); tag = s ? s : "<ROM>"; }
+        else if (v - DRAM_BASE < DRAM_SIZE) tag = "<DRAM>";
+        json_escape(tag_esc, sizeof tag_esc, tag);
+        if (i) fputc(',', stdout);
+        printf("[%u,%d,%d,%u,\"%s\"]", a, (int)rel, ok ? 1 : 0, v, tag_esc);
+    }
+
+    printf("],\"mem_addr\":%u,\"mem\":\"", dbg_web_mem_addr);
+    static const char HX[] = "0123456789ABCDEF";
+    char mhex[513];
+    for (int i = 0; i < 256; i++) {
+        uint8_t b = 0;
+        if (emu_peek_byte(dbg_web_mem_addr + (uint32_t)i, &b)) {
+            mhex[i * 2]     = HX[b >> 4];
+            mhex[i * 2 + 1] = HX[b & 0xF];
+        } else {
+            mhex[i * 2]     = '-';
+            mhex[i * 2 + 1] = '-';
+        }
+    }
+    mhex[512] = 0;
+    fputs(mhex, stdout);
+    fputs("\"}\n", stdout);
+    fflush(stdout);
 }
 
 static void emit_stat(uint64_t nowns)
@@ -636,6 +758,7 @@ static void handle_command(char *line)
             else if (!strcmp(sub, "serial")) { watch_serial = b; }
             else if (!strcmp(sub, "buzz"))   { watch_buzz = b; if (b) emit_buzzers(true); }
             else if (!strcmp(sub, "net"))    { watch_net = b; if (b) emit_net(); }
+            else if (!strcmp(sub, "dbg"))    { watch_dbg = b; if (b) emit_dbg(); }
             else if (!strcmp(sub, "all"))    { watch_pins = watch_serial = watch_buzz = watch_net = b; if (b) { pins_dirty = 1; emit_buzzers(true); emit_net(); } else { edges_len = edges_n = edges_dropped = 0; edges[0] = 0; } }
         }
     } else if (!strcmp(cmd, "prof")) {
@@ -652,6 +775,93 @@ static void handle_command(char *line)
             }
             emit_profilers();
         }
+    } else if (!strcmp(cmd, "dbg")) {
+        char sub[16] = {0}, a1[32] = {0}, a2[32] = {0};
+        int n = sscanf(line, "%*s %15s %31s %31s", sub, a1, a2);
+        if (n >= 1) {
+            if (!strcmp(sub, "pause")) {
+                bool p = (n >= 2) ? (atoi(a1) != 0) : !emu_is_paused();
+                emu_set_paused(p);
+                dbg_dirty = false;
+                emit_dbg();
+            } else if (!strcmp(sub, "step")) {
+                uint32_t cnt = (n >= 2) ? (uint32_t)strtoul(a1, NULL, 0) : 1u;
+                if (cnt == 0) cnt = 1;
+                if (cnt > 100000u) cnt = 100000u;
+                emu_dbg_step(cnt);
+            } else if (!strcmp(sub, "bp") && n >= 2) {
+                if (!strcmp(a1, "clear")) {
+                    emu_dbg_bp_clear();
+                } else if (n >= 3) {
+                    uint32_t addr = (uint32_t)strtoul(a2, NULL, 16);
+                    if (!strcmp(a1, "add")) emu_dbg_bp_add(addr);
+                    else if (!strcmp(a1, "del")) emu_dbg_bp_remove(addr);
+                    else if (!strcmp(a1, "toggle")) emu_dbg_bp_toggle(addr);
+                }
+                emit_dbg();
+            } else if (!strcmp(sub, "dis") && n >= 2) {
+                dbg_web_dis_base = (uint32_t)strtoul(a1, NULL, 16);
+                dbg_web_dis_follow = false;
+                emit_dbg();
+            } else if (!strcmp(sub, "follow")) {
+                dbg_web_dis_follow = (n >= 2) ? (atoi(a1) != 0) : !dbg_web_dis_follow;
+                if (dbg_web_dis_follow) dbg_web_dis_base = C.pc;
+                emit_dbg();
+            } else if (!strcmp(sub, "mem") && n >= 2) {
+                dbg_web_mem_addr = (uint32_t)strtoul(a1, NULL, 16);
+                emit_dbg();
+            } else if (!strcmp(sub, "poke") && n >= 3) {
+                uint32_t addr = (uint32_t)strtoul(a1, NULL, 16);
+                uint32_t val  = (uint32_t)strtoul(a2, NULL, 16);
+                emu_poke_byte(addr, (uint8_t)(val & 0xFFu));
+                emit_dbg();
+            } else if (!strcmp(sub, "stack") && n >= 2) {
+                dbg_web_stk_off = (int32_t)strtol(a1, NULL, 0);
+                emit_dbg();
+            } else if (!strcmp(sub, "snap")) {
+                emit_dbg();
+            }
+        }
+    } else if (!strcmp(cmd, "symclear")) {
+        emu_sym_clear();
+        emit_profilers();
+        if (watch_dbg || emu_paused) emit_dbg();
+    } else if (!strcmp(cmd, "symmap")) {
+        const char *p = line + 6;
+        while (*p == ' ' || *p == '\t') p++;
+        char path[1024];
+        size_t len = strlen(p);
+        while (len > 0 && (p[len - 1] == '\r' || p[len - 1] == '\n' || p[len - 1] == ' ')) len--;
+        if (len > 0 && len < sizeof path) {
+            memcpy(path, p, len);
+            path[len] = 0;
+            char err[128] = "";
+            int cnt = emu_sym_load_map(path, err, sizeof err);
+            if (cnt >= 0) ev_log("loaded %d symbols from .map", cnt);
+            else ev_log("symmap error: %s", err);
+            emit_profilers();
+            if (watch_dbg || emu_paused) emit_dbg();
+        }
+    } else if (!strcmp(cmd, "symbatch")) {
+        const char *p = line + 8;
+        while (*p) {
+            while (*p == ' ' || *p == '\t' || *p == ';') p++;
+            if (!*p || *p == '\r' || *p == '\n') break;
+            char *endp = NULL;
+            unsigned long addr = strtoul(p, &endp, 16);
+            if (!endp || endp == p) break;
+            p = endp;
+            while (*p == ' ' || *p == '\t') p++;
+            char nm[48];
+            int ni = 0;
+            while (*p && *p != ';' && *p != '\r' && *p != '\n' && ni < 47) nm[ni++] = *p++;
+            nm[ni] = 0;
+            if (ni > 0) sym_add_raw((uint32_t)addr, nm);
+        }
+    } else if (!strcmp(cmd, "symdone")) {
+        sym_finalize();
+        emit_profilers();
+        if (watch_dbg || emu_paused) emit_dbg();
     } else if (!strcmp(cmd, "softreset")) {
         longjmp(E.reset_jmp, RJ_SOFT);     // what ESP.restart() does: jump to the ROM reset vector, RTC memory kept
     } else if (!strcmp(cmd, "st7735")) {
@@ -957,6 +1167,24 @@ void host_service(void)
         } while (emu_paused);
     }
 #endif
+    if (!gui_enable && emu_paused) {
+        if (dbg_dirty) { dbg_dirty = false; emit_dbg(); }
+        if (watch_serial) flush_uart();
+        if (!quiet) fflush(stdout);
+#ifdef __EMSCRIPTEN__
+        E.wasm_yield = 1;
+        return;
+#else
+        while (emu_paused) {
+            if (stdin_live) poll_input(16);
+            else host_sleep_ns(16000000ull);
+            if (dbg_dirty) { dbg_dirty = false; emit_dbg(); }
+            wall_ref_ns = wall_ns();
+            tick_ref = E.tick;
+        }
+        nowns = wall_ns();
+#endif
+    }
     if (nowns - last_out_ns > 10000000ull) {
         last_out_ns = nowns;
         if (watch_serial) flush_uart();
@@ -964,7 +1192,7 @@ void host_service(void)
         if (stdin_live) poll_input(0);
     }
     if (!quiet && !gui_enable) {
-        static uint64_t last_buzz_ns = 0, last_disp_ns = 0, last_la_ns = 0;
+        static uint64_t last_buzz_ns = 0, last_disp_ns = 0, last_la_ns = 0, last_dbg_ns = 0;
         if (watch_buzz && nowns - last_buzz_ns > 25000000ull) {
             last_buzz_ns = nowns;
             emit_buzzers(false);
@@ -976,6 +1204,10 @@ void host_service(void)
         if (nowns - last_la_ns > 100000000ull) {
             last_la_ns = nowns;
             if (soc_la_is_enabled()) emit_la_snapshot();
+        }
+        if (watch_dbg && nowns - last_dbg_ns > 150000000ull) {
+            last_dbg_ns = nowns;
+            emit_dbg();
         }
     }
     if (nowns - last_stat_ns > 500000000ull) {
@@ -1552,9 +1784,19 @@ static bool dbg_entry_check(uint32_t pc)
     if (dbg_pause_on_next) {
         dbg_pause_on_next = false;
         dbg_last_hit = pc;
+        dbg_web_dis_follow = true;
         emu_set_paused(true);
+        dbg_dirty = true;
         dbg_refresh_hook();
         host_service();
+#ifdef __EMSCRIPTEN__
+        if (emu_paused) return true;
+#endif
+        if (dbg_step_rem > 0) {
+            dbg_step_rem--;
+            if (dbg_step_rem == 0) dbg_pause_on_next = true;
+            dbg_refresh_hook();
+        }
         return false;
     }
     if (!dbg_skip_bp_once) {
@@ -1562,8 +1804,18 @@ static bool dbg_entry_check(uint32_t pc)
             if (dbg_bps[i] == pc) {
                 dbg_step_rem = 0;
                 dbg_last_hit = pc;
+                dbg_web_dis_follow = true;
                 emu_set_paused(true);
+                dbg_dirty = true;
                 host_service();
+#ifdef __EMSCRIPTEN__
+                if (emu_paused) return true;
+#endif
+                if (dbg_step_rem > 0) {
+                    dbg_step_rem--;
+                    if (dbg_step_rem == 0) dbg_pause_on_next = true;
+                    dbg_refresh_hook();
+                }
                 return false;
             }
         }
@@ -2446,6 +2698,12 @@ int wasm_step(int max_slices)
 {
     if (!firmware_loaded) return 2;
     if (wasm_halted) return 1;
+    if (emu_paused) {
+        if (dbg_dirty) { dbg_dirty = false; emit_dbg(); }
+        flush_uart();
+        fflush(stdout);
+        return 0;
+    }
     if (max_slices < 1) max_slices = 1;
     int code = setjmp(E.reset_jmp);
     switch (code) {

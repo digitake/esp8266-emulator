@@ -226,7 +226,7 @@ class Hub:
         q = queue.Queue(maxsize=4000)
         with self.lock:
             self.clients.append(q)
-            snap = [self.snap[k] for k in ('image', 'profile', 'stat', 'pins', 'fw', 'stages', 'halt') if k in self.snap]
+            snap = [self.snap[k] for k in ('image', 'profile', 'stat', 'pins', 'fw', 'stages', 'halt', 'prof', 'dbg') if k in self.snap]
             backlog = list(self.console)
         for e in snap:
             q.put(e)
@@ -525,6 +525,10 @@ class Emulator:
                 self._publish(gen, e, key='extgpio')
             elif t == 'la':
                 self._publish(gen, e, key='la')
+            elif t == 'prof':
+                self._publish(gen, e, key='prof')
+            elif t == 'dbg':
+                self._publish(gen, e, key='dbg')
             elif t == 'halt':
                 self._publish(gen, e, key='halt')
                 if isinstance(fw.network, dict):
@@ -1009,6 +1013,16 @@ def make_handler(hub, emu, port, workdir):
                 self._send(200, raw, 'application/octet-stream',
                            [('X-Sample-Rate', str(rate)),
                             ('Cross-Origin-Resource-Policy', 'same-origin')])
+            elif u.path == '/api/map':
+                if not body:
+                    self._json(400, {'error': 'empty .map file'})
+                    return
+                d = os.path.join(workdir, 'images')
+                os.makedirs(d, exist_ok=True)
+                mp = os.path.join(d, 'symbols.map')
+                atomic_write(mp, body)
+                ok = emu.send('symmap ' + mp)
+                self._json(200, {'ok': ok, 'bytes': len(body)})
             else:
                 self._json(404, {'error': 'not found'})
 
@@ -1060,12 +1074,63 @@ def make_handler(hub, emu, port, workdir):
                 int(c.get('color', 0)), int(c.get('rot', 0)) & 3, sctrl))
         elif cmd == 'prof':
             sub = str(c.get('sub', '')).strip()
-            arg = str(c.get('arg', '')).strip()
-            if sub in ('cpu', 'icache', 'reset'):
+            if sub == 'reset':
+                arg = str(c.get('arg', 'all')).strip() or 'all'
+                return emu.send(f'prof reset {arg}')
+            if sub in ('cpu', 'icache'):
+                arg = ('1' if c.get('on') else '0') if c.get('arg') is None else str(c.get('arg')).strip()
                 return emu.send(f'prof {sub} {arg}'.strip())
+        elif cmd == 'dbg':
+            sub = str(c.get('sub', '')).strip()
+            if sub == 'pause':
+                return emu.send('dbg pause %d' % (1 if c.get('on') else 0))
+            if sub == 'step':
+                n = max(1, min(100000, int(c.get('count', 1))))
+                return emu.send('dbg step %d' % n)
+            if sub == 'bp':
+                act = str(c.get('act', '')).strip()
+                if act == 'clear':
+                    return emu.send('dbg bp clear')
+                if act in ('add', 'del', 'toggle'):
+                    addr = int(c.get('addr', 0)) & 0xFFFFFFFF
+                    return emu.send('dbg bp %s %x' % (act, addr))
+            if sub == 'dis':
+                addr = int(c.get('addr', 0)) & 0xFFFFFFFF
+                return emu.send('dbg dis %x' % addr)
+            if sub == 'follow':
+                return emu.send('dbg follow %d' % (1 if c.get('on') else 0))
+            if sub == 'mem':
+                addr = int(c.get('addr', 0)) & 0xFFFFFFFF
+                return emu.send('dbg mem %x' % addr)
+            if sub == 'poke':
+                addr = int(c.get('addr', 0)) & 0xFFFFFFFF
+                val = int(c.get('val', 0)) & 0xFF
+                return emu.send('dbg poke %x %02x' % (addr, val))
+            if sub == 'stack':
+                off = max(-65536, min(65536, int(c.get('off', 0))))
+                return emu.send('dbg stack %d' % off)
+            if sub == 'snap':
+                return emu.send('dbg snap')
+        elif cmd == 'sym':
+            sub = str(c.get('sub', '')).strip()
+            if sub == 'clear':
+                return emu.send('symclear')
+            if sub == 'done':
+                return emu.send('symdone')
+            if sub == 'batch':
+                items = c.get('items') or []
+                parts = []
+                for it in items[:128]:
+                    addr = int(it[0]) & 0xFFFFFFFF
+                    nm = re.sub(r'[\r\n;]+', '_', str(it[1]))[:47].strip()
+                    if nm:
+                        parts.append('%x %s' % (addr, nm))
+                if parts:
+                    return emu.send('symbatch ' + ';'.join(parts))
+                return True
         elif cmd == 'watch':
             sub = str(c.get('sub', '')).strip()
-            if sub in ('pins', 'serial', 'buzz', 'net', 'all'):
+            if sub in ('pins', 'serial', 'buzz', 'net', 'dbg', 'all'):
                 return emu.send(f'watch {sub} {1 if c.get("on") else 0}')
         elif cmd == 'hc595':
             bus = 'hspi' if str(c.get('bus', 'spi')).lower() == 'hspi' else 'spi'

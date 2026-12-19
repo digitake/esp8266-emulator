@@ -981,5 +981,8 @@ int cpu_run(uint32_t stop_pc)
         }
 #endif
         cpu_block(budget, observe);
+#ifdef __EMSCRIPTEN__
+        if (E.wasm_yield) { E.fault_jmp = prev; return 0; }
+#endif
     }
 }
