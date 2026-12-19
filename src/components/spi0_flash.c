@@ -242,6 +242,17 @@ static void spi0_emit_waveforms(uint64_t start_tick, uint32_t ticks_per_clk,
     spi0_emit_pin(t, mask, cur, 11, 1);
 }
 
+uint32_t spi0_clock_div(void)
+{
+    uint32_t clk = peri[SPI0_CLOCK_REG];
+    if (clk) {
+        if (clk & 0x80000000u) return 1;
+        return (((clk >> 18) & 0x1FFFu) + 1u) * (((clk >> 12) & 0x3Fu) + 1u);
+    }
+    uint32_t ctrl = peri[SPI0_CTRL_REG];
+    return (ctrl & 0x1000u) ? 1u : (((ctrl >> 8) & 0xFu) + 1u);
+}
+
 void spi0_icache_read(uint32_t flash_off, uint8_t *dst, uint32_t n, uint64_t start_tick, uint32_t ticks_per_clk)
 {
     uint32_t ctrl = peri[SPI0_CTRL_REG];

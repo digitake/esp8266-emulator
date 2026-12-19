@@ -19,11 +19,11 @@ void icache_flush(void)
 static uint32_t icache_miss_ticks(void)
 {
     static const uint32_t clocks[4] = { 8 + 6 + 2 + 4 + 64, 8 + 24 + 8 + 64, 8 + 12 + 4 + 128, 8 + 24 + 8 + 128 };
-    // Mode and clock come from SPI0_CTRL, which the boot ROM set from the header and the guest may have changed.
+    // Mode comes from SPI0_CTRL (set by the boot ROM from the header, guest may change it); the clock from SPI0_CLOCK once written.
     uint32_t ctrl = peri[SPI0_CTRL_REG];
     uint32_t mode = (ctrl & (1u << 24)) ? 0 : (ctrl & (1u << 20)) ? 1 : (ctrl & (1u << 23)) ? 2 : 3;
-    if (!(ctrl & ((1u << 24) | (1u << 20) | (1u << 23) | (1u << 14)))) return apb_to_ticks(((ctrl & (1u << 13)) ? 8 + 24 + 8 + 256 : 8 + 24 + 256) * ((ctrl & 0x1000) ? 1u : (((ctrl >> 8) & 0xF) + 1)));
-    uint32_t div = (ctrl & 0x1000) ? 1u : (((ctrl >> 8) & 0xF) + 1);                    // APB clocks per SPI clock
+    if (!(ctrl & ((1u << 24) | (1u << 20) | (1u << 23) | (1u << 14)))) return apb_to_ticks(((ctrl & (1u << 13)) ? 8 + 24 + 8 + 256 : 8 + 24 + 256) * spi0_clock_div());
+    uint32_t div = spi0_clock_div();                                                    // APB clocks per SPI clock
     return apb_to_ticks((uint64_t)clocks[mode] * div);
 }
 
@@ -59,8 +59,7 @@ static const uint8_t *icache_line(uint32_t a, int data)
     unsigned w = IC.ways > 1 ? IC.victim[set] : 0;
     uint8_t *dst = icache_way(w) + set * ICACHE_LINE;
     if (__builtin_expect(IC.spi_emu, 0)) {
-        uint32_t ctrl = peri[SPI0_CTRL_REG];
-        uint32_t tpc_spi = (uint32_t)apb_to_ticks((ctrl & 0x1000u) ? 1u : (((ctrl >> 8) & 0xFu) + 1u));
+        uint32_t tpc_spi = (uint32_t)apb_to_ticks(spi0_clock_div());
         spi0_icache_read(fo, dst, ICACHE_LINE, E.tick, tpc_spi);
         IC.spi_xfers++;
         IC.spi_bytes += ICACHE_LINE;

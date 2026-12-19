@@ -58,6 +58,7 @@ static void peri_write(uint32_t off, uint32_t v)
     peri[off / 4] = v;
     if (off == 0x100) soc_hspi_command(v);                    // SPI1 (HSPI) CMD
     else if (off == 0x200) soc_flash_command(v);              // SPI0 CMD
+    else if (off == 0x208 || off == 0x218) icache_sync();     // SPI0 CTRL / CLOCK: the refill time follows the flash clock
     else if (gpio16_write(off, v)) {}
     else if (rtc_write(off, v)) {}
     else iomux_write(off);
