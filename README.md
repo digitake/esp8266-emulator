@@ -68,6 +68,13 @@ Minespclone still boots to the same menu after each peripheral model landed:
   - TFT controllers `ST7735`, `ST7789`, `ILI9341`, `ILI9488`, `GC9A01` and `ST7796` (pick with `--tft-controller`, up to 480×480), honouring `MADCTL` MV/MX/MY; OLED controllers `SSD1306`, `SH1106` and `SSD1309` (`--ssd1306-controller`).
 - **Optional SPI-accurate cache refills**
   - `--icache-spi` routes 32-byte iCache and PROGMEM refills through the SPI0 flash chip model (live mode, lanes and dummy clocks, so strict QE and deep power-down apply). With GPIO6-11 monitored, SPI0 CLK/IO0-3/CS# waveforms appear in `--vcd` / `--gpio-csv` / `--gpio-raw` (large files). On by default; `--no-icache-spi` falls back to the fixed miss stall.
+- **Hardware-measured accuracy**
+  - Bare-metal test firmware in `examples/hwtest` (GPIO, UART, HSPI, sigma-delta, I2S, timers, iCache) was run on a real board and the emulator tuned to match: HSPI timing, unsigned sigma-delta target at the 52 MHz clock, FIFO-style iCache replacement, a CPU/APB clock tree with the real 52 MHz reset clock (`--reset-clock 80` for images that expect it preset), and `--flash-mhz` to override the image header's flash clock.
+  - `--strict-non32` behaviour is the default: 8/16-bit IRAM/flash access raises `LoadStoreError` (`--lax-non32` opts out), and iCache refills use the SPI0 flash model by default (`--no-icache-spi` opts out).
+- **VKZ waveform compression and Logic Analyzer page**
+  - `--gpio-vkz` exports compressed VKZ1/VKZ2 captures (chunked, with VKZ to VCD conversion, Saleae CSV import and a web converter). The Web UI has a separate logic analyzer page (VKZ/VCD/CSV/RAW, zoom, cursors, UART/SPI/I2C decoders) reachable from Signals.
+- **Web flasher**
+  - Compressed flashing (esptool stub), baud picker and a selectable serial-monitor baud (including 74880).
 - **Virtual GPIO expanders**
   - 74HC595 shift registers (1–4 chained, bit-bang or HSPI, optional OE) and PCF8574/PCF8574A I²C expanders, with CLI flags, a Web UI card and an SDL menu / `Board` tab view. See [`docs/USER-MANUAL.md`](docs/USER-MANUAL.md).
 - **CLI GPIO export and profiling**

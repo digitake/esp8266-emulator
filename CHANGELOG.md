@@ -40,6 +40,114 @@ original project, [`digitake/esp8266-emulator`](https://github.com/digitake/esp8
 | 22 | Virtual 74HC595 and PCF8574/PCF8574A GPIO expanders | 2026-12-18 04:02 |
 | 23 | `--icache-spi`: iCache/PROGMEM refills through the SPI0 flash chip, GPIO6-11 SPI waveform capture | 2026-12-18 04:15 |
 | 24 | Expander channels in `--vcd`/`--gpio-csv`/`--gpio-raw`; bit-packed single-file `--gpio-raw` (breaking) | 2026-12-18 05:30 |
+| 38 | Default reset clock: 52 MHz | 2026-12-19 03:42 |
+| 37 | Sigma-delta modulator clocks at 52 MHz; hwtest10 iCache probe | 2026-12-19 03:32 |
+| 36 | Sigma-delta target is unsigned (measured on real hardware) | 2026-12-18 20:01 |
+| 35 | VKZ: Saleae CSV import + fix WASM header stack overflow | 2026-12-18 19:57 |
+| 34 | Web UI: logic analyzer (VKZ/VCD/CSV, cursors, UART/SPI/I2C decoders) | 2026-12-18 19:46 |
+| 33 | hwtest3 fixes and HSPI timing measured on real hardware | 2026-12-18 19:45 |
+| 32 | Web flasher: selectable serial monitor baud rate | 2026-12-18 19:22 |
+| 31 | Update web flasher to match Minespclone (compressed flash, baud picker) | 2026-12-18 18:45 |
+| 30 | iCache refills use the SPI0 flash model by default (--no-icache-spi opts out) | 2026-12-18 13:03 |
+| 29 | Fault on non-32-bit IRAM/flash access by default (--lax-non32 opts out) | 2026-12-18 12:30 |
+| 28 | Add --strict-non32 (LoadStoreError on non-32-bit IRAM/flash access) | 2026-12-18 12:21 |
+| 27 | Add bare-metal hardware test firmware (examples/hwtest) | 2026-12-18 18:42 |
+| 26 | VKZ: bit-packed fallback and VKZ2 container (layout + independent chunks) | 2026-12-18 10:04 |
+| 25 | Add VKZ1 waveform compression: --gpio-vkz, VKZ<->VCD tool, web converter | 2026-12-18 07:11 |
+
+## Commit log, PRs 25 to 38 (2026-12-18 to 2026-12-19)
+
+Every non-merge commit, newest first within each PR; times are UTC commit times.
+
+### PR #38: Default reset clock: 52 MHz (merged 2026-12-19T03:42:39Z)
+Branch `claude/project-thread-jy5re1`.
+- `af9572d` 2026-12-19T03:38:56Z: watchdog_check: pin the synthetic scenario to an 80 MHz reset clock
+- `e3372da` 2026-12-19T03:36:43Z: Default reset clock is the real 52 MHz; --reset-clock 80 for images that expect it preset
+
+### PR #37: Sigma-delta modulator clocks at 52 MHz; hwtest10 iCache probe (merged 2026-12-19T03:32:34Z)
+Branch `claude/project-thread-jy5re1`.
+- `bb1f71a` 2026-12-19T03:26:00Z: Model CPU/APB clock tree: 52 MHz reset clock and PLL steps (52..346 MHz)
+- `1a2fd75` 2026-12-19T03:01:13Z: Flash refill default: header-40m bare image runs the flash at APB/4 (20 MHz at APB 80), measured at 52 and 80 MHz APB
+- `cc17382` 2026-12-19T01:49:07Z: iCache: a hit no longer updates the replacement way (FIFO/alternate-way), as measured on real hardware (hwtest10, hwtest15)
+- `d7d6c10` 2026-12-19T00:53:27Z: Add --flash-mhz: override the image header's flash clock (real NodeMCU: 40m DIO image refilled a 32 B line in 7.58 us = ~20 MHz)
+- `e4c01b8` 2026-12-19T00:47:07Z: hwtest15: iCache capacity and associativity probe
+- `b8aa947` 2026-12-19T00:10:23Z: hwtest: restore 80 MHz before software_reset (PLL state survives it, board hung after the 320 MHz step); 320 MHz step has APB 160 (measured)
+- `c2af963` 2026-12-18T22:25:55Z: tests: sigma-delta timing back to 80 MHz APB
+- `7f19d3e` 2026-12-18T22:25:35Z: hwtest13/14: sigma-delta matrix and clock sweep; images 9-12 now run at the build's CPU clock; sigma-delta clock back to APB 80 MHz in the emulator (52 MHz only seen with the CPU at the reset clock)
+- `14944b1` 2026-12-18T20:09:36Z: hwtest11/12: I2S TX from CPU FIFO and from SLC DMA
+- `f6b67bc` 2026-12-18T20:06:58Z: Sigma-delta modulator clocks at 52 MHz, not the CPU PLL (measured with hwtest9); hwtest10 iCache probe
+
+### PR #36: Sigma-delta target is unsigned (measured on real hardware) (merged 2026-12-18T20:01:02Z)
+Branch `claude/project-thread-jy5re1`.
+- `4fcbf0e` 2026-12-18T20:00:47Z: hwtest9: slow sigma-delta sweep (prescaler 255..0, several targets)
+- `01c46ad` 2026-12-18T19:57:14Z: Sigma-delta: target is unsigned (density target/256), as measured on a real chip
+
+### PR #35: VKZ: Saleae CSV import + fix WASM header stack overflow (merged 2026-12-18T19:57:24Z)
+Branch `claude/project-thread-4t6a86`.
+- `08486b1` 2026-12-18T19:56:26Z: VKZ: Saleae Logic CSV import (CLI fromcsv, web converter) and fix VKZ2 header stack overflow in WASM
+
+### PR #34: Web UI: logic analyzer (VKZ/VCD/CSV, cursors, UART/SPI/I2C decoders) (merged 2026-12-18T19:46:04Z)
+Branch `claude/project-thread-uovami`.
+- `ac2f71e` 2026-12-18T19:41:05Z: Web UI: logic analyzer page (VKZ/VCD/CSV/RAW, zoom, cursors, UART/SPI/I2C decoders) with Signals hand-off
+
+### PR #33: hwtest3 fixes and HSPI timing measured on real hardware (merged 2026-12-18T19:45:44Z)
+Branch `claude/project-thread-jy5re1`.
+- `f5e4c30` 2026-12-18T19:43:38Z: HSPI: measured timing (CS setup, 6.5 clocks of trailing busy) and MISO phase after DOUTDIN
+- `60888ab` 2026-12-18T19:29:35Z: hwtest3: valid HSPI clock fields (N <= 64) and a transfer timeout so the test cannot hang
+
+### PR #32: Web flasher: selectable serial monitor baud rate (merged 2026-12-18T19:22:24Z)
+Branch `claude/project-thread-qc0b0h`.
+- `849ef83` 2026-12-18T18:55:43Z: Web flasher: selectable serial monitor baud rate (incl. 74880, up to 3M, custom)
+
+### PR #31: Update web flasher to match Minespclone (compressed flash, baud picker) (merged 2026-12-18T18:45:37Z)
+Branch `claude/project-thread-qc0b0h`.
+- `ba94f81` 2026-12-18T18:43:53Z: Web flasher: port Minespclone compressed flashing (esptool stub), baud picker; keep emulator ROM loading
+
+### PR #30: iCache refills use the SPI0 flash model by default (--no-icache-spi opts out) (merged 2026-12-18T13:03:08Z)
+Branch `claude/icache-spi-default`.
+- `c53dec7` 2026-12-18T12:37:43Z: Route iCache refills through the SPI0 flash model by default; --no-icache-spi opts out
+
+### PR #29: Fault on non-32-bit IRAM/flash access by default (--lax-non32 opts out) (merged 2026-12-18T12:30:48Z)
+Branch `claude/strict-non32-default`.
+- `9982261` 2026-12-18T12:30:08Z: Fault on non-32-bit IRAM/flash access by default; --lax-non32 opts out
+
+### PR #28: Add --strict-non32 (LoadStoreError on non-32-bit IRAM/flash access) (merged 2026-12-18T12:21:19Z)
+Branch `claude/strict-non32`.
+- `1a352e8` 2026-12-18T12:01:19Z: Add --strict-non32: LoadStoreError (EXCCAUSE 3) on 8/16-bit IRAM/flash access
+
+### PR #27: Add bare-metal hardware test firmware (examples/hwtest) (merged 2026-12-18T18:42:54Z)
+Branch `claude/project-thread-jy5re1`.
+- `77c147d` 2026-12-18T11:08:15Z: hwtest: stress sweep image (4 safe rounds, then ramp 52..320 MHz)
+- `aa3df41` 2026-12-18T11:01:20Z: hwtest: clock sweep image (52/80/160 MHz); emulator: soc_reset restores the 80 MHz CPU clock
+- `fd054c6` 2026-12-18T10:38:15Z: hwtest: hwtest0 image runs all tests in sequence
+- `9e9995c` 2026-12-18T10:26:53Z: hwtest: README wording
+- `b3a0dc3` 2026-12-18T10:26:47Z: hwtest: MHZ=52 build without PLL setup
+- `228fb8a` 2026-12-18T10:20:36Z: examples/hwtest: bare-metal hardware test firmware (GPIO, UART, HSPI, sigma-delta, timers, iCache)
+
+### PR #26: VKZ: bit-packed fallback and VKZ2 container (layout + independent chunks) (merged 2026-12-18T10:04:32Z)
+Branch `claude/project-thread-4t6a86`.
+- `fca335d` 2026-12-18T09:56:14Z: VKZ2 header flags: per-chunk CRC32 (bit 1), initial levels (bit 2), TLV extension block (bit 3)
+- `35db1ca` 2026-12-18T09:43:34Z: VKZ2: flag bit 0 selects per-chunk reset (default) or carry-over state (--no-reset / --gpio-vkz-noreset)
+- `b64bbbe` 2026-12-18T09:28:25Z: VKZ2: reserve flags byte at 11, channel IDs from 12
+- `e564e5f` 2026-12-18T08:45:29Z: VKZ2: layout byte + independent chunks; per-channel 8-sample symbols by default
+- `f1d9503` 2026-12-18T07:32:43Z: vkz: bit-packed block fallback (10111111) so incompressible data costs ~raw size
+
+### PR #25: Add VKZ1 waveform compression: --gpio-vkz, VKZ<->VCD tool, web converter (merged 2026-12-18T07:11:27Z)
+Branch `claude/project-thread-4t6a86`.
+- `98c6139` 2026-12-18T07:02:43Z: VKZ1: chunked streaming (--gpio-vkz-chunk), VKZ<->VCD conversion CLI, WASM build and web UI export/convert
+- `37cc175` 2026-12-18T06:50:30Z: vkz: chunked-encoding experiment (--chunk N, --indep)
+- `22fed52` 2026-12-18T06:48:49Z: vkz: slot-0 run ops (0000xxxx, 0001xxxx+VLQ), 001xxxxx slot pick, 32 slots
+- `13d0722` 2026-12-18T06:41:58Z: vkz: REPS (slot count) overridable with -DREPS for experiments
+- `47b6db1` 2026-12-18T06:35:20Z: vkz: drop XOR delta, symbols are absolute frames
+- `4abfc2c` 2026-12-18T06:26:22Z: Add --gpio-vkz (VKZ1 export) and --gpio-pins used; move codec to src/components/vkz
+- `b1a9da3` 2026-12-18T06:20:04Z: vkz: back to 64-slot 00XXXXXX reuse
+- `1b5463e` 2026-12-18T06:17:19Z: vkz: 16-slot reuse (0000XXXX) and 0010nnnn short-match stream
+- `4986855` 2026-12-18T06:12:42Z: vkz: symbols are XOR deltas between frames
+- `d687e5e` 2026-12-18T06:11:08Z: vkz: 00XXXXXX reuses one of last 64 (len,dist) pairs
+- `3660956` 2026-12-18T06:08:07Z: tools/vkz: VKZ1 prototype encoder/decoder
+
+
+PRs 19 to 24 are described by feature in the sections below; for PRs 25 onward this log is per commit.
 
 ## Peripheral and emulator-core changes
 
